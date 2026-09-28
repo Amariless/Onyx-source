@@ -1,0 +1,17 @@
+{
+  "name": "onyx",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Onyx — app de notas local-first: bloques tipo Notion + vault Markdown tipo Obsidian",
+  "scripts": {
+    "dev": "pnpm -C apps/desktop tauri dev",
+    "build": "pnpm -C apps/desktop tauri build",
+    "web:dev": "pnpm -C apps/desktop dev",
+    "web:build": "pnpm -C apps/desktop build",
+    "test": "pnpm -r --if-present test",
+    "check": "pnpm test && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

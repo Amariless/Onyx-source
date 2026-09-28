@@ -1,0 +1,22 @@
+[package]
+name = "onyx-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Onyx — app de notas local-first (escritorio)"
+
+[lib]
+name = "onyx_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+onyx-core = { path = "../../../crates/onyx-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+anyhow = { workspace = true }
+notify = { workspace = true }
+notify-debouncer-full = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

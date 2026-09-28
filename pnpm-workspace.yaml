@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  esbuild: true
+  "@tauri-apps/cli-linux-x64-gnu": true
+  "@tauri-apps/cli-linux-x64-musl": true
+  "@tauri-apps/cli-win32-x64-msvc": true
+  "@tauri-apps/cli-darwin-x64": true
+  "@tauri-apps/cli-darwin-arm64": true

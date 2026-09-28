@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capacidades de la ventana principal de Onyx",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:default"]
+}

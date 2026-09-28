@@ -1,0 +1,19 @@
+[package]
+name = "onyx-core"
+version = "0.1.0"
+edition = "2021"
+description = "Núcleo de Onyx: vault de notas Markdown en disco"
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+ts-rs = { workspace = true }
+walkdir = { workspace = true }
+notify = { workspace = true }
+notify-debouncer-full = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
