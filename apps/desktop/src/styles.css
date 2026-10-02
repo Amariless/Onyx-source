@@ -533,6 +533,321 @@ button {
   color: var(--onyx-text-dim);
 }
 
+/* ── Fase 1: callouts, cajas de código, slash menu, embeds, diálogo ── */
+
+.editor-content {
+  position: relative;
+}
+
+/* Callouts (cajas personalizadas) */
+.onyx-page [data-callout] {
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  border-left-width: 4px;
+  background: var(--onyx-surface-2);
+  padding: 10px 14px;
+  margin: 0.7em 0;
+}
+
+.onyx-page [data-callout='info'] {
+  border-left-color: #4c8bf5;
+}
+
+.onyx-page [data-callout='warning'] {
+  border-left-color: #f5a623;
+}
+
+.onyx-page [data-callout='success'] {
+  border-left-color: #46a758;
+}
+
+.onyx-page [data-callout='danger'] {
+  border-left-color: var(--onyx-danger);
+}
+
+.onyx-page .callout-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.onyx-page .callout-icon {
+  font-size: 15px;
+  color: var(--onyx-accent);
+}
+
+.onyx-page .callout-title {
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--onyx-text);
+  font-weight: 650;
+  font-size: 0.95em;
+  width: 100%;
+}
+
+.onyx-page .callout-title::placeholder {
+  color: var(--onyx-text-dim);
+  opacity: 0.6;
+}
+
+.onyx-page .callout-body p {
+  margin: 0.2em 0;
+}
+
+/* Caja de código estilo Notion */
+.onyx-page .onyx-code {
+  background: var(--onyx-code-bg);
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius-s);
+  margin: 0.7em 0;
+  overflow: hidden;
+}
+
+.onyx-page .onyx-code.is-selected,
+.onyx-page [data-callout].is-selected {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: -1px;
+}
+
+.onyx-page .onyx-code-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--onyx-border);
+}
+
+.onyx-page .onyx-code-title {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--onyx-text);
+  font-family: var(--onyx-font-mono);
+  font-size: 12px;
+}
+
+.onyx-page .onyx-code-lang {
+  color: var(--onyx-text-dim);
+  font-family: var(--onyx-font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.onyx-page .onyx-code-copy {
+  padding: 2px 6px;
+}
+
+.onyx-page .onyx-code pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.onyx-page .onyx-code pre .onyx-code-content {
+  outline: none;
+  display: block;
+  padding: 12px 14px;
+  font-family: var(--onyx-font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Resaltado de sintaxis (lowlight / highlight.js) */
+.onyx-page .hljs-keyword,
+.onyx-page .hljs-selector-tag {
+  color: #c792ea;
+}
+
+.onyx-page .hljs-string,
+.onyx-page .hljs-attr {
+  color: #a5d6a7;
+}
+
+.onyx-page .hljs-title,
+.onyx-page .hljs-function {
+  color: #82aaff;
+}
+
+.onyx-page .hljs-comment {
+  color: var(--onyx-text-dim);
+  font-style: italic;
+}
+
+.onyx-page .hljs-number,
+.onyx-page .hljs-literal {
+  color: #f78c6c;
+}
+
+/* Marcas nuevas */
+.onyx-page u {
+  text-decoration: underline;
+}
+
+.onyx-page mark {
+  background: rgba(245, 166, 35, 0.35);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0.05em 0.15em;
+}
+
+/* Slash menu */
+.slash-menu {
+  position: absolute;
+  z-index: 50;
+  min-width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--onyx-surface);
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius-s);
+  box-shadow: var(--onyx-shadow);
+  padding: 4px;
+}
+
+.slash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: var(--onyx-radius-s);
+}
+
+.slash-item.is-active {
+  background: var(--onyx-accent-soft);
+}
+
+.slash-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  background: var(--onyx-surface-2);
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius-s);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.slash-texts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.slash-label {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.slash-desc {
+  font-size: 11.5px;
+  color: var(--onyx-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Embeds (adjuntos no-imagen) */
+.onyx-page .embed-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--onyx-surface-2);
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius-s);
+  padding: 10px 14px;
+  margin: 0.6em 0;
+}
+
+.onyx-page .embed.is-selected .embed-card {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: -1px;
+}
+
+.onyx-page .embed-name {
+  font-size: 13px;
+  color: var(--onyx-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onyx-page .embed-audio .embed-card,
+.onyx-page .embed-video .embed-card {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.onyx-page .embed audio,
+.onyx-page .embed video {
+  width: 100%;
+  border-radius: var(--onyx-radius-s);
+}
+
+/* Diálogo de renombrado (F2) */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 100;
+}
+
+.dialog {
+  width: 380px;
+  background: var(--onyx-surface);
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius);
+  box-shadow: var(--onyx-shadow);
+  padding: 22px 24px;
+}
+
+.dialog h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+
+.dialog-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--onyx-text-dim);
+}
+
+.dialog-label input {
+  padding: 8px 10px;
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  background: var(--onyx-bg);
+  color: var(--onyx-text);
+  outline: none;
+  font-size: 13.5px;
+}
+
+.dialog-label input:focus {
+  border-color: var(--onyx-accent);
+}
+
+.dialog-msg {
+  font-size: 12px;
+  color: var(--onyx-text-dim);
+  margin: 10px 0 0;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
 /* ── Estado (barra inferior) ──────────────────────────────────── */
 
 .status-dot {
