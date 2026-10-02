@@ -268,6 +268,7 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
   // Detección del slash menu: "/consulta" recién tecleada antes del cursor.
   useEffect(() => {
     if (!editor) return
+    editorRef.current = editor
     const detect = () => {
       if (suppressUpdate.current) return
       const { state } = editor.view

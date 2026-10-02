@@ -149,12 +149,13 @@ function calloutIcon(variant: string): string {
 
 /** Imagen con ruta relativa del vault en el .md y URL de protocolo en pantalla. */
 export const OnyxImage = Image.extend({
-  inline: true,
   renderHTML({ node, HTMLAttributes }) {
     const src = typeof node.attrs.src === 'string' ? assetUrl(node.attrs.src) : ''
     return ['img', mergeAttributes(HTMLAttributes, { src })]
   },
-})
+  // inline es opción del nodo (el método inline() lee this.options): nunca
+  // sobreescribir el método con un booleano — TipTap lo invoca y crashea.
+}).configure({ inline: true, allowBase64: false })
 
 /**
  * Embed de adjunto (audio/vídeo/pdf/doc/otro). En disco: bloque ```onyx
