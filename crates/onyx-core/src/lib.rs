@@ -229,7 +229,8 @@ fn note_title(frontmatter: &serde_json::Value, body: &str, path: &Path) -> Strin
         .unwrap_or_default()
 }
 
-fn slugify(text: &str) -> Option<String> {
+/// Slug simple para nombres de archivo (ascii, sin espacios, conserva acentos transliterados).
+pub fn slugify(text: &str) -> Option<String> {
     let mut out = String::new();
     let mut last_was_sep = true;
     for ch in text.trim().chars() {

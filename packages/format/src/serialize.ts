@@ -34,12 +34,29 @@ function nodeToBlock(node: DocNode): BlockContent {
       }
     case 'paragraph':
       return { type: 'paragraph', children: inlineToMdast(node.content ?? []) }
-    case 'codeBlock':
+    case 'codeBlock': {
+      const lang = (node.attrs?.language as string | null | undefined) ?? null
+      const title = node.attrs?.title as string | null | undefined
+      const meta = title ? ` title="${title.replaceAll('"', '\\"')}"` : ''
       return {
         type: 'code',
-        lang: (node.attrs?.language as string | null | undefined) ?? null,
+        lang: lang ?? null,
+        meta: meta || null,
         value: textOf(node.content ?? []),
       }
+    }
+    case 'callout': {
+      const variant = String(node.attrs?.variant ?? 'info')
+      const title = (node.attrs?.title as string | null | undefined) ?? ''
+      const marker = `[!${variant}]${title ? ` ${title}` : ''}`
+      const children = (node.content ?? []).map(nodeToBlock).filter(Boolean)
+      if (children.length === 0) children.push({ type: 'paragraph', children: [] })
+      // El marcador va en línea propia y como nodo html crudo: remark no debe
+      // escapar el '[' (rompería la sintaxis de callout al re-leer) ni fundir
+      // el título con el cuerpo sin separación.
+      children.unshift({ type: 'paragraph', children: [{ type: 'html', value: marker }] })
+      return { type: 'blockquote', children } as BlockContent
+    }
     case 'onyxBlock': {
       const attrs = node.attrs as { kind?: string; data?: { html?: unknown } } | undefined
       if (attrs?.kind === 'html' && typeof attrs.data?.html === 'string') {
@@ -47,6 +64,16 @@ function nodeToBlock(node: DocNode): BlockContent {
       }
       return { type: 'code', lang: 'onyx', value: JSON.stringify(node.attrs ?? {}, null, 2) }
     }
+    case 'embed':
+      return {
+        type: 'code',
+        lang: 'onyx',
+        value: JSON.stringify(
+          { kind: 'embed', data: { path: node.attrs?.path ?? '', type: node.attrs?.type ?? 'otros' } },
+          null,
+          2,
+        ),
+      }
     case 'bulletList':
       return listToMdast(node, false)
     case 'orderedList':
@@ -81,7 +108,7 @@ function inlineToMdast(nodes: DocNode[], marks: Mark[] = []): PhrasingContent[] 
     if (node.type === 'text') {
       if (!node.text) continue
       // Modelo plano de TipTap: las marcas viven en el propio nodo de texto.
-      out.push(textWithMarks(node.text, [...marks, ...(node.marks ?? [])]))
+      out.push(...textWithMarks(node.text, [...marks, ...(node.marks ?? [])]))
     } else if (node.type === 'hardBreak') {
       out.push({ type: 'break' })
     } else if (node.type === 'image') {
@@ -98,10 +125,14 @@ function inlineToMdast(nodes: DocNode[], marks: Mark[] = []): PhrasingContent[] 
   return out
 }
 
-/** Envuelve texto con strong/emphasis/delete/link según las marcas, en orden fijo. */
-function textWithMarks(text: string, marks: Mark[]): PhrasingContent {
+/**
+ * Serializa texto con sus marcas. Las marcas con sintaxis Markdown envuelven
+ * (strong/emphasis/delete/link); underline/highlight se expresan como HTML
+ * inline: secuencia [html('<u>'), contenido, html('</u>')].
+ */
+function textWithMarks(text: string, marks: Mark[]): PhrasingContent[] {
   if (marks.some((m) => m.type === 'code')) {
-    return { type: 'inlineCode', value: text }
+    return [{ type: 'inlineCode', value: text }]
   }
   let node: PhrasingContent = { type: 'text', value: text }
   for (const mark of marks) {
@@ -127,7 +158,22 @@ function textWithMarks(text: string, marks: Mark[]): PhrasingContent {
         break
     }
   }
-  return node
+  const open: string[] = []
+  const close: string[] = []
+  if (marks.some((m) => m.type === 'underline')) {
+    open.push('<u>')
+    close.unshift('</u>')
+  }
+  if (marks.some((m) => m.type === 'highlight')) {
+    open.push('<mark>')
+    close.unshift('</mark>')
+  }
+  if (open.length === 0) return [node]
+  return [
+    ...open.map((value) => ({ type: 'html', value }) as PhrasingContent),
+    node,
+    ...close.map((value) => ({ type: 'html', value }) as PhrasingContent),
+  ]
 }
 
 function textOf(nodes: DocNode[]): string {

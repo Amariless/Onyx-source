@@ -146,6 +146,36 @@ fn create_note(state: State<'_, AppState>, title: String) -> Result<String, Stri
     with_vault(&state, |v| v.create_note(&title)).map_err(|e| e.to_string())
 }
 
+/// Ingresa un adjunto al vault (bytes en base64 desde el webview).
+/// Deduplica por contenido: el mismo archivo nunca se guarda dos veces.
+#[tauri::command]
+fn ingest_asset(
+    state: State<'_, AppState>,
+    name: String,
+    b64: String,
+) -> Result<onyx_assets::IngestResult, String> {
+    use base64::Engine;
+    with_vault(&state, |v| {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.as_bytes())
+            .map_err(|e| anyhow::anyhow!("base64 inválido: {e}"))?;
+        onyx_assets::ingest(v.root(), &bytes, &name)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Renombra un asset en contexto: mueve el archivo y reescribe todas las
+/// referencias del vault (F2 desde el editor).
+#[tauri::command]
+fn rename_asset(
+    state: State<'_, AppState>,
+    old_path: String,
+    new_name: String,
+) -> Result<onyx_assets::RenameResult, String> {
+    with_vault(&state, |v| onyx_assets::rename(v.root(), &old_path, &new_name))
+        .map_err(|e| e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -169,7 +199,9 @@ pub fn run() {
             list_notes,
             read_note,
             write_note,
-            create_note
+            create_note,
+            ingest_asset,
+            rename_asset
         ])
         .run(tauri::generate_context!())
         .expect("error ejecutando Onyx");

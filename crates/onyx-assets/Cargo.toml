@@ -1,0 +1,17 @@
+[package]
+name = "onyx-assets"
+version = "0.1.0"
+edition = "2021"
+description = "Gestor de adjuntos de Onyx: dedup por hash, renombrado atómico con reescritura de referencias"
+
+[dependencies]
+anyhow = { workspace = true }
+blake3 = { workspace = true }
+onyx-core = { path = "../onyx-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ts-rs = { workspace = true }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

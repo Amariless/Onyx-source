@@ -44,13 +44,13 @@ describe('parseMarkdown', () => {
     expect(items[1]?.attrs?.checked).toBe(true)
   })
 
-  it('bloques vallados ```onyx → onyxBlock con kind y data', () => {
+  it('bloques vallados ```onyx con kind embed → nodo embed con attrs planos', () => {
     const md = '```onyx\n{\n  "kind": "embed",\n  "data": { "path": "_onyx/assets/images/foto.png", "type": "image" }\n}\n```'
     const doc = parseMarkdown(md)
-    expect(doc.content[0]?.type).toBe('onyxBlock')
+    expect(doc.content[0]?.type).toBe('embed')
     expect(doc.content[0]?.attrs).toEqual({
-      kind: 'embed',
-      data: { path: '_onyx/assets/images/foto.png', type: 'image' },
+      path: '_onyx/assets/images/foto.png',
+      type: 'image',
     })
   })
 
@@ -65,6 +65,47 @@ describe('parseMarkdown', () => {
     expect(doc.content[0]?.type).toBe('onyxBlock')
     expect((doc.content[0]?.attrs as { kind: string }).kind).toBe('html')
   })
+
+  it('callouts estilo Obsidian: [!variant] con título y cuerpo', () => {
+    const doc = parseMarkdown('> [!warning] Cuidado\n> Esto puede **romper** cosas.')
+    expect(doc.content[0]?.type).toBe('callout')
+    expect(doc.content[0]?.attrs).toEqual({ variant: 'warning', title: 'Cuidado' })
+    const body = doc.content[0]?.content?.[0]?.content ?? []
+    expect(body.some((n) => n.marks?.[0]?.type === 'bold')).toBe(true)
+  })
+
+  it('callout sin título deja el cuerpo intacto', () => {
+    const doc = parseMarkdown('> [!info]\n> Solo información.')
+    expect(doc.content[0]?.attrs).toEqual({ variant: 'info', title: null })
+    expect(doc.content[0]?.content?.[0]?.content?.[0]?.text).toBe('Solo información.')
+  })
+
+  it('blockquote normal NO se convierte en callout', () => {
+    const doc = parseMarkdown('> una cita normal')
+    expect(doc.content[0]?.type).toBe('blockquote')
+  })
+
+  it('caja de código con título en el meta (title="…")', () => {
+    const doc = parseMarkdown('```rust title="server.rs"\nfn main() {}\n```')
+    expect(doc.content[0]?.type).toBe('codeBlock')
+    expect(doc.content[0]?.attrs).toEqual({ language: 'rust', title: 'server.rs' })
+  })
+
+  it('subrayado <u> y resaltado <mark> como marcas', () => {
+    const doc = parseMarkdown('texto con <u>subrayado</u> y <mark>resaltado</mark> tal cual')
+    const texts = doc.content[0]?.content ?? []
+    const sub = texts.find((n) => n.marks?.some((m) => m.type === 'underline'))
+    const hl = texts.find((n) => n.marks?.some((m) => m.type === 'highlight'))
+    expect(sub?.text).toBe('subrayado')
+    expect(hl?.text).toBe('resaltado')
+  })
+
+  it('apertura <u> sin cierre se conserva literal (no se inventa estructura)', () => {
+    const doc = parseMarkdown('huérfano <u> sin cerrar')
+    const flat = JSON.stringify(doc)
+    expect(flat).toContain('<u>')
+    expect(doc.content[0]?.content?.some((n) => n.marks?.some((m) => m.type === 'underline'))).toBe(false)
+  })
 })
 
 describe('round-trip canónico', () => {
@@ -78,6 +119,11 @@ describe('round-trip canónico', () => {
     separador: 'arriba\n\n---\n\nabajo',
     onyxBlock:
       '```onyx\n{\n  "kind": "callout",\n  "data": { "variant": "warning", "title": "Cuidado" }\n}\n```',
+    calloutConTitulo: '> [!warning] Cuidado\n> Esto puede romper cosas.',
+    calloutSinTitulo: '> [!info]\n> Solo información.\n> Más línea.',
+    calloutVacio: '> [!tip]',
+    codigoConTitulo: '```rust title="server.rs"\nfn main() {}\n```',
+    subrayadoYResaltado: 'normal <u>sub</u> y <mark>alto</mark> y <u><mark>ambos</mark></u>.',
     html: '<div class="nota">texto</div>',
     imagen: '![alt de la imagen](/_onyx/assets/images/foto.png "título")',
     español: '¿Qué tal? ¡Muy bien! — con acentos: áéíóú ñ, y emojis 🎵🎼',
