@@ -10,6 +10,14 @@ import { common, createLowlight } from 'lowlight'
 import type { JSX } from 'react'
 import { assetUrl } from './api'
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    callout: {
+      insertCallout: (attrs: { variant: string; title?: string | null }) => ReturnType
+    }
+  }
+}
+
 const lowlight = createLowlight(common)
 
 /**
@@ -87,6 +95,19 @@ export const Callout = Node.create({
 
   renderHTML({ HTMLAttributes }) {
     return ['div', mergeAttributes(HTMLAttributes, { 'data-callout': HTMLAttributes.variant ?? 'info' }), 0]
+  },
+
+  addCommands() {
+    return {
+      insertCallout:
+        (attrs) =>
+        ({ commands }) =>
+          commands.insertContent({
+            type: this.name,
+            attrs: { variant: attrs.variant, title: attrs.title ?? null },
+            content: [{ type: 'paragraph' }],
+          }),
+    }
   },
 
   addNodeView() {

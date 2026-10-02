@@ -1,0 +1,198 @@
+import type { Editor } from '@tiptap/core'
+import { t, type I18nKey, type Lang } from '@onyx/i18n'
+
+export interface SlashEntry {
+  id: string
+  icon: string
+  label: I18nKey
+  desc: I18nKey
+  keywords: string
+  /** Borra el marcador "/…" y aplica la acción. 'pick:*' lo resuelve la vista. */
+  apply: (editor: Editor, from: number, to: number) => void | 'pick:image' | 'pick:file'
+}
+
+export function slashEntries(lang: Lang): SlashEntry[] {
+  const del = (ed: Editor, f: number, to: number) => ed.chain().focus().deleteRange({ from: f, to }).run()
+  void lang
+  return [
+    {
+      id: 'h1',
+      icon: 'H1',
+      label: 'slash.h1',
+      desc: 'slash.h1Desc',
+      keywords: 'titulo h1 heading encabezado',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().setHeading({ level: 1 }).run()
+      },
+    },
+    {
+      id: 'h2',
+      icon: 'H2',
+      label: 'slash.h2',
+      desc: 'slash.h2Desc',
+      keywords: 'titulo h2 subtitulo heading',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().setHeading({ level: 2 }).run()
+      },
+    },
+    {
+      id: 'h3',
+      icon: 'H3',
+      label: 'slash.h3',
+      desc: 'slash.h3Desc',
+      keywords: 'titulo h3 heading',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().setHeading({ level: 3 }).run()
+      },
+    },
+    {
+      id: 'bullet',
+      icon: '•',
+      label: 'slash.bullet',
+      desc: 'slash.bulletDesc',
+      keywords: 'lista vineta bullet list',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().toggleBulletList().run()
+      },
+    },
+    {
+      id: 'ordered',
+      icon: '1.',
+      label: 'slash.ordered',
+      desc: 'slash.orderedDesc',
+      keywords: 'lista numerada ordered numbered',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().toggleOrderedList().run()
+      },
+    },
+    {
+      id: 'tasks',
+      icon: '☑',
+      label: 'slash.tasks',
+      desc: 'slash.tasksDesc',
+      keywords: 'tareas checklist todo pendiente task',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().toggleTaskList().run()
+      },
+    },
+    {
+      id: 'quote',
+      icon: '❝',
+      label: 'slash.quote',
+      desc: 'slash.quoteDesc',
+      keywords: 'cita quote blockquote',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().toggleBlockquote().run()
+      },
+    },
+    {
+      id: 'callout-info',
+      icon: 'ℹ',
+      label: 'slash.calloutInfo',
+      desc: 'slash.calloutInfoDesc',
+      keywords: 'caja callout nota info informacion aviso',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertCallout({ variant: 'info' }).run()
+      },
+    },
+    {
+      id: 'callout-warning',
+      icon: '⚠',
+      label: 'slash.calloutWarning',
+      desc: 'slash.calloutWarningDesc',
+      keywords: 'caja callout advertencia warning cuidado',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertCallout({ variant: 'warning' }).run()
+      },
+    },
+    {
+      id: 'codebox',
+      icon: '</>',
+      label: 'slash.codebox',
+      desc: 'slash.codeboxDesc',
+      keywords: 'codigo code caja snippet programar',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().setCodeBlock().run()
+      },
+    },
+    {
+      id: 'divider',
+      icon: '—',
+      label: 'slash.divider',
+      desc: 'slash.dividerDesc',
+      keywords: 'separador linea hr divider',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().setHorizontalRule().run()
+      },
+    },
+    {
+      id: 'image',
+      icon: '🖼',
+      label: 'slash.image',
+      desc: 'slash.imageDesc',
+      keywords: 'imagen foto picture image',
+      apply: () => 'pick:image',
+    },
+    {
+      id: 'attach',
+      icon: '📎',
+      label: 'slash.attach',
+      desc: 'slash.attachDesc',
+      keywords: 'archivo adjunto audio video pdf attach',
+      apply: () => 'pick:file',
+    },
+  ]
+}
+
+export function filterSlash(entries: SlashEntry[], query: string): SlashEntry[] {
+  const q = query.toLowerCase()
+  if (!q) return entries
+  return entries.filter((e) => e.id.includes(q) || e.keywords.includes(q))
+}
+
+/** Vista tonta del menú: la posición y el teclado los maneja el editor. */
+export function SlashMenuView(props: {
+  x: number
+  y: number
+  entries: SlashEntry[]
+  selected: number
+  lang: Lang
+  onHover: (i: number) => void
+  onPick: (entry: SlashEntry) => void
+}) {
+  const { x, y, entries, selected, lang, onHover, onPick } = props
+  if (entries.length === 0) return null
+  return (
+    <div className="slash-menu" style={{ left: x, top: y }} role="listbox">
+      {entries.map((entry, i) => (
+        <button
+          key={entry.id}
+          type="button"
+          role="option"
+          aria-selected={i === selected}
+          className={`slash-item ${i === selected ? 'is-active' : ''}`}
+          onMouseEnter={() => onHover(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(entry)}
+        >
+          <span className="slash-icon">{entry.icon}</span>
+          <span className="slash-texts">
+            <span className="slash-label">{t(lang, entry.label)}</span>
+            <span className="slash-desc">{t(lang, entry.desc)}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}

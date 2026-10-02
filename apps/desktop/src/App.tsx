@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type VaultInfo } from './api'
+import { api, setVaultRoot, type VaultInfo } from './api'
 import { NoteEditor, type EditorStatus } from './components/NoteEditor'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -35,6 +35,7 @@ export function App() {
     ;(async () => {
       try {
         const info = await api.vaultInfo()
+        if (info) setVaultRoot(info.root)
         setVault(info)
         if (info) await refreshNotes()
       } catch (e) {
@@ -61,6 +62,7 @@ export function App() {
     if (!dir) return
     try {
       const info = await api.openVault(dir)
+      setVaultRoot(info.root)
       setVault(info)
       await refreshNotes()
       setError(null)
