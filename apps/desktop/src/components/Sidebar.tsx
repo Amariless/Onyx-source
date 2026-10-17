@@ -1,8 +1,14 @@
 import type { I18nKey } from '@onyx/i18n'
-import type { NoteSummary } from '@onyx/format'
+
+export interface SidebarItem {
+  path: string
+  title: string
+  /** Fragmento con la coincidencia (solo en resultados de búsqueda FTS) */
+  snippet?: string
+}
 
 interface Props {
-  notes: NoteSummary[]
+  items: SidebarItem[]
   total: number
   query: string
   onQuery: (q: string) => void
@@ -13,7 +19,7 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-export function Sidebar({ notes, total, query, onQuery, selected, onSelect, onNew, vaultRoot, tr }: Props) {
+export function Sidebar({ items, total, query, onQuery, selected, onSelect, onNew, vaultRoot, tr }: Props) {
   return (
     <aside className="sidebar">
       <header className="sidebar-header">
@@ -35,24 +41,31 @@ export function Sidebar({ notes, total, query, onQuery, selected, onSelect, onNe
       />
 
       <nav className="note-list" aria-label={tr('sidebar.notes')}>
-        {notes.length === 0 ? (
+        {items.length === 0 ? (
           <p className="note-list-empty">{tr('sidebar.empty')}</p>
         ) : (
-          notes.map((note) => (
+          items.map((item) => (
             <button
-              key={note.path}
-              className={`note-item ${selected === note.path ? 'is-active' : ''}`}
-              onClick={() => onSelect(note.path)}
+              key={item.path}
+              className={`note-item ${selected === item.path ? 'is-active' : ''}`}
+              onClick={() => onSelect(item.path)}
             >
-              <span className="note-item-title">{note.title || note.path}</span>
-              <span className="note-item-path">{note.path}</span>
+              <span className="note-item-title">{item.title || item.path}</span>
+              <span className="note-item-path">{item.path}</span>
+              {item.snippet ? (
+                <span
+                  className="note-item-snippet"
+                  // el snippet viene del índice local con <mark> de resaltado
+                  dangerouslySetInnerHTML={{ __html: item.snippet }}
+                />
+              ) : null}
             </button>
           ))
         )}
       </nav>
 
       <footer className="sidebar-footer" title={vaultRoot}>
-        {tr('sidebar.results', { count: query ? notes.length : total })}
+        {tr('sidebar.results', { count: query ? items.length : total })}
       </footer>
     </aside>
   )

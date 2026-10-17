@@ -6,6 +6,7 @@ import { StatusBar } from './components/StatusBar'
 import { Welcome } from './components/Welcome'
 import { detectLang, t, type I18nKey, type Lang } from '@onyx/i18n'
 import type { NoteSummary } from '@onyx/format'
+import type { SidebarItem } from './components/Sidebar'
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('onyx.lang') as Lang) || detectLang())
@@ -78,9 +79,28 @@ export function App() {
     setSelected(path)
   }, [lang, refreshNotes, tr])
 
-  const filtered = notes.filter((n) =>
+  // Búsqueda real (FTS5 en el núcleo) con debounce; sin query, lista completa.
+  const [searchResults, setSearchResults] = useState<SidebarItem[] | null>(null)
+  useEffect(() => {
+    const q = query.trim()
+    if (!q) {
+      setSearchResults(null)
+      return
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const hits = await api.searchNotes(q)
+        setSearchResults(hits.map((h) => ({ path: h.path, title: h.title, snippet: h.snippet })))
+      } catch {
+        setSearchResults(null)
+      }
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  const items: SidebarItem[] = searchResults ?? notes.filter((n) =>
     `${n.title}\n${n.path}`.toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  ).map((n) => ({ path: n.path, title: n.title }))
 
   if (vault === undefined) return <div className="boot" aria-busy="true" />
 
@@ -89,7 +109,7 @@ export function App() {
   return (
     <div className="layout">
       <Sidebar
-        notes={filtered}
+        items={items}
         total={notes.length}
         query={query}
         onQuery={setQuery}

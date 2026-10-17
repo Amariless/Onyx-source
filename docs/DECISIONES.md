@@ -35,6 +35,19 @@ recoge lo que condiciona el código de este repositorio.
     en contexto** reescribiendo todas las referencias del vault atómicamente;
     biblioteca con búsqueda/previews y arrastrar-como-referencia (fase 1–2).
 
+## Peticiones de UI del usuario (2026-10-02)
+
+| Petición | Fase |
+|---|---|
+| Desactivar el menú contextual nativo del webview (clic derecho) | pulido fase 1 |
+| Título de la nota arriba: placeholder "Sin título" (según idioma) que se sobreescribe al escribir; aviso si otra nota tiene el mismo nombre | fase 2 |
+| Clic derecho en archivo del explorador: menú propio (borrar, renombrar, iconos, colores) | fase 2 |
+| Menú de configuración: idioma, apariencia, etc. | fase 2 |
+| Barra de título custom | fase 2 |
+| Categorías de archivos con flecha para contraer | fase 2 |
+| Circulito de "sin guardar" por nota + confirmación al cerrar (fuera el "guardado N notas") | fase 2 |
+| Páginas dentro de páginas (subpáginas tipo Notion) | fase 3 |
+
 ## Fases
 
 | # | Fase |

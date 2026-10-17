@@ -6,9 +6,10 @@ use notify_debouncer_full::{
     new_debouncer, notify::RecommendedWatcher, Debouncer, RecommendedCache,
 };
 use onyx_core::{ChangedNotes, NoteContent, NoteSummary, Vault};
+use onyx_search::{SearchHit, SearchIndex};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -25,6 +26,26 @@ struct WatcherGuard {
 pub struct AppState {
     vault: Mutex<Option<Vault>>,
     watcher: Mutex<Option<WatcherGuard>>,
+    search: Mutex<Option<SearchIndex>>,
+}
+
+/// Título para el índice: frontmatter → primer encabezado → nombre de archivo.
+fn note_title_from(frontmatter: &serde_json::Value, body: &str, path: &str) -> String {
+    if let Some(t) = frontmatter.get("title").and_then(|v| v.as_str()) {
+        if !t.trim().is_empty() {
+            return t.trim().to_string();
+        }
+    }
+    if let Some(line) = body.lines().find(|l| l.starts_with("# ")) {
+        let t = line[2..].trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf> {
@@ -77,6 +98,25 @@ fn spawn_watcher(app: AppHandle, root: PathBuf) -> Result<WatcherGuard> {
             paths.sort();
             paths.dedup();
             if !paths.is_empty() {
+                // el índice sigue también a los cambios hechos fuera de la app
+                let state = app.state::<AppState>();
+                let vault_guard = state.vault.lock().unwrap();
+                if let Some(vault) = vault_guard.as_ref() {
+                    let index_guard = state.search.lock().unwrap();
+                    if let Some(index) = index_guard.as_ref() {
+                        for p in &paths {
+                            match vault.read_note(p) {
+                                Ok(note) => {
+                                    let title = note_title_from(&note.frontmatter, &note.body, p);
+                                    let _ = index.update_note(p, &title, &note.body);
+                                }
+                                Err(_) => {
+                                    let _ = index.remove_note(p);
+                                }
+                            }
+                        }
+                    }
+                }
                 let _ = app.emit("vault-changed", ChangedNotes { paths });
             }
         }
@@ -89,6 +129,22 @@ fn spawn_watcher(app: AppHandle, root: PathBuf) -> Result<WatcherGuard> {
 fn set_vault(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultInfo> {
     let vault = Vault::open(root)?;
     let guard = spawn_watcher(app.clone(), vault.root().to_path_buf())?;
+    // Índice de búsqueda: caché en los datos de la app, reconstruida al abrir.
+    let index_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| anyhow::anyhow!("sin directorio de configuración: {e}"))?
+        .join("onyx-search.db");
+    let index = SearchIndex::open(&index_path)?;
+    let notes = vault.list_notes()?;
+    let mut items = Vec::with_capacity(notes.len());
+    for n in &notes {
+        if let Ok(content) = vault.read_note(&n.path) {
+            items.push((n.path.clone(), n.title.clone(), content.body));
+        }
+    }
+    index.rebuild(items.into_iter())?;
+    *state.search.lock().unwrap() = Some(index);
     *state.vault.lock().unwrap() = Some(vault);
     *state.watcher.lock().unwrap() = Some(guard);
     save_settings(app, root)?;
@@ -138,7 +194,26 @@ fn write_note(
     frontmatter: serde_json::Value,
     body: String,
 ) -> Result<(), String> {
-    with_vault(&state, |v| v.write_note(&path, &frontmatter, &body)).map_err(|e| e.to_string())
+    with_vault(&state, |v| v.write_note(&path, &frontmatter, &body)).map_err(|e| e.to_string())?;
+    // el índice sigue a la escritura de la app
+    if let Some(index) = state.search.lock().unwrap().as_ref() {
+        let title = note_title_from(&frontmatter, &body, &path);
+        let _ = index.update_note(&path, &title, &body);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn search_notes(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<SearchHit>, String> {
+    let guard = state.search.lock().unwrap();
+    match guard.as_ref() {
+        Some(index) => index.search(&query, limit.unwrap_or(50)).map_err(|e| e.to_string()),
+        None => Ok(Vec::new()),
+    }
 }
 
 #[tauri::command]
@@ -184,6 +259,7 @@ pub fn run() {
             let state = AppState {
                 vault: Mutex::new(None),
                 watcher: Mutex::new(None),
+                search: Mutex::new(None),
             };
             app.manage(state);
             if let Some(root) = load_settings(&handle) {
@@ -200,6 +276,7 @@ pub fn run() {
             read_note,
             write_note,
             create_note,
+            search_notes,
             ingest_asset,
             rename_asset
         ])

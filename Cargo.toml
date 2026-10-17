@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/onyx-core", "crates/onyx-assets", "apps/desktop/src-tauri"]
+members = ["crates/onyx-core", "crates/onyx-assets", "crates/onyx-search", "apps/desktop/src-tauri"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -9,6 +9,7 @@ blake3 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 notify = "8"
 notify-debouncer-full = "0.5"
+rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"

@@ -7,6 +7,7 @@ import type {
   NoteContent,
   NoteSummary,
   RenameResult,
+  SearchHit,
 } from '@onyx/format'
 
 export interface VaultInfo {
@@ -57,6 +58,10 @@ export const api = {
   /** Renombra un asset y reescribe todas las referencias del vault. */
   renameAsset: (oldPath: string, newName: string) =>
     invoke<RenameResult>('rename_asset', { oldPath, newName }),
+
+  /** Búsqueda de texto completo (FTS5) con snippets, en el índice del vault. */
+  searchNotes: (query: string, limit = 50) =>
+    invoke<SearchHit[]>('search_notes', { query, limit }),
 
   chooseVaultFolder: async (): Promise<string | null> => {
     const sel = await open({ directory: true, multiple: false })
