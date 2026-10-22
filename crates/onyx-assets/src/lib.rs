@@ -1,19 +1,21 @@
 //! Gestor de adjuntos de Onyx.
 //!
 //! Los archivos viven en carpetas internas por tipo bajo `_onyx/assets/`
-//! (ocultas del explorador de notas). El mismo contenido nunca se guarda dos
-//! veces: el nombre de cada archivo embebe un hash blake3 del contenido y el
-//! ingest con contenido conocido devuelve la referencia al existente.
+//! (ocultas del explorador de notas) con nombres legibles: `Foto playa.png`.
+//! El mismo contenido nunca se guarda dos veces: antes de escribir se buscan
+//! archivos del mismo tamaño y se compara su hash blake3. No depende del
+//! nombre, así que funciona aunque alguien renombre el archivo por fuera.
 //!
-//! El renombrado es "en contexto": renombra el archivo y reescribe todas las
-//! referencias del vault, para que el usuario nunca tenga que abrir la carpeta.
+//! El renombrado es "en contexto": usa la transacción del núcleo, que mueve el
+//! archivo y reescribe todas las referencias del vault (o no toca nada).
 
 use anyhow::{bail, Context, Result};
-use blake3::Hasher;
-use onyx_core::slugify;
+use onyx_core::links::{base_name, dir_of, file_ext};
+use onyx_core::{sanitize_name, unique_name, Vault, VaultError};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::Path;
 use ts_rs::TS;
 use walkdir::WalkDir;
 
@@ -22,14 +24,14 @@ pub const ASSETS_DIR: &str = "_onyx/assets";
 #[derive(Serialize, Deserialize, Clone, Debug, TS)]
 #[ts(export, export_to = "../../../packages/format/src/generated/")]
 pub struct AssetInfo {
-    /// Ruta relativa al vault con '/', p. ej. "_onyx/assets/images/foto-a1b2….png"
+    /// Ruta relativa al vault con '/', p. ej. "_onyx/assets/images/Foto playa.png"
     pub path: String,
-    /// blake3 del contenido, hexadecimal
-    pub hash: String,
+    #[ts(type = "number")]
     pub size: u64,
     /// Carpeta de tipo: images | audio | video | docs | otros
     pub kind: String,
-    pub original_name: String,
+    /// Nombre visible (archivo con extensión)
+    pub name: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, TS)]
@@ -44,279 +46,299 @@ pub struct IngestResult {
 #[ts(export, export_to = "../../../packages/format/src/generated/")]
 pub struct RenameResult {
     pub asset: AssetInfo,
-    /// Número de notas .md donde se reescribió la referencia
-    pub updated_files: usize,
+    /// Notas donde se reescribió la referencia
+    pub updated: Vec<String>,
 }
 
 /// Clasifica un archivo por extensión en la carpeta interna que le corresponde.
 pub fn asset_kind(file_name: &str) -> &'static str {
-    let ext = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let ext = file_ext(file_name).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" => "images",
-        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "opus" | "aac" => "audio",
-        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" => "video",
-        "pdf" | "doc" | "docx" | "odt" | "xls" | "xlsx" | "ods" | "ppt" | "pptx" | "csv" | "txt" => "docs",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" => "images",
+        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "opus" | "aac" | "3gp" => "audio",
+        "mp4" | "mkv" | "mov" | "avi" | "m4v" | "ogv" | "webm" => "video",
+        "pdf" | "doc" | "docx" | "odt" | "xls" | "xlsx" | "ods" | "ppt" | "pptx" | "odp"
+        | "csv" | "txt" | "rtf" | "epub" => "docs",
         _ => "otros",
     }
 }
 
-pub fn hash_bytes(bytes: &[u8]) -> String {
-    let mut hasher = Hasher::new();
-    hasher.update(bytes);
-    hasher.finalize().to_hex().to_string()
+pub fn hash_bytes(bytes: &[u8]) -> blake3::Hash {
+    blake3::hash(bytes)
 }
 
-fn assets_root(vault_root: &Path) -> PathBuf {
-    vault_root.join(ASSETS_DIR)
+fn hash_file(path: &Path) -> Result<blake3::Hash> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize())
 }
 
 /// Ingresa un archivo al vault: deduplica por contenido y lo archiva en la
-/// carpeta de su tipo con nombre `{slug}-{hash12}.{ext}`.
-pub fn ingest(vault_root: &Path, bytes: &[u8], original_name: &str) -> Result<IngestResult> {
-    let original_name = Path::new(original_name)
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "archivo".to_string());
-    let hash = hash_bytes(bytes);
-    let short = &hash[..12];
+/// carpeta de su tipo con su nombre original (saneado, con sufijo si choca).
+pub fn ingest(vault: &Vault, bytes: &[u8], original_name: &str) -> Result<IngestResult> {
+    let original_name = base_name(&original_name.replace('\\', "/")).to_string();
+    let (stem, ext) = split_ext(&original_name);
+    let ext = ext.to_ascii_lowercase();
     let kind = asset_kind(&original_name);
-    let ext = original_name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    let stem = slugify(&original_name).unwrap_or_else(|| "archivo".to_string());
-    // el nombre visible conserva el original; el hash garantiza unicidad/dedup
-    let file_name = format!("{stem}-{short}.{ext}");
 
-    // dedup por contenido: si ya existe (con cualquier nombre), devolvemos su referencia
-    if let Some(existing) = find_by_hash(vault_root, &hash) {
+    if let Some(existing) = find_duplicate(vault, bytes)? {
         return Ok(IngestResult {
             asset: existing,
             deduped: true,
         });
     }
 
-    let dir = assets_root(vault_root).join(kind);
-    let target = dir.join(&file_name);
-
+    let stem = sanitize_name(stem).unwrap_or_else(|| "archivo".to_string());
+    let dir = vault.root().join(ASSETS_DIR).join(kind);
     fs::create_dir_all(&dir).context("no se pudo crear la carpeta de assets")?;
-    fs::write(&target, bytes).with_context(|| format!("no se pudo escribir {}", target.display()))?;
+    let file_name = unique_name(&stem, &ext, |n| exists_ci(&dir, n));
+    let target = dir.join(&file_name);
+    let tmp = dir.join(format!("{file_name}.onyx-tmp"));
+    fs::write(&tmp, bytes).with_context(|| format!("no se pudo escribir {}", target.display()))?;
+    fs::rename(&tmp, &target)?;
     Ok(IngestResult {
         asset: AssetInfo {
             path: format!("{ASSETS_DIR}/{kind}/{file_name}"),
-            hash,
             size: bytes.len() as u64,
             kind: kind.to_string(),
-            original_name,
+            name: file_name,
         },
         deduped: false,
     })
 }
 
-/// Busca un asset ya ingresado por su contenido (hash completo).
-pub fn find_by_hash(vault_root: &Path, hash: &str) -> Option<AssetInfo> {
-    let root = assets_root(vault_root);
-    let short = &hash[..hash.len().min(12)];
+/// Busca un asset con el mismo contenido: solo se hashean los del mismo tamaño.
+pub fn find_duplicate(vault: &Vault, bytes: &[u8]) -> Result<Option<AssetInfo>> {
+    let root = vault.root().join(ASSETS_DIR);
+    if !root.is_dir() {
+        return Ok(None);
+    }
+    let size = bytes.len() as u64;
+    let mut wanted: Option<blake3::Hash> = None;
     for entry in WalkDir::new(&root).into_iter().flatten() {
-        if !entry.file_type().is_file() {
+        if !entry.file_type().is_file() || onyx_core::is_temp(entry.path()) {
             continue;
         }
-        let name = entry.file_name().to_string_lossy();
-        let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
-        if let Some(pos) = stem.rfind('-') {
-            if &stem[pos + 1..] == short {
-                let rel = entry
-                    .path()
-                    .strip_prefix(vault_root)
-                    .ok()?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                let kind = entry
-                    .path()
-                    .parent()
-                    .and_then(|p| p.file_name())
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                let size = entry.metadata().ok().map(|m| m.len()).unwrap_or(0);
-                return Some(AssetInfo {
-                    path: rel,
-                    hash: hash.to_string(),
-                    size,
-                    kind,
-                    original_name: stem[..pos].to_string(),
-                });
-            }
+        if entry.metadata().map(|m| m.len()).unwrap_or(u64::MAX) != size {
+            continue;
+        }
+        let hash = *wanted.get_or_insert_with(|| hash_bytes(bytes));
+        if hash_file(entry.path()).ok() == Some(hash) {
+            let rel = vault
+                .relativize(entry.path())
+                .context("asset fuera del vault")?;
+            return Ok(Some(info_for(&rel, size)));
         }
     }
-    None
+    Ok(None)
 }
 
-/// Renombra un asset en contexto: mueve el archivo y reescribe TODAS las
-/// referencias (ruta relativa) en las notas .md del vault.
-pub fn rename(vault_root: &Path, old_rel: &str, new_name: &str) -> Result<RenameResult> {
-    let old_path = vault_root.join(old_rel);
-    if !old_path.starts_with(assets_root(vault_root)) {
-        bail!("la ruta no es un asset de Onyx: {old_rel}");
+fn info_for(rel: &str, size: u64) -> AssetInfo {
+    let kind = base_name(dir_of(rel)).to_string();
+    AssetInfo {
+        path: rel.to_string(),
+        size,
+        kind,
+        name: base_name(rel).to_string(),
     }
+}
+
+/// Renombra un asset en contexto (F2): conserva carpeta y extensión, y
+/// reescribe todas las referencias del vault en una sola transacción.
+pub fn rename(vault: &Vault, old_rel: &str, new_name: &str) -> Result<RenameResult> {
+    if !old_rel.starts_with(&format!("{ASSETS_DIR}/")) {
+        bail!(VaultError::InvalidPath(old_rel.to_string()));
+    }
+    let old_path = vault.resolve(old_rel)?;
     if !old_path.is_file() {
-        bail!("el asset no existe: {old_rel}");
+        bail!(VaultError::NotFound(old_rel.to_string()));
     }
-    let hash = {
-        let bytes = fs::read(&old_path).context("no se pudo leer el asset")?;
-        hash_bytes(&bytes)
+    let (_, ext) = split_ext(base_name(old_rel));
+    // si el usuario escribe la extensión, no se duplica
+    let typed = new_name.trim();
+    let typed = match split_ext(typed) {
+        (stem, e) if !e.is_empty() && e.eq_ignore_ascii_case(ext) => stem,
+        _ => typed,
     };
-    let size = old_path.metadata().map(|m| m.len()).unwrap_or(0);
-
-    let ext = old_path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let stem = slugify(new_name).unwrap_or_else(|| "archivo".to_string());
-    let short = &hash[..12];
-    let dir = old_path.parent().unwrap().to_path_buf();
-
-    // nombre único dentro de la carpeta (el hash evita colisiones con otros)
-    let mut file_name = format!("{stem}-{short}.{ext}");
-    let mut n = 2;
-    while dir.join(&file_name).exists() && dir.join(&file_name) != old_path {
-        file_name = format!("{stem}-{n}-{short}.{ext}");
-        n += 1;
-    }
-    let new_path = dir.join(&file_name);
-    let kind = dir
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let new_rel = format!("{ASSETS_DIR}/{kind}/{file_name}");
-
-    if new_path != old_path {
-        fs::rename(&old_path, &new_path).context("no se pudo renombrar el asset")?;
-    }
-
-    // reescritura de referencias en todas las notas
-    let mut updated_files = 0;
-    for entry in WalkDir::new(vault_root)
-        .min_depth(1)
-        .into_iter()
-        .filter_entry(|e| {
-            let name = e.file_name().to_string_lossy();
-            e.depth() == 0 || (!name.starts_with('.') && name != onyx_core::INTERNAL_DIR)
-        })
-        .flatten()
-    {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
-        let Ok(raw) = fs::read_to_string(path) else {
-            continue;
-        };
-        if raw.contains(old_rel) {
-            let updated = raw.replace(old_rel, &new_rel);
-            let tmp = path.with_extension("md.tmp");
-            fs::write(&tmp, updated).with_context(|| format!("no se pudo reescribir {}", path.display()))?;
-            fs::rename(&tmp, path)?;
-            updated_files += 1;
-        }
-    }
-
+    let Some(stem) = sanitize_name(typed) else {
+        bail!(VaultError::InvalidPath(new_name.to_string()));
+    };
+    let dir = dir_of(old_rel);
+    let file_name = if ext.is_empty() {
+        stem
+    } else {
+        format!("{stem}.{ext}")
+    };
+    let new_rel = format!("{dir}/{file_name}");
+    let outcome = vault.move_file(old_rel, &new_rel)?;
+    let size = fs::metadata(vault.root().join(&outcome.path))
+        .map(|m| m.len())
+        .unwrap_or(0);
     Ok(RenameResult {
-        asset: AssetInfo {
-            path: new_rel,
-            hash,
-            size,
-            kind,
-            original_name: stem,
-        },
-        updated_files,
+        asset: info_for(&outcome.path, size),
+        updated: outcome.updated,
     })
+}
+
+fn split_ext(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
+        _ => (name, ""),
+    }
+}
+
+/// Existe sin distinguir mayúsculas (Windows y macOS no distinguen).
+fn exists_ci(dir: &Path, name: &str) -> bool {
+    let lower = name.to_lowercase();
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .any(|e| e.file_name().to_string_lossy().to_lowercase() == lower)
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn write_note(vault: &Path, rel: &str, content: &str) {
-        let path = vault.join(rel);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, content).unwrap();
+    fn vault() -> (tempfile::TempDir, Vault) {
+        let tmp = tempfile::tempdir().unwrap();
+        let v = Vault::open(tmp.path()).unwrap();
+        (tmp, v)
+    }
+
+    fn write_note(v: &Vault, rel: &str, content: &str) {
+        onyx_core::atomic_write(&v.root().join(rel), content).unwrap();
+    }
+
+    fn read(v: &Vault, rel: &str) -> String {
+        fs::read_to_string(v.root().join(rel)).unwrap()
     }
 
     #[test]
-    fn ingest_clasifica_y_deduplica() {
-        let tmp = tempfile::tempdir().unwrap();
-        let vault = tmp.path();
+    fn ingest_clasifica_con_nombre_legible_y_deduplica() {
+        let (_t, v) = vault();
         let png: Vec<u8> = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
 
-        let a = ingest(vault, &png, "Foto de vacaciones.png").unwrap();
+        let a = ingest(&v, &png, "Foto de vacaciones.PNG").unwrap();
         assert!(!a.deduped);
-        assert_eq!(a.asset.kind, "images");
-        assert!(a.asset.path.starts_with("_onyx/assets/images/foto-de-vacaciones-"));
-        assert!(a.asset.path.ends_with(".png"));
-        assert!(vault.join(&a.asset.path).is_file());
+        assert_eq!(a.asset.path, "_onyx/assets/images/Foto de vacaciones.png");
+        assert!(v.root().join(&a.asset.path).is_file());
 
         // el mismo contenido otra vez → referencia al existente, sin copia nueva
-        let b = ingest(vault, &png, "otro nombre distinto.png").unwrap();
+        let b = ingest(&v, &png, "otro nombre distinto.png").unwrap();
         assert!(b.deduped);
         assert_eq!(a.asset.path, b.asset.path);
-        assert_eq!(b.asset.hash, a.asset.hash);
 
-        // contenido diferente → archivo nuevo
-        let c = ingest(vault, &[9, 9, 9], "Foto de vacaciones.png").unwrap();
+        // mismo nombre, contenido diferente → sufijo
+        let c = ingest(&v, &[9, 9, 9, 9, 9, 9, 9], "Foto de vacaciones.png").unwrap();
         assert!(!c.deduped);
-        assert_ne!(a.asset.path, c.asset.path);
+        assert_eq!(c.asset.path, "_onyx/assets/images/Foto de vacaciones 1.png");
 
-        // tipos (contenido distinto para cada uno: el dedup es por hash)
-        assert_eq!(ingest(vault, &[1], "cancion.mp3").unwrap().asset.kind, "audio");
-        assert_eq!(ingest(vault, &[2], "clip.mp4").unwrap().asset.kind, "video");
-        assert_eq!(ingest(vault, &[3], "tesis.pdf").unwrap().asset.kind, "docs");
-        assert_eq!(ingest(vault, &[4], "cosa.raro").unwrap().asset.kind, "otros");
+        assert_eq!(ingest(&v, &[1], "cancion.mp3").unwrap().asset.kind, "audio");
+        assert_eq!(ingest(&v, &[2], "clip.mp4").unwrap().asset.kind, "video");
+        assert_eq!(ingest(&v, &[3], "tesis.pdf").unwrap().asset.kind, "docs");
+        assert_eq!(ingest(&v, &[4], "cosa.raro").unwrap().asset.kind, "otros");
+        assert_eq!(
+            ingest(&v, &[5], "../../malo:nombre?.png")
+                .unwrap()
+                .asset
+                .path,
+            "_onyx/assets/images/malo nombre.png"
+        );
     }
 
     #[test]
-    fn find_by_hash_encuentra_el_ingestado() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn dedup_sobrevive_a_renombrados_externos() {
+        let (_t, v) = vault();
         let bytes = b"contenido binario".to_vec();
-        let res = ingest(tmp.path(), &bytes, "doc.pdf").unwrap();
-        let found = find_by_hash(tmp.path(), &res.asset.hash).unwrap();
-        assert_eq!(found.path, res.asset.path);
+        let a = ingest(&v, &bytes, "doc.pdf").unwrap();
+        fs::rename(
+            v.root().join(&a.asset.path),
+            v.root().join("_onyx/assets/docs/renombrado a mano.pdf"),
+        )
+        .unwrap();
+        let b = ingest(&v, &bytes, "doc.pdf").unwrap();
+        assert!(b.deduped);
+        assert_eq!(b.asset.path, "_onyx/assets/docs/renombrado a mano.pdf");
     }
 
     #[test]
     fn rename_reescribe_referencias_en_todo_el_vault() {
-        let tmp = tempfile::tempdir().unwrap();
-        let vault = tmp.path();
-        let png: Vec<u8> = vec![1, 2, 3, 4, 5];
-        let a = ingest(vault, &png, "IMG 2026.png").unwrap();
+        let (_t, v) = vault();
+        let a = ingest(&v, &[1, 2, 3, 4, 5], "IMG 2026.png").unwrap();
+        write_note(
+            &v,
+            "nota1.md",
+            "mirá ![](<_onyx/assets/images/IMG 2026.png>) esto",
+        );
+        write_note(
+            &v,
+            "sub/nota2.md",
+            "otra ![x](../_onyx/assets/images/IMG%202026.png) y ![[IMG 2026.png|200]]",
+        );
+        write_note(
+            &v,
+            "nota3.md",
+            "sin referencias, solo el texto IMG 2026.png",
+        );
 
-        write_note(vault, "nota1.md", &format!("mirá ![]({}) esto", a.asset.path));
-        write_note(vault, "sub/nota2.md", &format!("otra vez {} en texto", a.asset.path));
-        write_note(vault, "nota3.md", "sin referencias");
+        let res = rename(&v, &a.asset.path, "Vacaciones en la playa").unwrap();
+        assert_eq!(
+            res.asset.path,
+            "_onyx/assets/images/Vacaciones en la playa.png"
+        );
+        let mut updated = res.updated.clone();
+        updated.sort();
+        assert_eq!(updated, vec!["nota1.md", "sub/nota2.md"]);
+        assert!(!v.root().join(&a.asset.path).exists());
+        assert!(v.root().join(&res.asset.path).is_file());
+        assert_eq!(
+            read(&v, "nota1.md"),
+            "mirá ![](<_onyx/assets/images/Vacaciones en la playa.png>) esto"
+        );
+        assert_eq!(
+            read(&v, "sub/nota2.md"),
+            "otra ![x](../_onyx/assets/images/Vacaciones%20en%20la%20playa.png) y ![[Vacaciones en la playa.png|200]]"
+        );
+        assert_eq!(
+            read(&v, "nota3.md"),
+            "sin referencias, solo el texto IMG 2026.png",
+            "el texto suelto no se toca"
+        );
+    }
 
-        let res = rename(vault, &a.asset.path, "Vacaciones en la playa").unwrap();
-        assert_eq!(res.updated_files, 2);
-        assert!(res.asset.path.starts_with("_onyx/assets/images/vacaciones-en-la-playa-"));
-        assert!(res.asset.path.ends_with(".png"));
-
-        // el archivo físico se movió
-        assert!(!vault.join(&a.asset.path).exists());
-        assert!(vault.join(&res.asset.path).is_file());
-
-        // las notas apuntan al nombre nuevo
-        assert!(fs::read_to_string(vault.join("nota1.md")).unwrap().contains(&res.asset.path));
-        assert!(fs::read_to_string(vault.join("sub/nota2.md")).unwrap().contains(&res.asset.path));
-        assert!(!fs::read_to_string(vault.join("nota1.md")).unwrap().contains(&a.asset.path));
+    #[test]
+    fn rename_con_extension_escrita_y_nombre_ocupado() {
+        let (_t, v) = vault();
+        let a = ingest(&v, &[1], "a.png").unwrap();
+        ingest(&v, &[2], "b.png").unwrap();
+        assert_eq!(
+            rename(&v, &a.asset.path, "c.png").unwrap().asset.path,
+            "_onyx/assets/images/c.png"
+        );
+        let err = rename(&v, "_onyx/assets/images/c.png", "b").unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<VaultError>().map(VaultError::code),
+            Some("exists")
+        );
     }
 
     #[test]
     fn rename_rechaza_rutas_fuera_de_assets() {
-        let tmp = tempfile::tempdir().unwrap();
-        fs::write(tmp.path().join("nota.md"), "x").unwrap();
-        assert!(rename(tmp.path(), "nota.md", "nuevo").is_err());
-        assert!(rename(tmp.path(), "../../etc/passwd", "nuevo").is_err());
+        let (_t, v) = vault();
+        write_note(&v, "nota.md", "x");
+        assert!(rename(&v, "nota.md", "nuevo").is_err());
+        assert!(rename(&v, "_onyx/assets/../../etc/passwd", "nuevo").is_err());
     }
 
     #[test]

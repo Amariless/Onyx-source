@@ -1,12 +1,17 @@
 export * from './types'
 export * from './parse'
 export * from './serialize'
-// Tipos generados por ts-rs desde crates/onyx-core y onyx-assets
+export * from './paths'
+// Tipos generados por ts-rs desde los crates Rust
 // (se exportan al ejecutar `cargo test --workspace`)
 export * from './generated/NoteSummary'
 export * from './generated/NoteContent'
 export * from './generated/ChangedNotes'
+export * from './generated/MoveOutcome'
+export * from './generated/Snapshot'
 export * from './generated/AssetInfo'
 export * from './generated/IngestResult'
 export * from './generated/RenameResult'
 export * from './generated/SearchHit'
+export * from './generated/VaultInfo'
+export * from './generated/CmdError'

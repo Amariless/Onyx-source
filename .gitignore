@@ -5,3 +5,4 @@ target/
 .DS_Store
 apps/desktop/src-tauri/gen/schemas
 mock-test.html/
+graphify-out/

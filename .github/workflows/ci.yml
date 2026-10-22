@@ -17,8 +17,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -38,7 +36,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Instalar dependencias JS
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Tests Rust (exporta bindings TS con ts-rs)
         run: cargo test --workspace
@@ -49,7 +47,12 @@ jobs:
       - name: Formato Rust
         run: cargo fmt --all -- --check
 
-      - name: Tests TS
+      - name: Tipos TS (paquetes)
+        run: |
+          pnpm -C packages/format exec tsc --noEmit -p .
+          pnpm -C packages/i18n exec tsc --noEmit -p .
+
+      - name: Tests TS (formato, i18n, esquema del editor)
         run: pnpm test
 
       - name: Build web (tsc + vite)

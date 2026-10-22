@@ -1,79 +1,337 @@
-import type { BlockContent, List, ListItem, PhrasingContent, Root } from 'mdast'
+import type { BlockContent, List, ListItem, PhrasingContent, Root, RootContent, TableCell, TableRow } from 'mdast'
 import { unified } from 'unified'
 import remarkStringify from 'remark-stringify'
 import remarkGfm from 'remark-gfm'
-import type { DocNode, Mark, OnyxDoc } from './types'
+import { parseWithBlocks } from './parse'
+import { MARK_ORDER, type DocNode, type Mark, type OnyxDoc } from './types'
 
 /**
- * Documento Onyx → Markdown. Los bloques que Markdown no sabe expresar
- * (onyxBlock) se escriben como `​```onyx` + JSON.
+ * Documento Onyx → Markdown.
+ *
+ * Sin `source`, produce la forma canónica completa. Con `source` (el texto
+ * leído de disco), aplica **diff mínimo**: los bloques que no cambiaron se
+ * reescriben con su texto original byte a byte (estilo, espacios, CRLF…) y
+ * solo los editados se serializan de nuevo. Así una edición pequeña produce
+ * un diff pequeño en git y nunca "reformatea" notas creadas en otras apps.
  */
-export function serializeMarkdown(doc: OnyxDoc): string {
-  const tree = docToMdast(doc)
+export function serializeMarkdown(doc: OnyxDoc, source?: MarkdownSource): string {
+  const nodes = (doc.content ?? []).filter((n) => !isEmptyParagraph(n))
+  if (!source) return joinFresh(nodes)
+  return serializeWithSource(nodes, source)
+}
+
+/** Texto original de una nota + sus bloques, para el diff mínimo. */
+export interface MarkdownSource {
+  md: string
+  blocks: { start: number; end: number; key: string }[]
+  /** Caché JSON del bloque → clave, para que el autoguardado sea barato. */
+  cache?: Map<string, string>
+}
+
+/** Abre Markdown para editar: documento + fuente para guardar con diff mínimo. */
+export function openMarkdown(md: string): { doc: OnyxDoc; source: MarkdownSource } {
+  const { doc, blocks } = parseWithBlocks(md)
+  return {
+    doc,
+    source: {
+      md,
+      blocks: blocks.map((b) => ({ start: b.start, end: b.end, key: blockKey(b.node) })),
+    },
+  }
+}
+
+// ── diff mínimo ─────────────────────────────────────────────────────────────
+
+function serializeWithSource(nodes: DocNode[], source: MarkdownSource): string {
+  const { md, blocks } = source
+  const crlf = md.includes('\r\n')
+  const eol = (s: string) => (crlf ? s.replace(/\r?\n/g, '\r\n') : s)
+  const cache = (source.cache ??= new Map())
+  if (cache.size > 5000) cache.clear()
+  const keys = nodes.map((node) => {
+    const json = JSON.stringify(node)
+    let key = cache.get(json)
+    if (key === undefined) {
+      key = blockKey(node)
+      cache.set(json, key)
+    }
+    return key
+  })
+  const match = alignBlocks(
+    blocks.map((b) => b.key),
+    keys,
+  )
+
+  const replaced = pairReplaced(match, blocks.length)
+
+  const out: string[] = []
+  let prevOrig = -1
+  let prevText = ''
+  nodes.forEach((node, j) => {
+    let i = match[j]
+    let text = i !== -1 ? md.slice(blocks[i].start, blocks[i].end) : ''
+    // dos listas originales que quedan juntas con el mismo marcador se
+    // fusionarían al releer: la segunda se reescribe con otro marcador
+    const consecutive = i !== -1 && prevOrig !== -1 && i === prevOrig + 1
+    if (i !== -1 && j > 0 && !consecutive && sameListMarker(nodes[j - 1], prevText, node, text)) {
+      i = -1
+      match[j] = -1
+    }
+    if (i === -1) {
+      // un bloque editado conserva el estilo de su versión original
+      const was = replaced.get(j)
+      const style = was !== undefined ? styleOf(md.slice(blocks[was].start, blocks[was].end)) : {}
+      text = eol(serializeBlock(node, { ...style, ...pickMarkers(node, prevText, nodes[j - 1], style) }))
+    }
+    if (j === 0) {
+      if (i === 0) out.push(md.slice(0, blocks[0].start))
+    } else if (i !== -1 && prevOrig !== -1 && i === prevOrig + 1) {
+      out.push(md.slice(blocks[prevOrig].end, blocks[i].start))
+    } else {
+      out.push(eol('\n\n'))
+    }
+    out.push(text)
+    prevOrig = i
+    prevText = text
+  })
+
+  if (nodes.length === 0) return ''
+  const lastOrig = match[nodes.length - 1]
+  out.push(lastOrig === blocks.length - 1 && lastOrig !== -1 ? md.slice(blocks[lastOrig].end) : eol('\n'))
+  return out.join('')
+}
+
+/**
+ * Empareja bloques nuevos con originales (subsecuencia común más larga, tras
+ * recortar prefijo/sufijo comunes). Devuelve, por bloque nuevo, el índice del
+ * original idéntico o -1.
+ */
+function alignBlocks(orig: string[], next: string[]): number[] {
+  const match = new Array<number>(next.length).fill(-1)
+  let pre = 0
+  while (pre < orig.length && pre < next.length && orig[pre] === next[pre]) {
+    match[pre] = pre
+    pre++
+  }
+  let suf = 0
+  while (
+    suf < orig.length - pre &&
+    suf < next.length - pre &&
+    orig[orig.length - 1 - suf] === next[next.length - 1 - suf]
+  ) {
+    match[next.length - 1 - suf] = orig.length - 1 - suf
+    suf++
+  }
+  const a = orig.slice(pre, orig.length - suf)
+  const b = next.slice(pre, next.length - suf)
+  if (a.length === 0 || b.length === 0) return match
+  // LCS clásico sobre el tramo central
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let x = a.length - 1; x >= 0; x--) {
+    for (let y = b.length - 1; y >= 0; y--) {
+      dp[x][y] = a[x] === b[y] ? dp[x + 1][y + 1] + 1 : Math.max(dp[x + 1][y], dp[x][y + 1])
+    }
+  }
+  let x = 0
+  let y = 0
+  while (x < a.length && y < b.length) {
+    if (a[x] === b[y]) {
+      match[pre + y] = pre + x
+      x++
+      y++
+    } else if (dp[x + 1][y] >= dp[x][y + 1]) {
+      x++
+    } else {
+      y++
+    }
+  }
+  return match
+}
+
+/**
+ * Dos listas seguidas del mismo tipo separadas por línea en blanco se
+ * fusionarían al releer. Como CommonMark, se evita con un marcador distinto
+ * al de la lista anterior; si la siguiente es original y choca, se reescribe
+ * a su vez (en cadena), así nunca quedan dos vecinas con el mismo marcador.
+ */
+function pickMarkers(node: DocNode, prevText: string, prevNode: DocNode | undefined, style: Markers = {}): Markers {
+  if (!isList(node)) return {}
+  const ordered = node.type === 'orderedList'
+  const sameKind = prevNode && isList(prevNode) && (prevNode.type === 'orderedList') === ordered
+  const used = sameKind ? listMarker(prevText) : undefined
+  if (ordered) {
+    const want = style.bulletOrdered ?? '.'
+    return { bulletOrdered: used === want ? (want === '.' ? ')' : '.') : want }
+  }
+  const want = style.bullet ?? '-'
+  return { bullet: used === want ? (want === '-' ? '*' : '-') : want }
+}
+
+/**
+ * Bloques nuevos que sustituyen a originales (se editó un bloque): en cada
+ * hueco entre bloques intactos, el k-ésimo nuevo ↔ el k-ésimo original.
+ */
+function pairReplaced(match: number[], origCount: number): Map<number, number> {
+  const pairs = new Map<number, number>()
+  let lastOrig = -1
+  let pending: number[] = []
+  const flush = (nextOrig: number) => {
+    pending.forEach((j, k) => {
+      const orig = lastOrig + 1 + k
+      if (orig < nextOrig) pairs.set(j, orig)
+    })
+    pending = []
+  }
+  match.forEach((i, j) => {
+    if (i === -1) {
+      pending.push(j)
+    } else {
+      flush(i)
+      lastOrig = i
+    }
+  })
+  flush(origCount)
+  return pairs
+}
+
+function listMarker(text: string): string | undefined {
+  return /^\s*(?:\d+([.)])|([-*+]))/.exec(text)?.slice(1).find(Boolean)
+}
+
+function sameListMarker(prev: DocNode, prevText: string, node: DocNode, text: string): boolean {
+  if (!isList(prev) || !isList(node)) return false
+  if ((prev.type === 'orderedList') !== (node.type === 'orderedList')) return false
+  return listMarker(prevText) === listMarker(text)
+}
+
+function isList(node: DocNode): boolean {
+  return node.type === 'bulletList' || node.type === 'orderedList' || node.type === 'taskList'
+}
+
+function isEmptyParagraph(node: DocNode): boolean {
+  return node.type === 'paragraph' && (node.content ?? []).length === 0
+}
+
+// ── serialización de bloques ───────────────────────────────────────────────
+
+/** Estilo de escritura de un bloque (se hereda del original al reescribirlo). */
+interface Markers {
+  bullet?: '-' | '*' | '+'
+  bulletOrdered?: '.' | ')'
+  emphasis?: '*' | '_'
+  strong?: '*' | '_'
+  fence?: '`' | '~'
+}
+
+/** Estilo que usaba el autor en un bloque original. */
+function styleOf(text: string): Markers {
+  const style: Markers = {}
+  const marker = listMarker(text)
+  if (marker === '*' || marker === '+' || marker === '-') style.bullet = marker
+  if (marker === ')' || marker === '.') style.bulletOrdered = marker
+  if (/__[^_\s]/.test(text) && !/\*\*[^*\s]/.test(text)) style.strong = '_'
+  if (/(^|[^_\w])_[^_\s][^_]*_(?!\w)/.test(text.replace(/__/g, '')) && !/(^|[^*])\*[^*\s]/.test(text.replace(/\*\*/g, '')))
+    style.emphasis = '_'
+  if (/^\s*~~~/m.test(text)) style.fence = '~'
+  return style
+}
+
+/** Clave de igualdad de un bloque: su Markdown canónico. */
+function blockKey(node: DocNode): string {
+  return serializeBlock(node, {})
+}
+
+function serializeBlock(node: DocNode, markers: Markers): string {
+  const tree = { type: 'root', children: [nodeToBlock(node)] } as Root
+  return stringify(tree, markers).replace(/\n+$/, '')
+}
+
+function joinFresh(nodes: DocNode[]): string {
+  const tree = { type: 'root', children: nodes.map(nodeToBlock) } as Root
+  return nodes.length === 0 ? '' : stringify(tree, {})
+}
+
+const processors = new Map<string, ReturnType<typeof makeProcessor>>()
+
+function makeProcessor(markers: Markers) {
   return unified()
     .use(remarkGfm)
     .use(remarkStringify, {
-      bullet: '-',
+      bullet: markers.bullet ?? '-',
+      bulletOrdered: markers.bulletOrdered ?? '.',
+      emphasis: markers.emphasis ?? '*',
+      strong: markers.strong ?? '*',
+      fence: markers.fence ?? '`',
       fences: true,
       listItemIndent: 'one',
+      rule: '-',
     })
-    .stringify(tree)
+    .freeze()
 }
 
-function docToMdast(doc: OnyxDoc): Root {
-  return { type: 'root', children: (doc.content ?? []).map(nodeToBlock).filter(Boolean) } as Root
+function stringify(tree: Root, markers: Markers): string {
+  const id = [markers.bullet, markers.bulletOrdered, markers.emphasis, markers.strong, markers.fence].map((m) => m ?? '').join('|')
+  let proc = processors.get(id)
+  if (!proc) {
+    proc = makeProcessor(markers)
+    processors.set(id, proc)
+  }
+  return proc.stringify(tree)
 }
+
+const raw = (value: string) => ({ type: 'html', value }) as RootContent & BlockContent & PhrasingContent
 
 function nodeToBlock(node: DocNode): BlockContent {
   switch (node.type) {
     case 'heading':
+      // un título Markdown ocupa una sola línea: los saltos pasan a espacio
       return {
         type: 'heading',
-        depth: (((node.attrs?.level as number | undefined) ?? 1) as 1 | 2 | 3 | 4 | 5 | 6),
-        children: inlineToMdast(node.content ?? []),
+        depth: ((node.attrs?.level as number | undefined) ?? 1) as 1 | 2 | 3 | 4 | 5 | 6,
+        children: inlineToMdast(replaceBreaks(node.content ?? [], { type: 'text', text: ' ' })),
       }
     case 'paragraph':
       return { type: 'paragraph', children: inlineToMdast(node.content ?? []) }
     case 'codeBlock': {
       const lang = (node.attrs?.language as string | null | undefined) ?? null
       const title = node.attrs?.title as string | null | undefined
-      const meta = title ? ` title="${title.replaceAll('"', '\\"')}"` : ''
-      return {
-        type: 'code',
-        lang: lang ?? null,
-        meta: meta || null,
-        value: textOf(node.content ?? []),
-      }
+      const rest = (node.attrs?.meta as string | null | undefined) ?? ''
+      const meta = [rest, title ? `title="${title.replaceAll('"', "'")}"` : ''].filter(Boolean).join(' ')
+      return { type: 'code', lang, meta: meta || null, value: textOf(node.content ?? []) }
     }
     case 'callout': {
-      const variant = String(node.attrs?.variant ?? 'info')
+      const variant = String(node.attrs?.variant ?? 'note')
+      const fold = (node.attrs?.fold as string | null | undefined) ?? ''
       const title = (node.attrs?.title as string | null | undefined) ?? ''
-      const marker = `[!${variant}]${title ? ` ${title}` : ''}`
-      const children = (node.content ?? []).map(nodeToBlock).filter(Boolean)
-      if (children.length === 0) children.push({ type: 'paragraph', children: [] })
-      // El marcador va en línea propia y como nodo html crudo: remark no debe
-      // escapar el '[' (rompería la sintaxis de callout al re-leer) ni fundir
-      // el título con el cuerpo sin separación.
-      children.unshift({ type: 'paragraph', children: [{ type: 'html', value: marker }] })
+      const marker = `[!${variant}]${fold}${title ? ` ${title}` : ''}`
+      const children = (node.content ?? []).filter((n) => !isEmptyParagraph(n)).map(nodeToBlock)
+      // El marcador va como html crudo: remark no debe escapar el '['.
+      children.unshift({ type: 'paragraph', children: [raw(marker)] })
       return { type: 'blockquote', children } as BlockContent
     }
     case 'onyxBlock': {
       const attrs = node.attrs as { kind?: string; data?: { html?: unknown } } | undefined
-      if (attrs?.kind === 'html' && typeof attrs.data?.html === 'string') {
-        return { type: 'html', value: attrs.data.html }
-      }
+      if (attrs?.kind === 'html' && typeof attrs.data?.html === 'string') return raw(attrs.data.html)
       return { type: 'code', lang: 'onyx', value: JSON.stringify(node.attrs ?? {}, null, 2) }
     }
-    case 'embed':
+    case 'rawBlock':
+      return raw(String(node.attrs?.source ?? ''))
+    case 'embed': {
+      // formato antiguo (```onyx embed) → Markdown estándar, visible en GitHub y Obsidian
+      const path = String(node.attrs?.path ?? '')
+      const name = decodeURI(path.split('/').pop() ?? path)
+      const embeddable = ['images', 'image', 'audio', 'video'].includes(String(node.attrs?.type)) || /\.pdf$/i.test(path)
       return {
-        type: 'code',
-        lang: 'onyx',
-        value: JSON.stringify(
-          { kind: 'embed', data: { path: node.attrs?.path ?? '', type: node.attrs?.type ?? 'otros' } },
-          null,
-          2,
-        ),
+        type: 'paragraph',
+        children: [
+          embeddable
+            ? { type: 'image', url: path, alt: name, title: null }
+            : { type: 'link', url: path, title: null, children: [{ type: 'text', value: name }] },
+        ],
       }
+    }
+    case 'table':
+      return tableToMdast(node)
     case 'bulletList':
       return listToMdast(node, false)
     case 'orderedList':
@@ -81,7 +339,7 @@ function nodeToBlock(node: DocNode): BlockContent {
     case 'taskList':
       return listToMdast(node, false, true)
     case 'blockquote':
-      return { type: 'blockquote', children: (node.content ?? []).map(nodeToBlock).filter(Boolean) }
+      return { type: 'blockquote', children: (node.content ?? []).map(nodeToBlock) }
     case 'horizontalRule':
       return { type: 'thematicBreak' }
     default:
@@ -89,91 +347,182 @@ function nodeToBlock(node: DocNode): BlockContent {
   }
 }
 
+function tableToMdast(node: DocNode): BlockContent {
+  const rows: TableRow[] = (node.content ?? []).map((row) => ({
+    type: 'tableRow',
+    children: (row.content ?? []).map(
+      (cell): TableCell => ({
+        type: 'tableCell',
+        // GFM solo admite contenido inline por celda: los párrafos se unen con <br>
+        children: (cell.content ?? []).flatMap((block, k) => [
+          ...(k > 0 ? [raw('<br>')] : []),
+          ...inlineToMdast(replaceBreaks(block.content ?? [], { type: 'rawInline', attrs: { source: '<br>' } })),
+        ]),
+      }),
+    ),
+  }))
+  const align = (node.attrs?.align as ('left' | 'right' | 'center' | null)[] | null | undefined) ?? null
+  return { type: 'table', align, children: rows }
+}
+
+/** Sustituye los saltos de línea (donde Markdown no los admite). */
+function replaceBreaks(nodes: DocNode[], by: DocNode): DocNode[] {
+  return nodes.map((n) => (n.type === 'hardBreak' ? by : n))
+}
+
 function listToMdast(node: DocNode, ordered: boolean, tasks = false): List {
   const children: ListItem[] = (node.content ?? []).map((item) => {
-    const blocks = (item.content ?? []).map(nodeToBlock).filter(Boolean)
-    if (item.type === 'taskItem') {
+    const blocks = (item.content ?? []).map(nodeToBlock)
+    if (item.type === 'taskItem' || tasks) {
       return { type: 'listItem', checked: item.attrs?.checked === true, spread: false, children: blocks }
     }
     return { type: 'listItem', spread: false, children: blocks }
   })
   const list: List = { type: 'list', ordered, spread: false, children }
-  if (tasks) list.ordered = false
+  if (ordered) list.start = (node.attrs?.start as number | null | undefined) ?? 1
   return list
 }
 
-function inlineToMdast(nodes: DocNode[], marks: Mark[] = []): PhrasingContent[] {
-  const out: PhrasingContent[] = []
-  for (const node of nodes) {
-    if (node.type === 'text') {
-      if (!node.text) continue
-      // Modelo plano de TipTap: las marcas viven en el propio nodo de texto.
-      out.push(...textWithMarks(node.text, [...marks, ...(node.marks ?? [])]))
-    } else if (node.type === 'hardBreak') {
-      out.push({ type: 'break' })
-    } else if (node.type === 'image') {
-      out.push({
-        type: 'image',
-        url: (node.attrs?.src as string | undefined) ?? '',
-        title: (node.attrs?.title as string | undefined) ?? null,
-        alt: (node.attrs?.alt as string | null | undefined) ?? '',
-      })
-    } else if (node.content) {
-      out.push(...inlineToMdast(node.content, [...marks, ...(node.marks ?? [])]))
+
+interface Frame {
+  mark: Mark
+  children: PhrasingContent[]
+}
+
+/**
+ * TipTap guarda las marcas planas en cada nodo de texto; Markdown las anida.
+ * Se reconstruye el árbol con una pila de marcas abiertas: los nodos vecinos
+ * que comparten marcas quedan dentro del mismo `**…**`/`==…==` (nunca
+ * `==a====b==`, que sería ambiguo al releer).
+ */
+function inlineToMdast(input: DocNode[]): PhrasingContent[] {
+  const nodes = trimLineEdges(input)
+  const root: PhrasingContent[] = []
+  const stack: Frame[] = []
+  const top = () => (stack.length > 0 ? stack[stack.length - 1].children : root)
+  const closeTo = (depth: number) => {
+    while (stack.length > depth) {
+      const frame = stack.pop()!
+      top().push(...wrap(frame.mark, frame.children))
     }
   }
+
+  for (const node of nodes) {
+    const leaf = leafOf(node)
+    if (!leaf) continue
+    const marks = (node.marks ?? [])
+      .filter((m) => m.type !== 'code' && MARK_ORDER.includes(m.type))
+      .sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type))
+    let k = 0
+    while (k < stack.length && k < marks.length && sameMark(stack[k].mark, marks[k])) k++
+    closeTo(k)
+    for (const mark of marks.slice(k)) stack.push({ mark, children: [] })
+    top().push(leaf)
+  }
+  closeTo(0)
+  return mergeRaw(root)
+}
+
+/**
+ * Los espacios al principio/fin de una línea no significan nada en Markdown y
+ * remark los conservaría como `&#x20;`: se recortan (como Notion y Obsidian).
+ */
+function trimLineEdges(nodes: DocNode[]): DocNode[] {
+  const out = nodes.map((n) => ({ ...n }))
+  const isBreak = (n: DocNode | undefined) => n === undefined || n.type === 'hardBreak'
+  out.forEach((n, i) => {
+    if (n.type !== 'text' || !n.text) return
+    if (isBreak(out[i - 1])) n.text = n.text.replace(/^[ \t]+/, '')
+    if (isBreak(out[i + 1])) n.text = n.text.replace(/[ \t]+$/, '')
+  })
   return out
 }
 
 /**
- * Serializa texto con sus marcas. Las marcas con sintaxis Markdown envuelven
- * (strong/emphasis/delete/link); underline/highlight se expresan como HTML
- * inline: secuencia [html('<u>'), contenido, html('</u>')].
+ * remark convierte en espacio un salto entre dos nodos html vecinos: se unen
+ * los html consecutivos en uno solo (el texto resultante es idéntico).
  */
-function textWithMarks(text: string, marks: Mark[]): PhrasingContent[] {
-  if (marks.some((m) => m.type === 'code')) {
-    return [{ type: 'inlineCode', value: text }]
+function mergeRaw(nodes: PhrasingContent[]): PhrasingContent[] {
+  const out: PhrasingContent[] = []
+  for (const node of nodes) {
+    if ('children' in node && Array.isArray(node.children)) {
+      ;(node as { children: PhrasingContent[] }).children = mergeRaw(node.children as PhrasingContent[])
+    }
+    const prev = out[out.length - 1]
+    if (node.type === 'html' && prev?.type === 'html') out[out.length - 1] = raw(prev.value + node.value)
+    else out.push(node)
   }
-  let node: PhrasingContent = { type: 'text', value: text }
-  for (const mark of marks) {
-    switch (mark.type) {
-      case 'strike':
-        node = { type: 'delete', children: [node] }
-        break
-      case 'italic':
-        node = { type: 'emphasis', children: [node] }
-        break
-      case 'bold':
-        node = { type: 'strong', children: [node] }
-        break
-      case 'link':
-        node = {
+  return out
+}
+
+function leafOf(node: DocNode): PhrasingContent | null {
+  switch (node.type) {
+    case 'text':
+      if (!node.text) return null
+      return node.marks?.some((m) => m.type === 'code')
+        ? { type: 'inlineCode', value: node.text }
+        : { type: 'text', value: node.text }
+    case 'hardBreak':
+      // los saltos suaves (y los creados con Shift+Enter) se guardan como en Obsidian
+      return node.attrs?.soft === false ? { type: 'break' } : raw('\n')
+    case 'image':
+      return {
+        type: 'image',
+        url: (node.attrs?.src as string | undefined) ?? '',
+        title: (node.attrs?.title as string | undefined) ?? null,
+        alt: (node.attrs?.alt as string | null | undefined) ?? '',
+      }
+    case 'wikilink':
+    case 'wikiEmbed': {
+      const target = String(node.attrs?.target ?? '')
+      const alias = node.attrs?.alias as string | null | undefined
+      const bang = node.type === 'wikiEmbed' ? '!' : ''
+      return raw(`${bang}[[${target}${alias != null ? `|${alias}` : ''}]]`)
+    }
+    case 'tag':
+      return raw(`#${String(node.attrs?.tag ?? '')}`)
+    case 'rawInline':
+      return raw(String(node.attrs?.source ?? ''))
+    default:
+      return null
+  }
+}
+
+function sameMark(a: Mark, b: Mark): boolean {
+  if (a.type !== b.type) return false
+  if (a.type !== 'link') return true
+  return a.attrs?.href === b.attrs?.href && (a.attrs?.title ?? null) === (b.attrs?.title ?? null)
+}
+
+/**
+ * Envuelve hijos con la sintaxis de la marca. El resaltado usa `==…==`
+ * (Obsidian) y el subrayado `<u>…</u>`, como HTML crudo para que remark no
+ * los escape.
+ */
+function wrap(mark: Mark, children: PhrasingContent[]): PhrasingContent[] {
+  switch (mark.type) {
+    case 'bold':
+      return [{ type: 'strong', children }]
+    case 'italic':
+      return [{ type: 'emphasis', children }]
+    case 'strike':
+      return [{ type: 'delete', children }]
+    case 'link':
+      return [
+        {
           type: 'link',
           url: (mark.attrs?.href as string | undefined) ?? '',
           title: (mark.attrs?.title as string | null | undefined) ?? null,
-          children: [node],
-        }
-        break
-      default:
-        break
-    }
+          children,
+        },
+      ]
+    case 'highlight':
+      return [raw('=='), ...children, raw('==')]
+    case 'underline':
+      return [raw('<u>'), ...children, raw('</u>')]
+    default:
+      return children
   }
-  const open: string[] = []
-  const close: string[] = []
-  if (marks.some((m) => m.type === 'underline')) {
-    open.push('<u>')
-    close.unshift('</u>')
-  }
-  if (marks.some((m) => m.type === 'highlight')) {
-    open.push('<mark>')
-    close.unshift('</mark>')
-  }
-  if (open.length === 0) return [node]
-  return [
-    ...open.map((value) => ({ type: 'html', value }) as PhrasingContent),
-    node,
-    ...close.map((value) => ({ type: 'html', value }) as PhrasingContent),
-  ]
 }
 
 function textOf(nodes: DocNode[]): string {

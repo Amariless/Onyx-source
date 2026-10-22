@@ -69,14 +69,14 @@ describe('parseMarkdown', () => {
   it('callouts estilo Obsidian: [!variant] con título y cuerpo', () => {
     const doc = parseMarkdown('> [!warning] Cuidado\n> Esto puede **romper** cosas.')
     expect(doc.content[0]?.type).toBe('callout')
-    expect(doc.content[0]?.attrs).toEqual({ variant: 'warning', title: 'Cuidado' })
+    expect(doc.content[0]?.attrs).toEqual({ variant: 'warning', fold: null, title: 'Cuidado' })
     const body = doc.content[0]?.content?.[0]?.content ?? []
     expect(body.some((n) => n.marks?.[0]?.type === 'bold')).toBe(true)
   })
 
   it('callout sin título deja el cuerpo intacto', () => {
     const doc = parseMarkdown('> [!info]\n> Solo información.')
-    expect(doc.content[0]?.attrs).toEqual({ variant: 'info', title: null })
+    expect(doc.content[0]?.attrs).toEqual({ variant: 'info', fold: null, title: null })
     expect(doc.content[0]?.content?.[0]?.content?.[0]?.text).toBe('Solo información.')
   })
 
@@ -88,7 +88,7 @@ describe('parseMarkdown', () => {
   it('caja de código con título en el meta (title="…")', () => {
     const doc = parseMarkdown('```rust title="server.rs"\nfn main() {}\n```')
     expect(doc.content[0]?.type).toBe('codeBlock')
-    expect(doc.content[0]?.attrs).toEqual({ language: 'rust', title: 'server.rs' })
+    expect(doc.content[0]?.attrs).toEqual({ language: 'rust', title: 'server.rs', meta: null })
   })
 
   it('subrayado <u> y resaltado <mark> como marcas', () => {
@@ -139,12 +139,7 @@ describe('round-trip canónico', () => {
       '',
       '> La simplicidad es el máximo refinamiento.',
       '',
-      '```onyx',
-      '{',
-      '  "kind": "embed",',
-      '  "data": { "path": "_onyx/assets/audio/idea.webm", "type": "audio" }',
-      '}',
-      '```',
+      '![idea.webm](_onyx/assets/audio/idea.webm)',
       '',
       'Detalles en [la spec](https://example.com/spec).',
     ].join('\n'),
@@ -156,12 +151,18 @@ describe('round-trip canónico', () => {
     })
   }
 
+  it('el embed antiguo (```onyx) migra a Markdown estándar al reescribirse', () => {
+    const legacy = '```onyx\n{"kind":"embed","data":{"path":"_onyx/assets/audio/a b.webm","type":"audio"}}\n```'
+    expect(serializeMarkdown(parseMarkdown(legacy))).toBe('![a b.webm](<_onyx/assets/audio/a b.webm>)\n')
+    const doc = parseMarkdown('```onyx\n{"kind":"embed","data":{"path":"_onyx/assets/docs/x.docx","type":"docs"}}\n```')
+    expect(serializeMarkdown(doc)).toBe('[x.docx](_onyx/assets/docs/x.docx)\n')
+  })
+
   it('el markdown serializado de una nota realista tiene la forma esperada', () => {
     const out = serializeMarkdown(parseMarkdown(samples.notaRealista))
     expect(out).toContain('# Ideas para Onyx')
     expect(out).toContain('- [x] Elegir stack')
-    expect(out).toContain('```onyx')
-    expect(out).toContain('"kind": "embed"')
+    expect(out).toContain('![idea.webm](_onyx/assets/audio/idea.webm)')
     expect(out).toContain('[la spec](https://example.com/spec)')
   })
 })

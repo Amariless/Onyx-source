@@ -1,70 +1,157 @@
-import type { BlockContent, DefinitionContent, PhrasingContent, RootContent } from 'mdast'
+import type { BlockContent, DefinitionContent, PhrasingContent, RootContent, Table } from 'mdast'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import type { DocNode, Mark, OnyxBlockAttrs, OnyxDoc } from './types'
+import remarkMath from 'remark-math'
+import { splitOfm, type OfmHtml } from './ofm'
+import { sortMarks, type DocNode, type Mark, type OnyxBlockAttrs, type OnyxDoc } from './types'
 
 /**
  * Markdown → documento Onyx (forma TipTap/ProseMirror).
- * La correspondencia inversa vive en ./serialize.ts; juntas garantizan que
- * parse(serialize(parse(md))) === parse(md) (forma canónica estable).
+ *
+ * Regla de oro: lo que no se entiende NUNCA se pierde. Cualquier nodo sin
+ * equivalente visual se conserva como `rawBlock`/`rawInline` con su texto
+ * fuente exacto, y se reescribe tal cual al guardar.
  */
 export function parseMarkdown(md: string): OnyxDoc {
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(md)
-  const content = tree.children.map(blockToNode)
-  return { type: 'doc', content }
+  return parseWithBlocks(md).doc
 }
 
-function blockToNode(node: RootContent | BlockContent | DefinitionContent): DocNode {
+/** Un bloque de nivel superior con su posición en el texto original. */
+export interface SourceBlock {
+  node: DocNode
+  start: number
+  end: number
+}
+
+export function parseWithBlocks(md: string): { doc: OnyxDoc; blocks: SourceBlock[] } {
+  // `$$…$$` como bloque/inline de fórmula; el `$` simple queda como texto
+  // (evita falsos positivos con precios: "cuesta $5 y $10").
+  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath, { singleDollarTextMath: false }).parse(md)
+  const ctx: Ctx = { src: md }
+  const blocks: SourceBlock[] = []
+  const children = tree.children
+  for (let k = 0; k < children.length; k++) {
+    const child = children[k]
+    const start = child.position?.start.offset ?? 0
+    // comentario de Obsidian que abarca varios bloques: %% … %% (p. ej. la
+    // configuración del plugin Kanban) → un único bloque oculto, intacto
+    const close = commentBlockEnd(ctx, children, k)
+    if (close !== -1) {
+      const end = children[close].position?.end.offset ?? start
+      blocks.push({ node: { type: 'rawBlock', attrs: { kind: 'comment', source: md.slice(start, end) } }, start, end })
+      k = close
+      continue
+    }
+    blocks.push({ node: blockToNode(ctx, child), start, end: child.position?.end.offset ?? 0 })
+  }
+  return { doc: { type: 'doc', content: blocks.map((b) => b.node) }, blocks }
+}
+
+/** Si `children[k]` abre un comentario `%%` que se cierra en otro bloque, índice del de cierre. */
+function commentBlockEnd(ctx: Ctx, children: RootContent[], k: number): number {
+  const first = sliceOf(ctx, children[k])
+  if (children[k].type !== 'paragraph' || !first.startsWith('%%') || countMarks(first) % 2 === 0) return -1
+  for (let j = k + 1; j < children.length; j++) {
+    if (countMarks(sliceOf(ctx, children[j])) % 2 === 1) return j
+  }
+  return -1
+}
+
+function countMarks(text: string): number {
+  return text.split('%%').length - 1
+}
+
+interface Ctx {
+  src: string
+}
+
+function sliceOf(ctx: Ctx, node: { position?: { start: { offset?: number }; end: { offset?: number } } }): string {
+  const start = node.position?.start.offset
+  const end = node.position?.end.offset
+  if (start === undefined || end === undefined) return ''
+  return ctx.src.slice(start, end)
+}
+
+function rawBlock(ctx: Ctx, node: RootContent): DocNode {
+  return { type: 'rawBlock', attrs: { kind: node.type, source: sliceOf(ctx, node) } }
+}
+
+function blockToNode(ctx: Ctx, node: RootContent | BlockContent | DefinitionContent): DocNode {
   switch (node.type) {
     case 'heading':
-      return { type: 'heading', attrs: { level: node.depth }, content: inline(node.children) }
+      return { type: 'heading', attrs: { level: node.depth }, content: inline(ctx, node.children) }
     case 'paragraph':
-      return { type: 'paragraph', content: inline(node.children) }
+      return { type: 'paragraph', content: inline(ctx, node.children) }
     case 'code':
       return codeToNode(node.lang ?? null, node.meta ?? null, node.value)
     case 'list': {
-      const anyChecked = node.children.some((item) => item.checked === true)
+      const anyChecked = node.children.some((item) => item.checked === true || item.checked === false)
       const items = node.children.map((item) =>
         anyChecked
-          ? { type: 'taskItem', attrs: { checked: item.checked === true }, content: item.children.map(blockToNode) }
-          : { type: 'listItem', content: item.children.map(blockToNode) },
+          ? {
+              type: 'taskItem',
+              attrs: { checked: item.checked === true },
+              content: blockChildren(ctx, item.children),
+            }
+          : { type: 'listItem', content: blockChildren(ctx, item.children) },
       )
       if (node.ordered) {
         // Las listas numeradas con checkboxes son un caso raro: se conservan
-        // como lista normal (fase 0) antes que perder el texto.
-        return { type: 'orderedList', attrs: { start: node.start ?? null }, content: items.map(toListItem) }
+        // como lista normal antes que perder el texto.
+        return { type: 'orderedList', attrs: { start: node.start ?? 1 }, content: items.map(toListItem) }
       }
       return anyChecked ? { type: 'taskList', content: items } : { type: 'bulletList', content: items }
     }
     case 'blockquote': {
-      const callout = tryParseCallout(node)
+      const callout = tryParseCallout(ctx, node)
       if (callout) return callout
-      return { type: 'blockquote', content: node.children.map(blockToNode) }
+      return { type: 'blockquote', content: blockChildren(ctx, node.children) }
     }
     case 'thematicBreak':
       return { type: 'horizontalRule' }
     case 'html':
       return { type: 'onyxBlock', attrs: { kind: 'html', data: { html: node.value } } satisfies OnyxBlockAttrs }
+    case 'table':
+      return tableToNode(ctx, node)
     default:
-      return { type: 'paragraph', content: [] }
+      // footnoteDefinition, definition, math, yaml… → texto exacto, intacto
+      return rawBlock(ctx, node as RootContent)
   }
 }
 
+function blockChildren(ctx: Ctx, children: (RootContent | BlockContent | DefinitionContent)[]): DocNode[] {
+  const out = children.map((c) => blockToNode(ctx, c))
+  // ProseMirror exige al menos un bloque en items/citas
+  return out.length > 0 ? out : [{ type: 'paragraph', content: [] }]
+}
+
+function tableToNode(ctx: Ctx, node: Table): DocNode {
+  const rows = node.children.map((row, r) => ({
+    type: 'tableRow',
+    content: row.children.map((cell) => ({
+      type: r === 0 ? 'tableHeader' : 'tableCell',
+      content: [{ type: 'paragraph', content: inline(ctx, cell.children) }],
+    })),
+  }))
+  return { type: 'table', attrs: { align: node.align ?? null }, content: rows }
+}
+
 /**
- * Callouts estilo Obsidian: blockquote cuyo primer párrafo empieza con
- * `[!variante] Título opcional`. Legible en cualquier editor y traducible
- * directo a los callouts de Obsidian en la fase 3.
+ * Callouts estilo Obsidian / alertas de GitHub: blockquote cuyo primer párrafo
+ * empieza con `[!variante]` (+ `-`/`+` de plegado y título opcional). La
+ * variante conserva su capitalización (`[!NOTE]` es lo que renderiza GitHub).
  */
-function tryParseCallout(node: Extract<BlockContent, { type: 'blockquote' }>): DocNode | null {
+function tryParseCallout(ctx: Ctx, node: Extract<BlockContent, { type: 'blockquote' }>): DocNode | null {
   const first = node.children[0]
   if (!first || first.type !== 'paragraph') return null
   const firstNode = first.children[0]
   if (!firstNode || firstNode.type !== 'text') return null
-  const m = /^\[!([A-Za-z]+)\][ \t]*([^\n]*)/.exec(firstNode.value)
+  const m = /^\[!([\w-]+)\]([+-]?)[ \t]*([^\n]*)/.exec(firstNode.value)
   if (!m) return null
-  const variant = m[1].toLowerCase()
-  const title = m[2].trim()
+  const variant = m[1]
+  const fold = m[2] || null
+  const title = m[3].trim()
 
   // El cuerpo empieza donde termina la línea del marcador (resto '\n…' o '').
   const remainder = firstNode.value.slice(m[0].length)
@@ -74,19 +161,19 @@ function tryParseCallout(node: Extract<BlockContent, { type: 'blockquote' }>): D
 
   const content: DocNode[] = []
   if (bodyChildren.length > 0) {
-    content.push({ type: 'paragraph', content: inline(bodyChildren) })
+    content.push({ type: 'paragraph', content: inline(ctx, bodyChildren) })
   }
-  content.push(...node.children.slice(1).map(blockToNode))
+  content.push(...node.children.slice(1).map((c) => blockToNode(ctx, c)))
   if (content.length === 0) content.push({ type: 'paragraph', content: [] })
 
-  return { type: 'callout', attrs: { variant, title: title || null }, content }
+  return { type: 'callout', attrs: { variant, fold, title: title || null }, content }
 }
 
 function codeToNode(lang: string | null, meta: string | null, value: string): DocNode {
   if (lang === 'onyx') {
     const attrs = tryParseOnyxBlock(value)
     if (attrs) {
-      // embed de adjunto: nodo propio con attrs planos
+      // embed de adjunto heredado (formato antiguo): nodo propio con attrs planos
       if (attrs.kind === 'embed') {
         const data = attrs.data as { path?: unknown; type?: unknown } | undefined
         if (typeof data?.path === 'string') {
@@ -99,8 +186,14 @@ function codeToNode(lang: string | null, meta: string | null, value: string): Do
       return { type: 'onyxBlock', attrs }
     }
   }
-  const title = /(?:^|\s)title="([^"]*)"/.exec(meta ?? '')?.[1] ?? null
-  return { type: 'codeBlock', attrs: { language: lang, title }, content: [{ type: 'text', text: value }] }
+  const titleMatch = /(?:^|\s)title="([^"]*)"/.exec(meta ?? '')
+  const title = titleMatch?.[1] ?? null
+  const rest = (titleMatch ? (meta ?? '').replace(titleMatch[0], '') : (meta ?? '')).trim()
+  return {
+    type: 'codeBlock',
+    attrs: { language: lang, title, meta: rest || null },
+    content: value ? [{ type: 'text', text: value }] : [],
+  }
 }
 
 function tryParseOnyxBlock(value: string): OnyxBlockAttrs | null {
@@ -115,45 +208,48 @@ function tryParseOnyxBlock(value: string): OnyxBlockAttrs | null {
   }
 }
 
-function inline(children: PhrasingContent[], marks: DocNode['marks'] = []): DocNode[] {
+function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocNode[] {
   const out: DocNode[] = []
-  for (const item of collapseHtml(children)) {
+  for (const item of collapseHtml(splitOfm(children))) {
     if ('onyxGroup' in item) {
-      const mark: Mark = { type: item.markType }
-      out.push(...inline(item.children as PhrasingContent[], pushMark(marks, mark)))
+      out.push(...inline(ctx, item.children as PhrasingContent[], pushMark(marks, { type: item.markType })))
       continue
     }
-    const child = item
+    const child = item as PhrasingContent | OfmInline
     switch (child.type) {
       case 'text': {
-        if (child.value.length === 0) break
-        const code = marks?.find((m) => m.type === 'code')
-        if (code) {
-          out.push({ type: 'text', text: child.value, marks: [code] })
-        } else {
-          out.push({ type: 'text', text: child.value, marks: marks?.length ? [...marks] : undefined })
-        }
+        // Un salto de línea simple dentro del párrafo es un salto visible en
+        // Obsidian: se modela como hardBreak "suave" que se reescribe como '\n'.
+        child.value.split(/\r?\n/).forEach((part, k) => {
+          if (k > 0) out.push({ type: 'hardBreak', attrs: { soft: true } })
+          if (part) out.push({ type: 'text', text: part, marks: marks.length ? sortMarks(marks) : undefined })
+        })
         break
       }
       case 'strong':
-        out.push(...inline(child.children, pushMark(marks, { type: 'bold' })))
+        out.push(...inline(ctx, child.children, pushMark(marks, { type: 'bold' })))
         break
       case 'emphasis':
-        out.push(...inline(child.children, pushMark(marks, { type: 'italic' })))
+        out.push(...inline(ctx, child.children, pushMark(marks, { type: 'italic' })))
         break
       case 'delete':
-        out.push(...inline(child.children, pushMark(marks, { type: 'strike' })))
+        out.push(...inline(ctx, child.children, pushMark(marks, { type: 'strike' })))
         break
       case 'inlineCode':
-        out.push({ type: 'text', text: child.value, marks: [{ type: 'code' }] })
+        // el código conserva las marcas que lo envuelven (`[`x`](url)`, `**`x`**`)
+        out.push({ type: 'text', text: child.value, marks: sortMarks([...marks, { type: 'code' }]) })
         break
       case 'link':
         out.push(
-          ...inline(child.children, pushMark(marks, { type: 'link', attrs: { href: child.url, title: child.title ?? null } })),
+          ...inline(
+            ctx,
+            child.children,
+            pushMark(marks, { type: 'link', attrs: { href: child.url, title: child.title ?? null } }),
+          ),
         )
         break
       case 'break':
-        out.push({ type: 'hardBreak' })
+        out.push({ type: 'hardBreak', attrs: { soft: false } })
         break
       case 'image':
         out.push({
@@ -161,35 +257,79 @@ function inline(children: PhrasingContent[], marks: DocNode['marks'] = []): DocN
           attrs: { src: child.url, alt: child.alt ?? null, title: child.title ?? null },
         })
         break
-      case 'html':
-        out.push({ type: 'text', text: child.value, marks: marks?.length ? [...marks] : undefined })
+      case 'ofmWikilink':
+        out.push({
+          type: child.embed ? 'wikiEmbed' : 'wikilink',
+          attrs: { target: child.target, alias: child.alias },
+        })
         break
-      default:
+      case 'ofmTag':
+        out.push({ type: 'tag', attrs: { tag: child.tag } })
         break
+      case 'ofmComment':
+        out.push({ type: 'rawInline', attrs: { kind: 'comment', source: child.value, display: '' } })
+        break
+      case 'html': {
+        // HTML inline que no es <u>/<mark> (o `==` sin pareja): literal, sin escapar
+        const source = (child as OfmHtml).ofmSource ?? child.value
+        if (source === '==') out.push({ type: 'text', text: source, marks: marks.length ? [...marks] : undefined })
+        else out.push({ type: 'rawInline', attrs: { kind: 'html', source, display: '' } })
+        break
+      }
+      case 'inlineMath':
+        out.push({ type: 'rawInline', attrs: { kind: 'inlineMath', source: sliceOf(ctx, child), display: child.value } })
+        break
+      case 'footnoteReference':
+        out.push({
+          type: 'rawInline',
+          attrs: { kind: 'footnoteReference', source: sliceOf(ctx, child), display: child.label ?? child.identifier },
+        })
+        break
+      default: {
+        // linkReference, imageReference… → texto fuente exacto
+        const source = sliceOf(ctx, child)
+        if (source) out.push({ type: 'rawInline', attrs: { kind: child.type, source, display: plainOf(child) } })
+        break
+      }
     }
   }
   return out
 }
 
+function plainOf(node: PhrasingContent | OfmInline): string {
+  if ('value' in node && typeof node.value === 'string') return node.value
+  if ('children' in node && Array.isArray(node.children)) {
+    return (node.children as PhrasingContent[]).map(plainOf).join('')
+  }
+  if ('alt' in node && typeof node.alt === 'string') return node.alt
+  return ''
+}
+
+/** Nodos inline propios del Markdown de Obsidian (ver ./ofm.ts). */
+export type OfmInline =
+  | { type: 'ofmWikilink'; embed: boolean; target: string; alias: string | null }
+  | { type: 'ofmTag'; tag: string }
+  | { type: 'ofmComment'; value: string }
+
 /**
  * HTML inline para lo que Markdown no expresa: `<u>` → underline,
- * `<mark>` → highlight. Colapsa pares apertura/cierre (hermanos en mdast)
- * en grupos anidados; aperturas sin cierre u otro HTML se conservan como
- * texto literal para no perder nada jamás.
+ * `<mark>` (y `==…==`, que ofm.ts traduce a estos marcadores) → highlight.
+ * Colapsa pares apertura/cierre (hermanos en mdast) en grupos anidados;
+ * aperturas sin cierre u otro HTML se conservan como fuente literal.
  */
 interface HtmlGroup {
   readonly onyxGroup: true
   readonly tag: string
   readonly markType: 'underline' | 'highlight'
+  readonly opener: PhrasingContent
   readonly children: Collapsed[]
 }
-type Collapsed = PhrasingContent | HtmlGroup
+type Collapsed = PhrasingContent | OfmInline | HtmlGroup
 
-function collapseHtml(children: PhrasingContent[]): Collapsed[] {
+function collapseHtml(children: (PhrasingContent | OfmInline)[]): Collapsed[] {
   const root: Collapsed[] = []
   const stack: HtmlGroup[] = []
   const target = () => (stack.length > 0 ? stack[stack.length - 1].children : root)
-  const literal = (value: string) => target().push({ type: 'html', value })
 
   for (const child of children) {
     if (child.type !== 'html') {
@@ -200,7 +340,7 @@ function collapseHtml(children: PhrasingContent[]): Collapsed[] {
     const open = /^<(u|mark)\s*>$/i.exec(v)
     if (open) {
       const tag = open[1].toLowerCase()
-      stack.push({ onyxGroup: true, tag, markType: tag === 'u' ? 'underline' : 'highlight', children: [] })
+      stack.push({ onyxGroup: true, tag, markType: tag === 'u' ? 'underline' : 'highlight', opener: child, children: [] })
       continue
     }
     const close = /^<\/(u|mark)\s*>$/i.exec(v)
@@ -215,25 +355,24 @@ function collapseHtml(children: PhrasingContent[]): Collapsed[] {
       }
       if (grp) {
         stack.splice(stack.indexOf(grp), 1)
-        // lo abierto después del grupo emparejado pero sin cerrar vuelve arriba
         target().push(grp)
       } else {
-        literal(v)
+        target().push(child)
       }
       continue
     }
-    literal(v)
+    target().push(child)
   }
   // aperturas sin cierre: su contenido se conserva y la etiqueta queda literal
   for (const grp of stack) {
-    grp.children.unshift({ type: 'html', value: `<${grp.tag}>` })
+    grp.children.unshift(grp.opener)
     root.push(...grp.children)
   }
   return root
 }
 
-function pushMark(marks: DocNode['marks'], mark: NonNullable<DocNode['marks']>[number]): NonNullable<DocNode['marks']> {
-  return [...(marks ?? []), mark]
+function pushMark(marks: Mark[], mark: Mark): Mark[] {
+  return [...marks, mark]
 }
 
 function toListItem(node: DocNode): DocNode {

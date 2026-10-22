@@ -3,6 +3,6 @@ import type { AssetInfo } from "./AssetInfo";
 
 export type RenameResult = { asset: AssetInfo, 
 /**
- * Número de notas .md donde se reescribió la referencia
+ * Notas donde se reescribió la referencia
  */
-updated_files: number, };
+updated: Array<string>, };

@@ -9,9 +9,10 @@
     "web:dev": "pnpm -C apps/desktop dev",
     "web:build": "pnpm -C apps/desktop build",
     "test": "pnpm -r --if-present test",
-    "check": "pnpm test && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+    "check": "pnpm test && pnpm -C packages/format exec tsc --noEmit -p . && pnpm -C packages/i18n exec tsc --noEmit -p . && pnpm web:build && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "packageManager": "pnpm@12.6.0"
 }

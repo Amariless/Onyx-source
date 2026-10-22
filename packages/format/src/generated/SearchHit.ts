@@ -6,6 +6,6 @@ export type SearchHit = {
  */
 path: string, title: string, 
 /**
- * Fragmento del cuerpo con la coincidencia marcada con <mark>
+ * Fragmento en texto plano; la coincidencia va entre U+E000 y U+E001
  */
 snippet: string, };

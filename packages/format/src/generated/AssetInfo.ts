@@ -2,14 +2,14 @@
 
 export type AssetInfo = { 
 /**
- * Ruta relativa al vault con '/', p. ej. "_onyx/assets/images/foto-a1b2….png"
+ * Ruta relativa al vault con '/', p. ej. "_onyx/assets/images/Foto playa.png"
  */
-path: string, 
-/**
- * blake3 del contenido, hexadecimal
- */
-hash: string, size: bigint, 
+path: string, size: number, 
 /**
  * Carpeta de tipo: images | audio | video | docs | otros
  */
-kind: string, original_name: string, };
+kind: string, 
+/**
+ * Nombre visible (archivo con extensión)
+ */
+name: string, };

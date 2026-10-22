@@ -4,7 +4,11 @@ export type NoteSummary = {
 /**
  * Ruta relativa al vault con separadores "/", p. ej. "ideas/nota.md"
  */
-path: string, title: string, 
+path: string, 
+/**
+ * Título = nombre del archivo sin `.md`
+ */
+title: string, 
 /**
  * Fecha de última modificación en disco (RFC 3339)
  */

@@ -15,7 +15,8 @@ tauri-build = { version = "2", features = [] }
 onyx-core = { path = "../../../crates/onyx-core" }
 onyx-assets = { path = "../../../crates/onyx-assets" }
 onyx-search = { path = "../../../crates/onyx-search" }
-base64 = { workspace = true }
+blake3 = { workspace = true }
+ts-rs = { workspace = true }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 anyhow = { workspace = true }

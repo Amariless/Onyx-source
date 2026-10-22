@@ -1,0 +1,2 @@
+# El corpus de pruebas debe llegar byte a byte (CRLF incluido) en todos los SO
+packages/format/fixtures/** -text
