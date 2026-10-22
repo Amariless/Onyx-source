@@ -3,28 +3,43 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 0 (fundaciones)** del [plan maestro](docs/DECISIONES.md).
+> Estado: **fase 1.5 (sensación Notion)** del [plan](docs/DECISIONES.md).
 
-## Características de esta fase
+## Características
 
-- Vault local de notas `.md` (elegir carpeta, listar, crear, leer, guardar)
-- Editor WYSIWYG: **nunca se ve la sintaxis** (`#`, `**`…); los atajos markdown
-  transforman al escribir y desaparecen
-- Autoguardado con debounce y escritura atómica en disco
-- Watcher: los cambios externos en el vault se recargan solos
-- Bloques extendidos ` ```onyx ` (JSON) ya hacen round-trip sin pérdida
+- Vault local de notas `.md`; **el nombre del archivo es el título** (como
+  Obsidian) y renombrar reescribe todos los enlaces del vault
+- Editor WYSIWYG: **nunca se ve la sintaxis** (`#`, `**`, `[[…]]`…)
+- Como Notion: asa de bloque ⋮⋮ (arrastrar, convertir en, duplicar, mover con
+  Ctrl+Shift+↑/↓), botón + y menú `/`, menú flotante de formato al seleccionar,
+  autocompletado de `[[enlaces]]`, paleta de comandos (Ctrl+P) y selector
+  rápido de notas (Ctrl+O, Ctrl+N nueva nota)
+- Pegar Markdown (de Obsidian, VS Code…) lo convierte en formato; copiar
+  desde Onyx deja Markdown en el portapapeles
+- **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
+  `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
+- **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
+  bloque solo cambia ese bloque en disco (diff mínimo); lo que Onyx no
+  entiende se conserva literal
+- Adjuntos: arrastrar/pegar → carpetas por tipo con nombres legibles, sin
+  duplicados; F2 renombra y actualiza todas las referencias
+- Historial local de versiones de cada nota; papelera `.trash/`
+- Búsqueda de texto completo por prefijo (SQLite FTS5, índice incremental)
+- Watcher: los cambios hechos con otras apps se recargan solos
 - Interfaz ES/EN, tema claro/oscuro con tokens `--onyx-*`
-- Tests Rust + TS, CI en Linux y Windows
+- Tests Rust + TS (incluido un corpus de notas reales y tests de propiedades),
+  CI en Linux y Windows
 
 ## Desarrollo
 
-Requisitos: Node ≥ 20, pnpm ≥ 10, Rust stable, y en Linux `webkit2gtk-4.1`.
+Requisitos: Node ≥ 20, pnpm 12, Rust stable, y en Linux `webkit2gtk-4.1`.
 
 ```bash
 pnpm install            # dependencias JS
 cargo test --workspace  # tests Rust (además exporta los tipos TS compartidos)
 pnpm test               # tests TS (vitest)
 pnpm dev                # app de escritorio en desarrollo (tauri dev)
+pnpm web:dev            # UI en el navegador: abrir /dev/mock.html (backend simulado)
 pnpm build              # binarios: AppImage/deb y NSIS/MSI
 pnpm check              # todo: tests + fmt + clippy
 ```
@@ -37,7 +52,9 @@ apps/mobile     Shell móvil (fase 7, mismo núcleo)
 packages/ui*    (futuro) interfaz compartida escritorio/móvil
 packages/format Markdown ↔ documento de bloques (round-trip testeado)
 packages/i18n   Diccionarios ES/EN tipados
-crates/onyx-core  Vault: fs, frontmatter, watcher
+crates/onyx-core    Vault: fs, frontmatter, enlaces, historial
+crates/onyx-assets  Adjuntos: ingest con dedup, renombrado en contexto
+crates/onyx-search  Índice FTS5 (caché por vault)
 themes/         Temas por defecto (sistema de capas)
 ```
 

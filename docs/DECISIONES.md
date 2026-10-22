@@ -1,71 +1,114 @@
 # Decisiones de Onyx
 
-Resumen ejecutivo de las decisiones cerradas con el usuario (2026-09-28).
-El plan completo por fases está en la conversación de origen; este documento
-recoge lo que condiciona el código de este repositorio.
+Resumen de las decisiones cerradas con el usuario (2026-09-28, revisadas el
+2026-10-21). Recoge lo que condiciona el código de este repositorio.
+
+**Filosofía:** la experiencia de Notion sobre archivos que son tuyos y que
+conviven con Obsidian (y GitHub) sin dañarse nunca.
+
+## Reglas de oro (no negociables)
+
+1. **Los archivos son sagrados.** Onyx nunca pierde lo que no entiende (se
+   conserva literal) y nunca reformatea lo que no se editó: **diff mínimo**,
+   solo cambian en disco los bloques editados, con su estilo original (`*`,
+   `__`, CRLF, frontmatter con su orden y comentarios…).
+2. **WYSIWYG total.** El usuario jamás ve sintaxis (`#`, `**`, `[[…]]`,
+   `$$`…). El markup es metadato invisible; los atajos markdown al teclear sí
+   transforman. Vista fuente solo opcional, nunca por defecto.
+3. **El dialecto nativo es el Markdown de Obsidian** (`[[wikilinks]]`,
+   `![[embeds]]`, `#etiquetas`, `==resaltado==`, `%%comentarios%%`, callouts
+   `> [!tipo]±`, notas al pie, tablas, `$$fórmulas$$`). Los bloques especiales
+   son *fences* con lenguaje (` ```mermaid `, ` ```music-abc `, ` ```dataview `).
+   ` ```onyx ` (JSON) queda como último recurso para lo que nada más expresa.
+4. **El índice es caché desechable** (SQLite en los datos de la app, uno por
+   vault). Todo se puede reconstruir desde los archivos.
+5. **Red de seguridad:** antes de sobrescribir una nota se guarda una copia
+   en el historial local (fuera del vault). Lo que vino de otra app se guarda
+   siempre. Toda operación sobre varios archivos es transaccional.
 
 ## Fundacionales
 
-1. **Stack**: Tauri 2 + React + TypeScript (UI) + Rust (núcleo). Objetivo:
-   binarios nativos pequeños para Linux (AppImage/deb) y Windows (NSIS/MSI).
-2. **Vault en texto plano**: carpeta de archivos `.md`; los bloques que Markdown
-   no expresa van como bloques vallados ` ```onyx ` con JSON (degradación
-   elegante en otras apps). Índice/SQLite solo como caché, nunca como fuente.
-3. **WYSIWYG total (requisito irrenunciable)**: el usuario jamás ve la sintaxis.
-   El markup (`#`, `**`, `[[wikilinks]]`…) es metadato invisible que afecta al
-   render. Atajos markdown al teclear: sí; sintaxis visible: nunca. Aplica a todo.
-4. **i18n ES/EN desde el primer commit**, incluidos nombres de bloques.
-5. **Traductor de procedencia**: detectar vaults de Obsidian / exports de Notion
-   / Markdown plano y traducirlos a la representación Onyx al abrirlos (fase 3).
-6. **Sync = Git/GitHub integrado** (fase 5): OAuth Device Flow, credenciales en
-   el llavero del SO, botón Sync, autocommit y resolvedor visual de conflictos
-   **a nivel de bloque**. Motor git embebido (git2). Hasta entonces, cualquier
-   sync de carpetas (Syncthing/git) funciona tal cual.
-7. **Temas por capas**: `variables.css` (tokens `--onyx-*`) → `theme.css`
-   (CSS libre: formas, animaciones) → `theme.json` (layout). Solo CSS, sin JS.
-8. **Móvil = mismo programa** (fase 7): monorepo, shells desktop/móvil, núcleo
-   compartido. Todo lo nuevo debe compilar y diseñarse pensando en móvil.
-9. **Bloque partitura nativo** (abcjs, notación ABC con reproducción) en v1.0.
-10. **Compatibilidad Obsidian**: CSS/snippets en 1.0; capa para plugins JS
-    ("Modo Obsidian", shim del módulo `obsidian`) en 2.x, cobertura máxima
-    posible asumiendo que será parcial.
-11. **IA (v2)**: conectable, Ollama local y/o API en nube (preferencia abierta).
-12. **Adjuntos (assets)**: drop/pegar → carpetas internas por tipo bajo
-    `_onyx/assets/` (ocultas en la app); dedup por hash blake3; **F2 renombra
-    en contexto** reescribiendo todas las referencias del vault atómicamente;
-    biblioteca con búsqueda/previews y arrastrar-como-referencia (fase 1–2).
+1. **Stack**: Tauri 2 + React + TypeScript (UI) + Rust (núcleo). Binarios
+   pequeños para Linux (AppImage/deb) y Windows (NSIS/MSI).
+2. **Vault en texto plano**: carpeta de `.md`. Papelera en `.trash/` (como
+   Obsidian). Carpetas ocultas (`.git`, `.obsidian`) se ignoran.
+3. **El nombre del archivo ES el título** (como Obsidian): `Ideas nuevas.md`,
+   solo se quitan caracteres prohibidos. Cambiar el título renombra el archivo
+   y reescribe los enlaces del vault. Sin frontmatter de relleno.
+4. **Enlaces (2026-10-21):** entre notas, `[[wikilinks]]` (resolución como
+   Obsidian: carpeta de la nota → raíz → nombre, ruta más corta). Adjuntos
+   embebidos con **Markdown estándar y ruta relativa a la nota**
+   (`![](<../_onyx/assets/images/Foto.png>)`) para que también se vean en
+   GitHub. Git solo ve texto: los wikilinks no causan problemas de sync; en
+   github.com se leen como texto. Futuro: exportación "compatible con GitHub"
+   que convierta wikilinks a `[texto](ruta.md)`.
+5. **i18n ES/EN** de todo, incluidos los errores (los comandos devuelven un
+   `code` estable que la UI traduce).
+6. **Sync = Git/GitHub integrado** (fase 5): OAuth Device Flow, llavero del
+   SO, botón Sync, autocommit, resolvedor visual de conflictos. El diff
+   mínimo hace que el merge por líneas ya funcione bien; por bloques es una
+   mejora. Evaluar `gix` (Rust puro) frente a `git2` por la compilación móvil.
+7. **Temas por capas**: tokens `--onyx-*` → CSS libre → `theme.json` (layout).
+   Solo CSS, sin JS. Compatibilidad con temas de Obsidian mapeando sus
+   variables CSS (`--background-primary`, `--text-normal`…).
+8. **Móvil = mismo programa** (fase 7). Todo lo nuevo, móvil-ready.
+9. **Adjuntos**: drop/pegar → `_onyx/assets/{images,audio,video,docs,otros}/`
+   con **nombres legibles** (`Foto playa.png`, colisión → `Foto playa 1.png`).
+   Dedup por contenido (tamaño + blake3), resistente a renombrados externos.
+   F2 renombra en contexto con reescritura transaccional de referencias.
+10. **IA (v2)**: conectable, Ollama local y/o API en nube.
 
-## Peticiones de UI del usuario (2026-10-02)
+## Plugins de Obsidian → funciones nativas (2026-10-21)
 
-| Petición | Fase |
-|---|---|
-| Desactivar el menú contextual nativo del webview (clic derecho) | pulido fase 1 |
-| Título de la nota arriba: placeholder "Sin título" (según idioma) que se sobreescribe al escribir; aviso si otra nota tiene el mismo nombre | fase 2 |
-| Clic derecho en archivo del explorador: menú propio (borrar, renombrar, iconos, colores) | fase 2 |
-| Menú de configuración: idioma, apariencia, etc. | fase 2 |
-| Barra de título custom | fase 2 |
-| Categorías de archivos con flecha para contraer | fase 2 |
-| Circulito de "sin guardar" por nota + confirmación al cerrar (fuera el "guardado N notas") | fase 2 |
-| Páginas dentro de páginas (subpáginas tipo Notion) | fase 3 |
+No se ejecuta código JS de terceros ("Modo Obsidian" descartado: los plugins
+dependen de CodeMirror 6, del DOM interno de Obsidian y de Node/Electron).
+En su lugar, **Onyx implementa de forma nativa lo que hacen los plugins más
+usados y detecta sus formatos** para aplicarlos directamente al abrir notas:
 
-## Fases
+| Plugin de Obsidian | Formato que Onyx detecta | Equivalente nativo | Fase |
+|---|---|---|---|
+| Dataview | ` ```dataview `, campos `clave:: valor`, frontmatter | Consultas y vistas sobre propiedades (bases de datos) | 3 |
+| Bases (core) | archivos `.base` (YAML) | Bases de datos tipo Notion: filas = notas | 3 |
+| Tasks | `- [ ] … 📅 2026-10-30 ⏫ 🔁` | Tareas con fecha, prioridad, recurrencia y consultas | 2–3 |
+| Kanban | frontmatter `kanban-plugin: basic` | Vista kanban de la nota (mismo archivo) | 3 |
+| Templater / Templates | carpeta de plantillas, `{{date}}`, `<% … %>` básicos | Plantillas nativas con variables | 2 |
+| Daily notes / Calendar / Periodic | config `.obsidian/daily-notes.json` | Diario y calendario | 2 |
+| Music ABC (abcjs) | ` ```music-abc ` | Bloque partitura con reproducción | 4 |
+| Mermaid / Math (core) | ` ```mermaid `, `$$…$$` | Render nativo (KaTeX) | 4 |
+| Excalidraw | `*.excalidraw.md` | Vista de pizarra (lectura primero) | 6+ |
+| Obsidian Git | `.git` | Sync Git integrado | 5 |
+| Style Settings | CSS de temas | Editor visual de temas | 6 |
+| Folder notes | `Carpeta/Carpeta.md` | Subpáginas tipo Notion | 2 |
+
+Mientras una función no esté implementada, su sintaxis **se conserva intacta**
+(regla 1) y se muestra de forma legible. Además, Onyx tendrá su propia API de
+plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
+
+## Fases (plan revisado 2026-10-21)
 
 | # | Fase |
 |---|------|
-| 0 | Fundaciones: monorepo, Tauri 2, CI dual, vault, watcher, i18n ← **actual** |
-| 1 | Editor WYSIWYG MVP (bloques, slash, cajas) + adjuntos básicos (drop/dedup/F2) |
-| 2 | Núcleo conocimiento: backlinks, etiquetas, búsqueda, diario + biblioteca |
-| 3 | Cajas personalizadas + temas capa 1 + traductor Obsidian↔Onyx + CSS Obsidian |
-| 4 | Databases tipo Notion |
-| 5 | Git/GitHub integrado + resolvedor de conflictos a nivel de bloque |
-| 6 | Pulido → 1.0 (grafo, import/export, instaladores, auto-update) |
-| 7 | Móvil + Modo Obsidian + API de plugins + IA |
+| 0 | Fundaciones: monorepo, Tauri 2, CI dual, vault, watcher, i18n ✓ |
+| 1 | Editor WYSIWYG MVP + adjuntos ✓ |
+| 0.5 | Endurecimiento: formato sin pérdidas con diff mínimo, Markdown de Obsidian nativo, nombre = título, enlaces transaccionales, watcher e índice incremental, historial, seguridad (CSP, XSS, scope) ✓ |
+| **1.5** | **Sensación Notion** ← *actual*: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
+| 2 | Conocimiento: árbol de páginas (folder notes), backlinks, etiquetas, diario, plantillas, Tasks, biblioteca de adjuntos |
+| 3 | Bases de datos sobre propiedades (`.base`, Dataview, Kanban) + callouts personalizados + temas capa 1 |
+| 4 | Bloques especiales (ABC, Mermaid, KaTeX), transclusión `![[nota#sección]]`, columnas |
+| 5 | Git/GitHub integrado con resolvedor de conflictos |
+| 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
+| 7 | Móvil + API de plugins + IA |
 
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs
   (`cargo test --workspace` regenera `packages/format/src/generated/`).
-- Cambios que toquen Rust: `cargo test --workspace` + `cargo clippy` en verde.
-- Cambios que toquen formato/i18n: `pnpm test` en verde (el round-trip del
-  formato es la propiedad más valiosa del proyecto: no se rompe jamás).
+- Cambios que toquen Rust: `cargo test --workspace`, `cargo clippy` y
+  `cargo fmt` en verde.
+- Cambios que toquen formato/editor: `pnpm test` en verde. El corpus
+  `packages/format/fixtures/vault/` (notas reales estilo Obsidian) debe
+  abrirse y guardarse **byte a byte idéntico**, también a través del esquema
+  real del editor (`apps/desktop/src/editorSchema.test.ts`).
+- Probar la UI sin Tauri: `pnpm web:dev` y abrir `/dev/mock.html` (backend
+  simulado en memoria con el corpus de notas).
 - Todo se desarrolla móvil-ready: sin dependencias solo-escritorio.

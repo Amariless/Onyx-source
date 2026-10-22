@@ -1,0 +1,211 @@
+import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
+import { Extension, type Editor, type Range } from '@tiptap/core'
+import { PluginKey } from '@tiptap/pm/state'
+import { ReactRenderer } from '@tiptap/react'
+import Suggestion, { type SuggestionProps } from '@tiptap/suggestion'
+import { computePosition, flip, offset, shift } from '@floating-ui/dom'
+import { baseName, fileKind, noteName } from '@onyx/format'
+import { fuzzyFilter } from './fuzzy'
+
+/**
+ * Autocompletado de `[[`: lista las notas del vault (búsqueda difusa) y, tras
+ * `![[`, también los adjuntos. Si no existe, ofrece "Crear «…»" (el enlace
+ * queda apuntando a una nota nueva, como en Obsidian).
+ */
+
+/** Fuente de datos: la actualiza el editor de la nota abierta. */
+export const linkSource = {
+  files: [] as readonly string[],
+  notePath: '',
+  createLabel: (name: string) => `+ ${name}`,
+  emptyLabel: '…',
+}
+
+interface Item {
+  kind: 'note' | 'file' | 'create'
+  /** Lo que se escribe dentro de [[…]] */
+  target: string
+  label: string
+  detail: string
+}
+
+function itemsFor(query: string, embed: boolean): Item[] {
+  const q = query.trim()
+  const notes = linkSource.files.filter((f) => f.toLowerCase().endsWith('.md') && f !== linkSource.notePath)
+  const assets = embed ? linkSource.files.filter((f) => !f.toLowerCase().endsWith('.md')) : []
+  const pool = [...notes, ...assets]
+  const hits = fuzzyFilter(q, pool, (f) => (f.endsWith('.md') ? noteName(f) : baseName(f)), 30)
+  const items: Item[] = hits.map(({ item }) => {
+    const isNote = item.toLowerCase().endsWith('.md')
+    const name = isNote ? noteName(item) : baseName(item)
+    // nombre corto si es único en el vault; si no, la ruta (como Obsidian)
+    const dupes = pool.filter((f) => (f.endsWith('.md') ? noteName(f) : baseName(f)).toLowerCase() === name.toLowerCase())
+    const target = dupes.length > 1 ? item.replace(/\.md$/i, '') : name
+    const dir = item.includes('/') ? item.slice(0, item.lastIndexOf('/')) : ''
+    return { kind: isNote ? 'note' : 'file', target, label: name, detail: dir }
+  })
+  if (q && !items.some((i) => i.label.toLowerCase() === q.toLowerCase())) {
+    items.push({ kind: 'create', target: q, label: linkSource.createLabel(q), detail: '' })
+  }
+  return items
+}
+
+interface ListHandle {
+  onKeyDown: (event: KeyboardEvent) => boolean
+}
+
+const SuggestList = forwardRef<ListHandle, SuggestionProps<Item>>(function SuggestList(props, ref) {
+  const [selected, setSelected] = useState(0)
+  useEffect(() => setSelected(0), [props.items])
+
+  const pick = (i: number) => {
+    const item = props.items[i]
+    if (item) props.command(item)
+  }
+
+  useImperativeHandle(ref, () => ({
+    onKeyDown: (event) => {
+      const n = props.items.length
+      if (event.key === 'ArrowDown') {
+        setSelected((s) => (n ? (s + 1) % n : 0))
+        return true
+      }
+      if (event.key === 'ArrowUp') {
+        setSelected((s) => (n ? (s - 1 + n) % n : 0))
+        return true
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        if (!n) return false
+        pick(selected)
+        return true
+      }
+      return false
+    },
+  }))
+
+  if (props.items.length === 0) {
+    return <div className="suggest-menu suggest-empty">{linkSource.emptyLabel}</div>
+  }
+  return (
+    <div className="suggest-menu" role="listbox">
+      {props.items.map((item, i) => (
+        <button
+          key={`${item.kind}:${item.target}`}
+          type="button"
+          role="option"
+          aria-selected={i === selected}
+          className={`suggest-item ${i === selected ? 'is-active' : ''} suggest-${item.kind}`}
+          onMouseEnter={() => setSelected(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => pick(i)}
+        >
+          <span className="suggest-icon">{item.kind === 'note' ? '📄' : item.kind === 'create' ? '＋' : iconFor(item.target)}</span>
+          <span className="suggest-label">{item.label}</span>
+          {item.detail ? <span className="suggest-detail">{item.detail}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+})
+
+function iconFor(path: string): string {
+  switch (fileKind(path)) {
+    case 'image':
+      return '🖼'
+    case 'audio':
+      return '🎵'
+    case 'video':
+      return '🎬'
+    case 'pdf':
+      return '📕'
+    default:
+      return '📎'
+  }
+}
+
+function isEmbed(editor: Editor, range: Range): boolean {
+  return range.from > 1 && editor.state.doc.textBetween(range.from - 1, range.from) === '!'
+}
+
+export const LinkSuggest = Extension.create({
+  name: 'linkSuggest',
+
+  addProseMirrorPlugins() {
+    return [
+      Suggestion<Item>({
+        editor: this.editor,
+        pluginKey: new PluginKey('linkSuggest'),
+        char: '[[',
+        allowSpaces: true,
+        allowedPrefixes: null,
+        items: ({ query, editor }) => {
+          const { from } = editor.state.selection
+          const start = from - query.length - 2
+          const embed = start > 1 && editor.state.doc.textBetween(start - 1, start) === '!'
+          return itemsFor(query, embed)
+        },
+        command: ({ editor, range, props }) => {
+          const embed = isEmbed(editor, range)
+          // también se consume el "]]" si el usuario ya lo había escrito
+          const after = editor.state.doc.textBetween(range.to, Math.min(range.to + 2, editor.state.doc.content.size))
+          const to = after === ']]' ? range.to + 2 : range.to
+          editor
+            .chain()
+            .focus()
+            .insertContentAt(
+              { from: embed ? range.from - 1 : range.from, to },
+              [
+                { type: embed ? 'wikiEmbed' : 'wikilink', attrs: { target: props.target, alias: null } },
+                { type: 'text', text: ' ' },
+              ],
+            )
+            .run()
+        },
+        render: () => {
+          let renderer: ReactRenderer<ListHandle, SuggestionProps<Item>> | null = null
+          const place = (props: SuggestionProps<Item>) => {
+            const rect = props.clientRect?.()
+            const el = renderer?.element as HTMLElement | undefined
+            if (!rect || !el) return
+            const virtual = { getBoundingClientRect: () => rect }
+            void computePosition(virtual, el, {
+              placement: 'bottom-start',
+              middleware: [offset(6), flip(), shift({ padding: 8 })],
+            }).then(({ x, y }) => {
+              el.style.left = `${x}px`
+              el.style.top = `${y}px`
+            })
+          }
+          return {
+            onStart: (props) => {
+              renderer = new ReactRenderer(SuggestList, { props, editor: props.editor })
+              const el = renderer.element as HTMLElement
+              el.style.position = 'fixed'
+              el.style.zIndex = '150'
+              document.body.appendChild(el)
+              place(props)
+            },
+            onUpdate: (props) => {
+              renderer?.updateProps(props)
+              place(props)
+            },
+            onKeyDown: ({ event }) => {
+              if (event.key === 'Escape') {
+                renderer?.destroy()
+                renderer?.element.remove()
+                renderer = null
+                return true
+              }
+              return renderer?.ref?.onKeyDown(event) ?? false
+            },
+            onExit: () => {
+              renderer?.destroy()
+              renderer?.element.remove()
+              renderer = null
+            },
+          }
+        },
+      }),
+    ]
+  },
+})

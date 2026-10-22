@@ -93,14 +93,25 @@ export function slashEntries(lang: Lang): SlashEntry[] {
       },
     },
     {
-      id: 'callout-info',
-      icon: 'ℹ',
+      id: 'callout-note',
+      icon: '✎',
       label: 'slash.calloutInfo',
       desc: 'slash.calloutInfoDesc',
-      keywords: 'caja callout nota info informacion aviso',
+      keywords: 'caja callout nota info informacion note',
       apply: (ed, f, to) => {
         del(ed, f, to)
-        ed.chain().focus().insertCallout({ variant: 'info' }).run()
+        ed.chain().focus().insertCallout({ variant: 'NOTE' }).run()
+      },
+    },
+    {
+      id: 'callout-tip',
+      icon: '✦',
+      label: 'slash.calloutTip',
+      desc: 'slash.calloutTipDesc',
+      keywords: 'caja callout consejo tip sugerencia idea',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertCallout({ variant: 'TIP' }).run()
       },
     },
     {
@@ -108,10 +119,21 @@ export function slashEntries(lang: Lang): SlashEntry[] {
       icon: '⚠',
       label: 'slash.calloutWarning',
       desc: 'slash.calloutWarningDesc',
-      keywords: 'caja callout advertencia warning cuidado',
+      keywords: 'caja callout advertencia warning cuidado aviso',
       apply: (ed, f, to) => {
         del(ed, f, to)
-        ed.chain().focus().insertCallout({ variant: 'warning' }).run()
+        ed.chain().focus().insertCallout({ variant: 'WARNING' }).run()
+      },
+    },
+    {
+      id: 'callout-danger',
+      icon: '⛔',
+      label: 'slash.calloutDanger',
+      desc: 'slash.calloutDangerDesc',
+      keywords: 'caja callout peligro danger error riesgo',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertCallout({ variant: 'danger' }).run()
       },
     },
     {
@@ -123,6 +145,17 @@ export function slashEntries(lang: Lang): SlashEntry[] {
       apply: (ed, f, to) => {
         del(ed, f, to)
         ed.chain().focus().setCodeBlock().run()
+      },
+    },
+    {
+      id: 'table',
+      icon: '▦',
+      label: 'slash.table',
+      desc: 'slash.tableDesc',
+      keywords: 'tabla table grid columnas filas',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
       },
     },
     {

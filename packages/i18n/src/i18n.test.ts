@@ -15,7 +15,7 @@ describe('i18n', () => {
         expect(t(lang, key).length).toBeGreaterThan(0)
       }
     }
-    expect(Object.keys(dictionaries.es)).length > 0
+    expect(Object.keys(dictionaries.es).length).toBeGreaterThan(0)
   })
 
   it('interpola variables', () => {

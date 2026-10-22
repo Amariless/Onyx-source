@@ -1,14 +1,15 @@
-import { Node, mergeAttributes } from '@tiptap/core'
+import { InputRule, Node, mergeAttributes, nodePasteRule, type NodeViewProps } from '@tiptap/core'
+import { Code } from '@tiptap/extension-code'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
+import { HardBreak } from '@tiptap/extension-hard-break'
 import Image from '@tiptap/extension-image'
-import {
-  NodeViewContent,
-  NodeViewWrapper,
-  ReactNodeViewRenderer,
-} from '@tiptap/react'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
+import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
 import { common, createLowlight } from 'lowlight'
 import type { JSX } from 'react'
-import { assetUrl } from './api'
+import { assetUrl, vaultFileUrl } from './api'
+import { useEditorEnv } from './editorEnv'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -20,9 +21,23 @@ declare module '@tiptap/core' {
 
 const lowlight = createLowlight(common)
 
+/** El código inline puede convivir con enlaces y negritas (`[`x`](url)`). */
+export const OnyxCode = Code.extend({ excludes: '' })
+
+/**
+ * Salto de línea. `soft` (por defecto) se guarda como un salto simple, que
+ * Obsidian muestra como salto visible; `soft: false` es el `\` de Markdown.
+ */
+export const OnyxHardBreak = HardBreak.extend({
+  addAttributes() {
+    return { soft: { default: true, rendered: false } }
+  },
+})
+
 /**
  * Caja de código estilo Notion: título editable, lenguaje, botón de copiar
- * y resaltado de sintaxis. En disco: ```lang title="x" … ```
+ * y resaltado de sintaxis. En disco: ```lang title="x" … ``` (el resto del
+ * "meta" se conserva tal cual en `meta`).
  */
 export const OnyxCodeBlock = CodeBlockLowlight.extend({
   addAttributes() {
@@ -33,32 +48,37 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
         parseHTML: (el) => el.getAttribute('data-title'),
         renderHTML: (attrs) => ({ 'data-title': attrs.title ?? null }),
       },
+      meta: { default: null, rendered: false },
     }
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(CodeBlockView)
   },
 }).configure({ lowlight })
 
-function CodeBlockView({ node, updateAttributes, selected }: any): JSX.Element {
-  const { language, title } = node.attrs
-  const code = node.content.content?.map((c: any) => c.text).join('') ?? ''
+function CodeBlockView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+  const { tr } = useEditorEnv()
+  const { language, title } = node.attrs as { language: string | null; title: string | null }
   return (
     <NodeViewWrapper className={`onyx-code ${selected ? 'is-selected' : ''}`} data-type="onyx-code">
       <div className="onyx-code-header" contentEditable={false}>
         <input
           className="onyx-code-title"
           type="text"
-          placeholder="título…"
+          placeholder={tr('code.titlePlaceholder')}
           value={title ?? ''}
-          onChange={(e) => updateAttributes({ title: e.target.value })}
+          onChange={(e) => updateAttributes({ title: e.target.value || null })}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         />
         <span className="onyx-code-lang">{language ?? 'txt'}</span>
         <button
           className="onyx-code-copy btn-ghost btn-small"
           type="button"
+          title={tr('code.copy')}
           onClick={async (e) => {
             const btn = e.currentTarget
             try {
-              await navigator.clipboard.writeText(code)
+              await navigator.clipboard.writeText(node.textContent)
               btn.textContent = '✓'
               setTimeout(() => (btn.textContent = '⧉'), 1200)
             } catch {
@@ -76,16 +96,21 @@ function CodeBlockView({ node, updateAttributes, selected }: any): JSX.Element {
   )
 }
 
-/** Callout / caja personalizada. En disco: `> [!variant] Título`. */
+/**
+ * Callout / caja. En disco: `> [!variante]± Título` (Obsidian; `[!NOTE]`,
+ * `[!TIP]`, `[!WARNING]`… además se ven como alertas en GitHub).
+ */
 export const Callout = Node.create({
   name: 'callout',
   group: 'block',
   content: 'block+',
+  defining: true,
 
   addAttributes() {
     return {
-      variant: { default: 'info' },
-      title: { default: null },
+      variant: { default: 'NOTE' },
+      fold: { default: null, rendered: false },
+      title: { default: null, rendered: false },
     }
   },
 
@@ -94,7 +119,7 @@ export const Callout = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-callout': HTMLAttributes.variant ?? 'info' }), 0]
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-callout': HTMLAttributes.variant ?? 'note' }), 0]
   },
 
   addCommands() {
@@ -111,56 +136,125 @@ export const Callout = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(({ node, updateAttributes, selected }: any) => (
-      <NodeViewWrapper data-callout={node.attrs.variant} className={selected ? 'is-selected' : ''}>
-        <div className="callout-header" contentEditable={false}>
-          <span className="callout-icon">{calloutIcon(node.attrs.variant)}</span>
-          <input
-            className="callout-title"
-            type="text"
-            placeholder="Título…"
-            value={node.attrs.title ?? ''}
-            onChange={(e) => updateAttributes({ title: e.target.value })}
-            onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-          />
-        </div>
-        <NodeViewContent className="callout-body" />
-      </NodeViewWrapper>
-    ))
+    return ReactNodeViewRenderer(CalloutView)
   },
 })
 
-function calloutIcon(variant: string): string {
-  switch (variant) {
-    case 'warning':
-      return '⚠'
-    case 'danger':
-    case 'error':
-      return '⛔'
-    case 'success':
-    case 'tip':
-      return '✓'
-    case 'quote':
-      return '❝'
-    default:
-      return 'ℹ'
-  }
+function CalloutView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+  const { tr } = useEditorEnv()
+  const variant = String(node.attrs.variant ?? 'note')
+  const family = calloutFamily(variant)
+  const fold = node.attrs.fold as string | null
+  return (
+    <NodeViewWrapper
+      data-callout={family}
+      className={`${selected ? 'is-selected' : ''} ${fold === '-' ? 'is-folded' : ''}`}
+    >
+      <div className="callout-header" contentEditable={false}>
+        <span className="callout-icon">{CALLOUT_ICONS[family]}</span>
+        <input
+          className="callout-title"
+          type="text"
+          placeholder={tr('callout.titlePlaceholder')}
+          value={(node.attrs.title as string | null) ?? ''}
+          onChange={(e) => updateAttributes({ title: e.target.value || null })}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+        />
+        {fold ? (
+          <button
+            type="button"
+            className="callout-fold btn-ghost btn-small"
+            onClick={() => updateAttributes({ fold: fold === '-' ? '+' : '-' })}
+            aria-expanded={fold !== '-'}
+          >
+            {fold === '-' ? '▸' : '▾'}
+          </button>
+        ) : null}
+      </div>
+      <NodeViewContent className="callout-body" />
+    </NodeViewWrapper>
+  )
 }
 
-/** Imagen con ruta relativa del vault en el .md y URL de protocolo en pantalla. */
+/** Familias de callouts de Obsidian (con sus alias) → estilo e icono. */
+const CALLOUT_ALIASES: Record<string, string> = {
+  note: 'note',
+  abstract: 'abstract', summary: 'abstract', tldr: 'abstract',
+  info: 'info',
+  todo: 'todo',
+  tip: 'tip', hint: 'tip', important: 'tip',
+  success: 'success', check: 'success', done: 'success',
+  question: 'question', help: 'question', faq: 'question',
+  warning: 'warning', caution: 'warning', attention: 'warning',
+  failure: 'danger', fail: 'danger', missing: 'danger', danger: 'danger', error: 'danger',
+  bug: 'bug',
+  example: 'example',
+  quote: 'quote', cite: 'quote',
+}
+
+const CALLOUT_ICONS: Record<string, string> = {
+  note: '✎', abstract: '☰', info: 'ℹ', todo: '☑', tip: '✦', success: '✓', question: '?',
+  warning: '⚠', danger: '⛔', bug: '🐞', example: '❖', quote: '❝',
+}
+
+function calloutFamily(variant: string): string {
+  return CALLOUT_ALIASES[variant.toLowerCase()] ?? 'note'
+}
+
+/**
+ * Imagen/medio Markdown `![alt](ruta)`: la ruta en disco es relativa a la
+ * nota (estándar). En pantalla se elige el reproductor por extensión: imagen,
+ * audio, vídeo, PDF o tarjeta de archivo.
+ */
 export const OnyxImage = Image.extend({
-  renderHTML({ node, HTMLAttributes }) {
-    const src = typeof node.attrs.src === 'string' ? assetUrl(node.attrs.src) : ''
-    return ['img', mergeAttributes(HTMLAttributes, { src })]
+  draggable: true,
+  addNodeView() {
+    return ReactNodeViewRenderer(MediaView)
   },
   // inline es opción del nodo (el método inline() lee this.options): nunca
   // sobreescribir el método con un booleano — TipTap lo invoca y crashea.
 }).configure({ inline: true, allowBase64: false })
 
-/**
- * Embed de adjunto (audio/vídeo/pdf/doc/otro). En disco: bloque ```onyx
- * {"kind":"embed","data":{"path","type"}}; en pantalla, reproductor o tarjeta.
- */
+function MediaView({ node, selected }: NodeViewProps): JSX.Element {
+  const env = useEditorEnv()
+  const src = String(node.attrs.src ?? '')
+  const rel = resolveFrom(env.notePath, src)
+  const url = assetUrl(src, env.notePath, env.fileSet)
+  return (
+    <NodeViewWrapper as="span" className={`media ${selected ? 'is-selected' : ''}`}>
+      <Media kind={fileKind(rel ?? src)} url={url} name={String(node.attrs.alt || baseName(rel ?? src))} />
+    </NodeViewWrapper>
+  )
+}
+
+function Media({ kind, url, name, width }: { kind: string; url: string; name: string; width?: number }): JSX.Element {
+  switch (kind) {
+    case 'image':
+      return <img src={url} alt={name} draggable={false} style={width ? { width } : undefined} />
+    case 'audio':
+      return (
+        <span className="embed-card" contentEditable={false}>
+          <span className="embed-name">🎵 {name}</span>
+          <audio controls src={url} preload="metadata" />
+        </span>
+      )
+    case 'video':
+      return (
+        <span className="embed-card embed-video" contentEditable={false}>
+          <video controls src={url} preload="metadata" style={width ? { width } : undefined} />
+        </span>
+      )
+    default:
+      return (
+        <span className="embed-card" contentEditable={false}>
+          <span className="embed-icon">{kind === 'pdf' ? '📕' : '📎'}</span>
+          <span className="embed-name">{name}</span>
+        </span>
+      )
+  }
+}
+
+/** Embed heredado del formato antiguo (```onyx embed): se migra al reescribirse. */
 export const Embed = Node.create({
   name: 'embed',
   group: 'block',
@@ -168,10 +262,7 @@ export const Embed = Node.create({
   draggable: true,
 
   addAttributes() {
-    return {
-      path: { default: null },
-      type: { default: 'otros' },
-    }
+    return { path: { default: null }, type: { default: 'otros' } }
   },
 
   parseHTML() {
@@ -179,41 +270,313 @@ export const Embed = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, {
-        'data-embed': node.attrs.type,
-        'data-path': node.attrs.path,
-      }),
-      node.attrs.path ?? '',
-    ]
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-embed': node.attrs.type }), node.attrs.path ?? '']
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(({ node, selected }: any) => {
-      const path: string = node.attrs.path ?? ''
-      const type: string = node.attrs.type ?? 'otros'
-      const name = path.split('/').pop() ?? path
-      const url = assetUrl(path)
+    return ReactNodeViewRenderer(({ node, selected }: NodeViewProps) => {
+      const env = useEditorEnv()
+      const path = String(node.attrs.path ?? '')
       return (
-        <NodeViewWrapper className={`embed embed-${type} ${selected ? 'is-selected' : ''}`} data-embed={type}>
-          {type === 'audio' ? (
-            <div className="embed-card" contentEditable={false}>
-              <span className="embed-name">🎵 {name}</span>
-              <audio controls src={url} />
-            </div>
-          ) : type === 'video' ? (
-            <div className="embed-card" contentEditable={false}>
-              <video controls src={url} />
-            </div>
-          ) : (
-            <div className="embed-card" contentEditable={false}>
-              <span className="embed-icon">{type === 'docs' ? '📄' : '📎'}</span>
-              <span className="embed-name">{name}</span>
-            </div>
-          )}
+        <NodeViewWrapper className={`embed ${selected ? 'is-selected' : ''}`}>
+          <Media kind={fileKind(path)} url={assetUrl(path, env.notePath, env.fileSet)} name={baseName(path)} />
         </NodeViewWrapper>
       )
     })
   },
 })
+
+// ── Markdown de Obsidian ────────────────────────────────────────────────────
+
+/** `[[Nota#sección|alias]]` como chip: clic abre la nota (o la crea si no existe). */
+export const Wikilink = Node.create({
+  name: 'wikilink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return { target: { default: '' }, alias: { default: null } }
+  },
+
+  parseHTML() {
+    return [{ tag: 'span[data-wikilink]' }]
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-wikilink': node.attrs.target }), linkLabel(node.attrs)]
+  },
+
+  renderText({ node }) {
+    return linkLabel(node.attrs)
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(WikilinkView)
+  },
+
+  addPasteRules() {
+    // texto pegado con [[enlaces]] (sin el ! de los embeds)
+    return [nodePasteRule({ find: /(?<!!)\[\[([^[\]\n]+)\]\]/g, type: this.type, getAttributes: wikiAttrs })]
+  },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /(!?)\[\[([^[\]\n]+)\]\]$/,
+        handler: ({ state, range, match }) => {
+          const attrs = wikiAttrs([match[0], match[2]] as unknown as RegExpMatchArray)
+          const type = state.schema.nodes[match[1] ? 'wikiEmbed' : 'wikilink']
+          state.tr.replaceWith(range.from, range.to, type.create(attrs))
+        },
+      }),
+    ]
+  },
+})
+
+function wikiAttrs(match: RegExpMatchArray) {
+  const inner = match[1]
+  const bar = inner.indexOf('|')
+  return {
+    target: (bar === -1 ? inner : inner.slice(0, bar)).trim(),
+    alias: bar === -1 ? null : inner.slice(bar + 1),
+  }
+}
+
+function linkLabel(attrs: Record<string, unknown>): string {
+  const alias = attrs.alias as string | null
+  if (alias) return alias
+  const target = String(attrs.target ?? '')
+  return target.replace(/\.md$/i, '')
+}
+
+function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
+  const env = useEditorEnv()
+  const target = String(node.attrs.target ?? '')
+  const file = target.split('#')[0]
+  const resolved = file ? resolveWiki(env.notePath, file, env.files) : env.notePath
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`wikilink ${resolved ? '' : 'is-missing'} ${selected ? 'is-selected' : ''}`}
+      title={resolved ? (resolved === env.notePath ? target : noteName(resolved)) : env.tr('link.create', { name: file })}
+      onClick={(e: React.MouseEvent) => {
+        e.preventDefault()
+        env.openLink(target)
+      }}
+    >
+      {linkLabel(node.attrs)}
+    </NodeViewWrapper>
+  )
+}
+
+/** `![[archivo.png|300]]`: imagen, audio, vídeo o nota incrustada. */
+export const WikiEmbed = Node.create({
+  name: 'wikiEmbed',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  draggable: true,
+
+  addAttributes() {
+    return { target: { default: '' }, alias: { default: null } }
+  },
+
+  parseHTML() {
+    return [{ tag: 'span[data-wiki-embed]' }]
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-wiki-embed': node.attrs.target })]
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(WikiEmbedView)
+  },
+
+  addPasteRules() {
+    return [nodePasteRule({ find: /!\[\[([^[\]\n]+)\]\]/g, type: this.type, getAttributes: wikiAttrs })]
+  },
+})
+
+function WikiEmbedView({ node, selected }: NodeViewProps): JSX.Element {
+  const env = useEditorEnv()
+  const target = String(node.attrs.target ?? '')
+  const alias = node.attrs.alias as string | null
+  const resolved = resolveWiki(env.notePath, target.split('#')[0], env.files)
+  const width = alias && /^\d+(x\d+)?$/.test(alias) ? Number(alias.split('x')[0]) : undefined
+  let body: JSX.Element
+  if (!resolved) {
+    body = <span className="embed-missing">{env.tr('embed.missing', { name: target })}</span>
+  } else if (fileKind(resolved) === 'note') {
+    body = (
+      <span className="embed-card embed-note" onClick={() => env.openLink(target)}>
+        <span className="embed-icon">📄</span>
+        <span className="embed-name">{alias && !width ? alias : noteName(resolved)}</span>
+      </span>
+    )
+  } else {
+    body = (
+      <Media
+        kind={fileKind(resolved)}
+        url={vaultFileUrl(resolved)}
+        name={alias && !width ? alias : baseName(resolved)}
+        width={width}
+      />
+    )
+  }
+  return (
+    <NodeViewWrapper as="span" className={`media wiki-embed ${selected ? 'is-selected' : ''}`}>
+      {body}
+    </NodeViewWrapper>
+  )
+}
+
+/** `#etiqueta` como chip. */
+export const Tag = Node.create({
+  name: 'tag',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return { tag: { default: '' } }
+  },
+
+  parseHTML() {
+    return [{ tag: 'span[data-tag]' }]
+  },
+
+  renderHTML({ node, HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-tag': node.attrs.tag, class: 'tag' }), `#${node.attrs.tag}`]
+  },
+
+  renderText({ node }) {
+    return `#${node.attrs.tag}`
+  },
+
+  addPasteRules() {
+    return [
+      nodePasteRule({
+        find: /(?<=^|\s)#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu,
+        type: this.type,
+        getAttributes: (m) => ({ tag: m[1] }),
+      }),
+    ]
+  },
+
+  addInputRules() {
+    return [
+      new InputRule({
+        // "#palabra" + espacio, tras inicio o espacio, no solo números
+        find: /(?:^|\s)(#([\p{L}\p{N}_/-]+))\s$/u,
+        handler: ({ state, range, match }) => {
+          const tag = match[2]
+          if (!/[^\d]/.test(tag)) return null
+          const start = range.from + match[0].lastIndexOf(match[1])
+          state.tr.replaceWith(start, start + match[1].length, state.schema.nodes.tag.create({ tag }))
+          state.tr.insertText(' ')
+        },
+      }),
+    ]
+  },
+})
+
+/**
+ * Inline que Onyx no edita pero NUNCA pierde (comentarios `%%…%%`,
+ * referencias a notas al pie, HTML inline, enlaces por referencia…).
+ */
+export const RawInline = Node.create({
+  name: 'rawInline',
+  group: 'inline',
+  inline: true,
+  atom: true,
+
+  addAttributes() {
+    return {
+      kind: { default: 'html', rendered: false },
+      source: { default: '', rendered: false },
+      display: { default: '', rendered: false },
+    }
+  },
+
+  parseHTML() {
+    return [{ tag: 'span[data-raw-inline]' }]
+  },
+
+  renderHTML({ node }) {
+    const kind = String(node.attrs.kind)
+    const source = String(node.attrs.source)
+    if (kind === 'comment') {
+      return ['span', { 'data-raw-inline': kind, class: 'raw-comment', title: source.slice(2, -2).trim() }, '💬']
+    }
+    if (kind === 'footnoteReference') {
+      return ['sup', { 'data-raw-inline': kind, class: 'raw-footnote' }, String(node.attrs.display)]
+    }
+    if (kind === 'inlineMath') {
+      return ['span', { 'data-raw-inline': kind, class: 'raw-math', title: source }, String(node.attrs.display)]
+    }
+    if (kind === 'html') {
+      // la etiqueta sigue en el archivo; en pantalla solo una marca discreta
+      return ['span', { 'data-raw-inline': kind, class: 'raw-html', title: source }, '']
+    }
+    const display = String(node.attrs.display || '') || source
+    return ['span', { 'data-raw-inline': kind, class: `raw-inline raw-${kind}`, title: source }, display]
+  },
+})
+
+/**
+ * Bloque que Onyx aún no edita visualmente pero conserva byte a byte
+ * (definiciones de notas al pie, enlaces por referencia, matemáticas…).
+ */
+export const RawBlock = Node.create({
+  name: 'rawBlock',
+  group: 'block',
+  atom: true,
+  draggable: true,
+
+  addAttributes() {
+    return {
+      kind: { default: 'unknown', rendered: false },
+      source: { default: '', rendered: false },
+    }
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-raw-block]' }]
+  },
+
+  renderHTML({ node }) {
+    const kind = String(node.attrs.kind)
+    const source = String(node.attrs.source)
+    if (kind === 'footnoteDefinition') {
+      const m = /^\[\^([^\]]+)\]:\s*([\s\S]*)$/.exec(source)
+      return ['div', { 'data-raw-block': kind, class: 'raw-footnote-def' }, ['sup', m?.[1] ?? ''], ` ${m?.[2] ?? source}`]
+    }
+    if (kind === 'definition') {
+      const m = /^\[([^\]]+)\]:\s*(\S+)/.exec(source)
+      return ['div', { 'data-raw-block': kind, class: 'raw-definition' }, `🔗 ${m?.[1] ?? ''} → ${m?.[2] ?? source}`]
+    }
+    if (kind === 'comment') {
+      // comentario oculto de Obsidian: solo una marca discreta con su primera línea
+      const label = source.replace(/^%%/, '').split('\n')[0].trim()
+      return ['div', { 'data-raw-block': kind, class: 'raw-comment-block', title: source }, `💬 ${label || '…'}`]
+    }
+    if (kind === 'math') {
+      const formula = source.replace(/^\$\$\s*/, '').replace(/\s*\$\$$/, '')
+      return ['div', { 'data-raw-block': kind, class: 'raw-math-block', title: source }, formula]
+    }
+    return ['pre', { 'data-raw-block': kind, class: `raw-block raw-${kind}` }, source]
+  },
+})
+
+/** Tablas GFM (`| a | b |`) con la alineación de columnas conservada. */
+export const OnyxTable = Table.extend({
+  addAttributes() {
+    return { ...this.parent?.(), align: { default: null, rendered: false } }
+  },
+}).configure({ resizable: false })
+
+export { TableCell, TableHeader, TableRow }

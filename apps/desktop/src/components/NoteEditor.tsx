@@ -1,17 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import { Highlight } from '@tiptap/extension-highlight'
-import { Underline } from '@tiptap/extension-underline'
-import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { Placeholder } from '@tiptap/extensions'
-import { parseMarkdown, serializeMarkdown, type OnyxDoc } from '@onyx/format'
+import {
+  baseName,
+  fileKind,
+  noteName,
+  openMarkdown,
+  relativeTo,
+  resolveFrom,
+  resolveWiki,
+  parseMarkdown,
+  serializeMarkdown,
+  type MarkdownSource,
+  type OnyxDoc,
+} from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
-import { api } from '../api'
-import { Callout, Embed, OnyxCodeBlock, OnyxImage } from '../extensions'
-import { OnyxBlockNode } from '../onyxBlock'
+import { api, errorText } from '../api'
+import { EditorEnvContext, type EditorEnv } from '../editorEnv'
+import { editorExtensions } from '../editorExtensions'
+import { looksLikeMarkdown } from '../fuzzy'
+import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
-import { Toolbar } from './Toolbar'
+import { BlockHandle } from './BlockHandle'
+import { FormatMenu } from './FormatMenu'
+
+/** Documento ProseMirror (inmutable). */
+type PMNode = Editor['state']['doc']
 
 export type EditorStatus = 'loading' | 'dirty' | 'saving' | 'saved' | 'reloaded'
 
@@ -20,21 +33,56 @@ const AUTOSAVE_MS = 700
 interface Props {
   path: string
   lang: Lang
-  /** Se incrementa cuando el watcher detecta cambios externos en esta nota. */
+  /** Se incrementa cuando esta nota cambió en disco (otra app, renombrados…). */
   reloadSeq: number
   onStatus: (s: EditorStatus) => void
+  /** Archivos del vault, para resolver enlaces y adjuntos. */
+  files: string[]
+  /** Registra el "guardar ya" usado antes de cambiar de nota, renombrar o cerrar. */
+  registerFlush?: (fn: () => Promise<void>) => void
+  /** Cambia el título (= nombre de archivo). Devuelve false si no se pudo. */
+  onRenameTitle: (title: string) => Promise<boolean>
+  onOpenLink: (target: string) => void
+  /** Tras renombrar un adjunto: notas cuyas referencias se reescribieron. */
+  onAssetRenamed: (updated: string[]) => void
+}
+
+/** Nombres genéricos del portapapeles ("image.png") → nombre con fecha. */
+function pastedName(file: File, prefix: string): string {
+  const generic = !file.name || /^(image|blob|pasted|screenshot)(\.\w+)?$/i.test(file.name)
+  if (!generic) return file.name
+  const ext = file.name.includes('.') ? file.name.split('.').pop() : (file.type.split('/')[1] ?? 'png')
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`
+  return `${prefix} ${stamp}.${ext}`
 }
 
 /**
  * Editor WYSIWYG de la nota: el Markdown es un detalle de almacenamiento.
  * El usuario nunca ve `#` ni `**`; esos "metadatos" solo afectan al render.
+ * Al guardar se aplica diff mínimo: solo cambian en disco los bloques editados.
  */
-export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
+export function NoteEditor(props: Props) {
+  const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
   const [ready, setReady] = useState(false)
+  const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
+
+  /** Estado de guardado: lo leído/escrito en disco y lo pendiente. */
+  const disk = useRef<{ frontmatter: unknown; md: string; source: MarkdownSource | null }>({
+    frontmatter: {},
+    md: '',
+    source: null,
+  })
   const suppressUpdate = useRef(false)
   const saveTimer = useRef<number | undefined>(undefined)
-  const meta = useRef<{ frontmatter: unknown; lastSavedMd: string }>({ frontmatter: {}, lastSavedMd: '' })
-  const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
+  const dirty = useRef(false)
+  /** Último documento ProseMirror (inmutable): permite guardar aunque el editor ya no exista. */
+  const latestDoc = useRef<PMNode | null>(null)
+  const saving = useRef<Promise<void>>(Promise.resolve())
+
+  const [titleInput, setTitleInput] = useState(noteName(path))
+  useEffect(() => setTitleInput(noteName(path)), [path])
 
   // ── Slash menu ────────────────────────────────────────────────────────
   interface SlashState {
@@ -53,7 +101,7 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
     setSlash(s)
   }, [])
 
-  // entrada de archivos (slash "Imagen"/"Adjuntar" y pegar/soltar)
+  // entrada de archivos (slash "Imagen"/"Adjuntar")
   const fileInputRef = useRef<HTMLInputElement>(null)
   const fileKindRef = useRef<'image' | 'file'>('file')
   const pendingRangeRef = useRef<{ from: number; to: number } | null>(null)
@@ -61,27 +109,89 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
   // renombrado en contexto (F2)
   const [renameTarget, setRenameTarget] = useState<{ rel: string; value: string } | null>(null)
   const [renameMsg, setRenameMsg] = useState<string | null>(null)
+  const [titleError, setTitleError] = useState<string | null>(null)
 
-  /** Ingresa un archivo al vault e inserta imagen o tarjeta de adjunto. */
+  const editorRef = useRef<Editor | null>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+
+  // ── guardado ───────────────────────────────────────────────────────────
+
+  /** Escribe el documento si difiere de lo que hay en disco. */
+  const writeDoc = useCallback(
+    async (doc: PMNode) => {
+      const md = serializeMarkdown(doc.toJSON() as OnyxDoc, disk.current.source ?? undefined)
+      if (md === disk.current.md) {
+        dirty.current = false
+        onStatus('saved')
+        return
+      }
+      onStatus('saving')
+      await api.writeNote(path, disk.current.frontmatter, md)
+      // la próxima comparación se hace contra lo recién escrito
+      disk.current.md = md
+      disk.current.source = openMarkdown(md).source
+      if (latestDoc.current === doc) {
+        dirty.current = false
+        onStatus('saved')
+      }
+    },
+    [path, onStatus],
+  )
+
+  const runSave = useCallback(() => {
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = undefined
+    const doc = latestDoc.current
+    if (!doc || !dirty.current) return saving.current
+    saving.current = saving.current
+      .then(() => writeDoc(doc))
+      .catch((e) => {
+        console.error('onyx: error guardando', e)
+        onStatus('dirty')
+      })
+    return saving.current
+  }, [writeDoc, onStatus])
+
+  /** Guardado inmediato y espera a que termine (cambiar de nota, renombrar, cerrar…). */
+  const flushNow = useCallback(async () => {
+    await runSave()
+  }, [runSave])
+
+  useEffect(() => {
+    registerFlush?.(flushNow)
+  }, [registerFlush, flushNow])
+
+  // al desmontar (cambio de nota): nunca se pierde lo pendiente
+  useEffect(() => () => void runSave(), [runSave])
+
+  const scheduleSave = useCallback(() => {
+    dirty.current = true
+    onStatus('dirty')
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => void runSave(), AUTOSAVE_MS)
+  }, [onStatus, runSave])
+
+  // ── adjuntos ──────────────────────────────────────────────────────────
+
+  /** Ingresa un archivo al vault e inserta su referencia (Markdown estándar, ruta relativa). */
   const insertAssetFile = useCallback(
     async (editor: Editor, file: File, at?: { from: number; to: number }) => {
       try {
-        const res = await api.ingestAsset(file)
-        const isImage = res.asset.kind === 'images'
+        const res = await api.ingestAsset(file, pastedName(file, tr('asset.pasted')))
+        const rel = relativeTo(path, res.asset.path)
+        const kind = fileKind(res.asset.path)
         let chain = editor.chain().focus()
         if (at) chain = chain.deleteRange({ from: at.from, to: at.to })
-        chain
-          .insertContent(
-            isImage
-              ? { type: 'image', attrs: { src: res.asset.path, alt: file.name, title: file.name } }
-              : { type: 'embed', attrs: { path: res.asset.path, type: res.asset.kind } },
-          )
-          .run()
+        if (kind === 'file') {
+          chain.insertContent({ type: 'text', text: res.asset.name, marks: [{ type: 'link', attrs: { href: rel } }] }).run()
+        } else {
+          chain.insertContent({ type: 'image', attrs: { src: rel, alt: res.asset.name, title: null } }).run()
+        }
       } catch (e) {
         console.error('onyx: error al ingresar adjunto', e)
       }
     },
-    [],
+    [path, tr],
   )
 
   const applySlashEntry = useCallback(
@@ -98,49 +208,34 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
   )
 
   /** F2 sobre imagen/adjunto: abre el diálogo de renombrado en contexto. */
-  const startRename = useCallback((editor: Editor) => {
-    const { state } = editor.view
-    const { $from, empty } = state.selection
-    let node = empty ? null : state.doc.nodeAt($from.pos)
-    if (!node && $from.nodeBefore) node = $from.nodeBefore
-    if (!node && $from.parent.type.name === 'embed') node = $from.parent
-    if (!node) return false
-    const rel =
-      node.type.name === 'embed'
-        ? (node.attrs.path as string | null)
-        : node.type.name === 'image'
-          ? (node.attrs.src as string | null)
-          : null
-    if (!rel || !rel.startsWith('_onyx/')) return false
-    const name = rel.split('/').pop() ?? rel
-    setRenameMsg(null)
-    setRenameTarget({ rel, value: name })
-    return true
-  }, [])
+  const startRename = useCallback(
+    (editor: Editor) => {
+      const { state } = editor.view
+      const { $from, empty } = state.selection
+      let node = empty ? null : state.doc.nodeAt($from.pos)
+      if (!node && $from.nodeBefore) node = $from.nodeBefore
+      if (!node) return false
+      let rel: string | null = null
+      if (node.type.name === 'image') rel = resolveFrom(path, String(node.attrs.src ?? ''))
+      if (node.type.name === 'embed') rel = String(node.attrs.path ?? '')
+      if (node.type.name === 'wikiEmbed') rel = resolveWiki(path, String(node.attrs.target ?? ''), files)
+      if (!rel || !rel.startsWith('_onyx/assets/')) return false
+      if (!files.includes(rel)) {
+        const rooted = resolveFrom('', String(node.attrs.src ?? ''))
+        if (rooted && files.includes(rooted)) rel = rooted
+      }
+      setRenameMsg(null)
+      setRenameTarget({ rel, value: baseName(rel).replace(/\.[^.]+$/, '') })
+      return true
+    },
+    [path, files],
+  )
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3, 4, 5, 6] },
-        codeBlock: false,
-      }),
-      Underline,
-      Highlight,
-      OnyxImage,
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      OnyxCodeBlock,
-      Callout,
-      Embed,
-      OnyxBlockNode,
-      Placeholder.configure({ placeholder: t(lang, 'editor.placeholder') }),
-    ],
+    extensions: editorExtensions(lang),
     editorProps: {
-      attributes: {
-        class: 'onyx-page',
-        spellcheck: 'true',
-      },
-      handleKeyDown: (view, event) => {
+      attributes: { class: 'onyx-page', spellcheck: 'true' },
+      handleKeyDown: (_view, event) => {
         const ed = editorRef.current
         if (!ed) return false
         const s = slashRef.current
@@ -170,105 +265,107 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
         return false
       },
       handlePaste: (view, event) => {
-        const files = event.clipboardData?.files
+        const data = event.clipboardData
         const ed = editorRef.current
-        if (!files || files.length === 0 || !ed) return false
-        for (const file of Array.from(files)) {
-          void insertAssetFile(ed, file)
+        if (!data || !ed) return false
+        if (data.files.length > 0) {
+          for (const file of Array.from(data.files)) void insertAssetFile(ed, file)
+          return true
         }
-        return true
+        // Markdown pegado (de Obsidian, VS Code, un .md…) → bloques con formato real
+        const text = data.getData('text/plain')
+        const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
+        if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
+          ed.chain().focus().insertContent(parseMarkdown(text).content).run()
+          return true
+        }
+        return false
       },
+      // copiar desde Onyx deja Markdown en el portapapeles: pegar en Obsidian/GitHub funciona
+      clipboardTextSerializer: (slice) =>
+        serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, ''),
       handleDrop: (view, event) => {
-        const files = event.dataTransfer?.files
+        const dropped = event.dataTransfer?.files
         const ed = editorRef.current
-        if (!files || files.length === 0 || !ed) return false
+        if (!dropped || dropped.length === 0 || !ed) return false
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
-        for (const file of Array.from(files)) {
-          void insertAssetFile(
-            ed,
-            file,
-            coords ? { from: coords.pos, to: coords.pos } : undefined,
-          )
+        for (const file of Array.from(dropped)) {
+          void insertAssetFile(ed, file, coords ? { from: coords.pos, to: coords.pos } : undefined)
         }
         return true
       },
     },
   })
 
-  // Carga inicial de la nota desde disco.
-  useEffect(() => {
-    if (!editor) return
-    ;(async () => {
-      const note = await api.readNote(path)
-      const doc = parseMarkdown(note.body)
-      meta.current = { frontmatter: note.frontmatter, lastSavedMd: serializeMarkdown(doc) }
-      suppressUpdate.current = true
-      editor.commands.setContent(doc as unknown as JSONContent)
-      onStatus('saved')
-      setReady(true)
-    })().catch((e) => console.error('onyx: error leyendo nota', e))
-  }, [editor, path, onStatus])
-
-  // Cambios externos: recarga solo si el disco difiere de lo último guardado aquí.
-  useEffect(() => {
-    if (!editor || reloadSeq === 0) return
-    ;(async () => {
-      const note = await api.readNote(path)
-      const diskMd = serializeMarkdown(parseMarkdown(note.body))
-      if (diskMd === meta.current.lastSavedMd) return
-      meta.current = { frontmatter: note.frontmatter, lastSavedMd: diskMd }
-      suppressUpdate.current = true
-      editor.commands.setContent(parseMarkdown(note.body) as unknown as JSONContent)
-      onStatus('reloaded')
-      setTimeout(() => onStatus('saved'), 2000)
-    })().catch((e) => console.error('onyx: error recargando nota', e))
-  }, [reloadSeq, editor, path, onStatus])
-
-  // Autoguardado con debounce: serializa a Markdown y escribe en el vault.
-  useEffect(() => {
-    if (!editor) return
-    const onUpdate = () => {
-      if (suppressUpdate.current) {
-        suppressUpdate.current = false
-        return
-      }
-      onStatus('dirty')
-      window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(async () => {
-        const md = serializeMarkdown(editor.getJSON() as unknown as OnyxDoc)
-        if (md === meta.current.lastSavedMd) {
-          onStatus('saved')
-          return
-        }
-        onStatus('saving')
-        try {
-          await api.writeNote(path, meta.current.frontmatter, md)
-          meta.current.lastSavedMd = md
-          onStatus('saved')
-        } catch (e) {
-          console.error('onyx: error guardando', e)
-          onStatus('dirty')
-        }
-      }, AUTOSAVE_MS)
-    }
-    editor.on('update', onUpdate)
-    return () => {
-      editor.off('update', onUpdate)
-      window.clearTimeout(saveTimer.current)
-    }
-  }, [editor, path, onStatus])
-
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const editorRef = useRef<Editor | null>(null)
-
   useEffect(() => {
     editorRef.current = editor
   }, [editor])
 
+  /** Carga (o recarga) la nota desde disco. */
+  const loadFromDisk = useCallback(async () => {
+    if (!editor) return
+    const note = await api.readNote(path)
+    const { doc, source } = openMarkdown(note.body)
+    disk.current = { frontmatter: note.frontmatter, md: note.body, source }
+    suppressUpdate.current = true
+    editor.commands.setContent(doc as unknown as JSONContent)
+    suppressUpdate.current = false
+    latestDoc.current = editor.state.doc
+    dirty.current = false
+    // Red de seguridad: lo que muestra el editor debe reescribir el archivo
+    // idéntico. Si la carga falló por completo, solo lectura (nunca se guarda
+    // un documento vacío encima de una nota con contenido).
+    const roundTrip = serializeMarkdown(editor.getJSON() as unknown as OnyxDoc, source)
+    if (roundTrip !== note.body) {
+      console.warn('onyx: el editor no representa fielmente algún bloque de', path)
+      if (editor.isEmpty && doc.content.length > 0) {
+        editor.setEditable(false)
+      }
+    }
+  }, [editor, path])
+
+  // Carga inicial
+  useEffect(() => {
+    if (!editor) return
+    loadFromDisk()
+      .then(() => {
+        onStatus('saved')
+        setReady(true)
+      })
+      .catch((e) => console.error('onyx: error leyendo nota', e))
+  }, [editor, loadFromDisk, onStatus])
+
+  // Cambios en disco (otra app, renombrados que reescribieron enlaces…).
+  // Si hay cambios sin guardar aquí, se conservan (lo de disco queda en el historial).
+  useEffect(() => {
+    if (!editor || reloadSeq === 0) return
+    ;(async () => {
+      if (dirty.current) return
+      const note = await api.readNote(path)
+      if (note.body === disk.current.md) return
+      await loadFromDisk()
+      onStatus('reloaded')
+      window.setTimeout(() => onStatus('saved'), 2000)
+    })().catch((e) => console.error('onyx: error recargando nota', e))
+  }, [reloadSeq, editor, path, onStatus, loadFromDisk])
+
+  // Autoguardado con debounce.
+  useEffect(() => {
+    if (!editor) return
+    const onUpdate = () => {
+      latestDoc.current = editor.state.doc
+      if (suppressUpdate.current) return
+      scheduleSave()
+    }
+    editor.on('update', onUpdate)
+    return () => {
+      editor.off('update', onUpdate)
+    }
+  }, [editor, scheduleSave])
+
   // Detección del slash menu: "/consulta" recién tecleada antes del cursor.
   useEffect(() => {
     if (!editor) return
-    editorRef.current = editor
     const detect = () => {
       if (suppressUpdate.current) return
       const { state } = editor.view
@@ -277,7 +374,7 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
         setSlashState(null)
         return
       }
-      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼')
       const m = /(?:^|\s)\/([^\s]*)$/.exec(textBefore)
       if (!m) {
         setSlashState(null)
@@ -303,13 +400,12 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
 
   const onFileChosen = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = event.target.files
+      const chosen = event.target.files
       const range = pendingRangeRef.current
       pendingRangeRef.current = null
       event.target.value = ''
-      if (!files || files.length === 0 || !editor) return
-      const file = files[0]
-      await insertAssetFile(editor, file, range ?? undefined)
+      if (!chosen || chosen.length === 0 || !editor) return
+      await insertAssetFile(editor, chosen[0], range ?? undefined)
     },
     [editor, insertAssetFile],
   )
@@ -317,66 +413,119 @@ export function NoteEditor({ path, lang, reloadSeq, onStatus }: Props) {
   const confirmRename = useCallback(async () => {
     if (!renameTarget) return
     try {
+      // lo pendiente se guarda antes: la reescritura de referencias parte del disco
+      await flushNow()
       const res = await api.renameAsset(renameTarget.rel, renameTarget.value)
       setRenameTarget(null)
-      setRenameMsg(tr('rename.done', { n: res.updated_files }))
+      if (res.updated.includes(path)) await loadFromDisk()
+      onAssetRenamed(res.updated)
+      setRenameMsg(tr('rename.done', { n: res.updated.length }))
       window.setTimeout(() => setRenameMsg(null), 3000)
     } catch (e) {
-      setRenameMsg(tr('rename.error', { msg: String(e) }))
+      setRenameMsg(tr('rename.error', { msg: errorText(lang, e) }))
     }
-  }, [renameTarget, tr])
+  }, [renameTarget, tr, lang, flushNow, path, loadFromDisk, onAssetRenamed])
+
+  const commitTitle = useCallback(async () => {
+    const value = titleInput.trim()
+    if (!value || value === noteName(path)) {
+      setTitleInput(noteName(path))
+      setTitleError(null)
+      return
+    }
+    const ok = await onRenameTitle(value)
+    if (!ok) {
+      setTitleError(tr('error.exists'))
+      setTitleInput(noteName(path))
+      window.setTimeout(() => setTitleError(null), 3000)
+    }
+  }, [titleInput, path, onRenameTitle, tr])
+
+  // fuente del autocompletado de [[ (una sola nota abierta a la vez)
+  linkSource.files = files
+  linkSource.notePath = path
+  linkSource.createLabel = (name) => tr('suggest.create', { name })
+  linkSource.emptyLabel = tr('suggest.empty')
+
+  const env = useMemo<EditorEnv>(
+    () => ({ notePath: path, files, fileSet: new Set(files), lang, tr, openLink: onOpenLink }),
+    [path, files, lang, tr, onOpenLink],
+  )
 
   return (
-    <div className={`editor-wrap ${ready ? 'is-ready' : ''}`} ref={wrapRef}>
-      <Toolbar editor={editor} tr={tr} />
-      <EditorContent editor={editor} className="editor-content" />
-      {slash && editor ? (
-        <SlashMenuView
-          x={slash.x}
-          y={slash.y}
-          entries={filterSlash(slashEntriesMemo(), slash.query)}
-          selected={slash.sel}
-          lang={lang}
-          onHover={(i) => setSlashState({ ...slash, sel: i })}
-          onPick={(entry) => applySlashEntry(editor, slash, entry)}
+    <EditorEnvContext.Provider value={env}>
+      <div className={`editor-wrap ${ready ? 'is-ready' : ''}`} ref={wrapRef}>
+        <div className="editor-content">
+          <input
+            className="note-title-input"
+            type="text"
+            placeholder={tr('note.untitled')}
+            value={titleInput}
+            onChange={(e) => setTitleInput(e.target.value)}
+            onBlur={() => void commitTitle()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                editor?.commands.focus('start')
+              }
+              if (e.key === 'Escape') setTitleInput(noteName(path))
+            }}
+            aria-label={tr('note.untitled')}
+          />
+          {titleError ? <p className="note-duplicate">{titleError}</p> : null}
+          <EditorContent editor={editor} />
+          {editor ? <FormatMenu editor={editor} tr={tr} /> : null}
+        </div>
+        <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />
+        {slash && editor ? (
+          <SlashMenuView
+            x={slash.x}
+            y={slash.y}
+            entries={filterSlash(slashEntriesMemo(), slash.query)}
+            selected={slash.sel}
+            lang={lang}
+            onHover={(i) => setSlashState({ ...slash, sel: i })}
+            onPick={(entry) => applySlashEntry(editor, slash, entry)}
+          />
+        ) : null}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={fileKindRef.current === 'image' ? 'image/*' : undefined}
+          style={{ display: 'none' }}
+          onChange={onFileChosen}
         />
-      ) : null}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={fileKindRef.current === 'image' ? 'image/*' : undefined}
-        style={{ display: 'none' }}
-        onChange={onFileChosen}
-      />
-      {renameTarget ? (
-        <div className="dialog-overlay" role="dialog" aria-modal="true">
-          <div className="dialog">
-            <h2>{tr('rename.title')}</h2>
-            <label className="dialog-label">
-              {tr('rename.label')}
-              <input
-                autoFocus
-                type="text"
-                value={renameTarget.value}
-                onChange={(e) => setRenameTarget({ ...renameTarget, value: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void confirmRename()
-                  if (e.key === 'Escape') setRenameTarget(null)
-                }}
-              />
-            </label>
-            {renameMsg ? <p className="dialog-msg">{renameMsg}</p> : null}
-            <div className="dialog-actions">
-              <button className="btn-ghost" onClick={() => setRenameTarget(null)}>
-                {tr('rename.cancel')}
-              </button>
-              <button className="btn-primary" onClick={() => void confirmRename()}>
-                {tr('rename.confirm')}
-              </button>
+        {renameMsg && !renameTarget ? <div className="toast">{renameMsg}</div> : null}
+        {renameTarget ? (
+          <div className="dialog-overlay" role="dialog" aria-modal="true">
+            <div className="dialog">
+              <h2>{tr('rename.title')}</h2>
+              <label className="dialog-label">
+                {tr('rename.label')}
+                <input
+                  autoFocus
+                  type="text"
+                  value={renameTarget.value}
+                  onChange={(e) => setRenameTarget({ ...renameTarget, value: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void confirmRename()
+                    if (e.key === 'Escape') setRenameTarget(null)
+                  }}
+                />
+              </label>
+              {renameMsg ? <p className="dialog-msg">{renameMsg}</p> : null}
+              <div className="dialog-actions">
+                <button className="btn-ghost" onClick={() => setRenameTarget(null)}>
+                  {tr('rename.cancel')}
+                </button>
+                <button className="btn-primary" onClick={() => void confirmRename()}>
+                  {tr('rename.confirm')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+    </EditorEnvContext.Provider>
   )
 }

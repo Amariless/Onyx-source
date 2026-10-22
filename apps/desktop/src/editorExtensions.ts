@@ -1,0 +1,61 @@
+import type { Extensions } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { Highlight } from '@tiptap/extension-highlight'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { Placeholder } from '@tiptap/extensions'
+import { t, type Lang } from '@onyx/i18n'
+import {
+  Callout,
+  Embed,
+  OnyxCode,
+  OnyxCodeBlock,
+  OnyxHardBreak,
+  OnyxImage,
+  OnyxTable,
+  RawBlock,
+  RawInline,
+  TableCell,
+  TableHeader,
+  TableRow,
+  Tag,
+  WikiEmbed,
+  Wikilink,
+} from './extensions'
+import { BlockShortcuts } from './blocks'
+import { LinkSuggest } from './linkSuggest'
+import { OnyxBlockNode } from './onyxBlock'
+
+/** Esquema del editor (compartido con los tests de fidelidad). */
+export function editorExtensions(lang: Lang): Extensions {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
+      codeBlock: false,
+      code: false,
+      hardBreak: false,
+      link: { openOnClick: false, autolink: true },
+    }),
+    OnyxCode,
+    OnyxHardBreak,
+    Highlight,
+    OnyxImage,
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    OnyxCodeBlock,
+    Callout,
+    Embed,
+    OnyxBlockNode,
+    OnyxTable,
+    TableRow,
+    TableHeader,
+    TableCell,
+    Wikilink,
+    WikiEmbed,
+    Tag,
+    RawInline,
+    RawBlock,
+    BlockShortcuts,
+    LinkSuggest,
+    Placeholder.configure({ placeholder: t(lang, 'editor.placeholder') }),
+  ]
+}
