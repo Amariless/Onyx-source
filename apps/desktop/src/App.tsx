@@ -44,6 +44,9 @@ import { ImportDialog } from './components/ImportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
 import { findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
+import { AiDialog } from './components/AiDialog'
+import type { AiBridge } from './ai'
+import { editorActions } from './editorActions'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TitleBar } from './components/TitleBar'
@@ -196,6 +199,8 @@ export function App() {
   }, [])
 
   const sync = useSync({ active: !!vault, flush, lang })
+  /** Pantallas estrechas (móvil): la barra lateral es un cajón */
+  const [navOpen, setNavOpen] = useState(false)
   /** Nota en la que se centra el grafo local (la última abierta) */
   const [graphCenter, setGraphCenter] = useState<string | null>(null)
   useEffect(() => {
@@ -221,6 +226,22 @@ export function App() {
     return () => pluginHost.unloadAll()
   }, [vault])
 
+  // asistente de IA (Ctrl+J, ✨ en la selección, /ia)
+  const aiBridge = useRef<AiBridge | null>(null)
+  const registerAi = useCallback((b: AiBridge) => {
+    aiBridge.current = b
+  }, [])
+  const [showAi, setShowAi] = useState(false)
+  const [aiConfigured, setAiConfigured] = useState(false)
+  useEffect(() => {
+    if (!vault) return
+    api
+      .aiSettings()
+      .then((s) => setAiConfigured(s.provider !== 'none'))
+      .catch(() => {})
+  }, [vault])
+  editorActions.openAi = () => setShowAi(true)
+
   // actualizaciones: se buscan en segundo plano poco después de abrir
   const [update, setUpdate] = useState<Update | null>(null)
   useEffect(() => {
@@ -236,6 +257,7 @@ export function App() {
   const selectNote = useCallback(
     async (path: string | null) => {
       setView('note')
+      setNavOpen(false)
       if (path === selectedRef.current) return
       await flush()
       setSelected(path)
@@ -590,6 +612,7 @@ export function App() {
   const openView = useCallback(
     async (v: MainView) => {
       await flush()
+      setNavOpen(false)
       setView(v)
     },
     [flush],
@@ -722,6 +745,7 @@ export function App() {
       else if (key === 'f' && e.shiftKey) document.getElementById('onyx-search')?.focus()
       else if (key === 'd' && e.shiftKey) void openDaily()
       else if (key === 'g' && !e.shiftKey) void openView('graph')
+      else if (key === 'j' && !e.shiftKey) setShowAi(true)
       else return
       e.preventDefault()
     }
@@ -764,6 +788,7 @@ export function App() {
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
+    { id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) },
     ...plugins.commands.map((c) => ({
       id: `plugin:${c.pluginId}:${c.id}`,
       label: `${c.pluginName}: ${c.name}`,
@@ -881,14 +906,16 @@ export function App() {
         query={queryActions}
         onSetPropertyType={(key, type) => void setPropertyType(key, type)}
         callouts={callouts}
+        registerAi={registerAi}
       />
     )
   }
 
   return (
     <div className="app-frame">
-      <TitleBar tr={tr} />
-      <div className="layout">
+      <TitleBar tr={tr} onMenu={() => setNavOpen((o) => !o)} />
+      <div className={`layout ${navOpen ? 'nav-open' : ''}`}>
+        {navOpen ? <div className="nav-backdrop" onClick={() => setNavOpen(false)} /> : null}
         <Sidebar
           tree={tree}
           results={searchResults}
@@ -966,6 +993,7 @@ export function App() {
             setUpdate(u)
           }}
           onPluginsChanged={() => void pluginHost.load()}
+          onAiSaved={setAiConfigured}
           onClose={() => setShowSettings(false)}
           config={config}
           templates={templates}
@@ -980,6 +1008,21 @@ export function App() {
           vaultName={vault.root.split(/[\\/]/).filter(Boolean).pop() ?? 'notas'}
           lang={lang}
           onClose={() => setShowSync(false)}
+          tr={tr}
+        />
+      ) : null}
+
+      {showAi ? (
+        <AiDialog
+          bridge={selected && view === 'note' ? aiBridge.current : null}
+          configured={aiConfigured}
+          lang={lang}
+          onOpenSettings={() => {
+            setShowAi(false)
+            setShowSettings(true)
+            window.setTimeout(() => document.getElementById('settings-ai')?.scrollIntoView({ block: 'start' }), 100)
+          }}
+          onClose={() => setShowAi(false)}
           tr={tr}
         />
       ) : null}

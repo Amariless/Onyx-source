@@ -8,12 +8,19 @@ description = "Sync de Onyx: Git integrado (commit, fusión en memoria, push) y 
 anyhow = { workspace = true }
 chrono = { workspace = true }
 git2 = { version = "0.20", default-features = false, features = ["https", "vendored-libgit2"] }
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 similar = "2"
 ts-rs = { workspace = true }
 ureq = { version = "2", features = ["json"] }
+
+# llavero del sistema solo en escritorio; en el móvil, archivo privado de la app
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
+
+# Android/iOS no traen OpenSSL: se compila dentro
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+git2 = { version = "0.20", default-features = false, features = ["https", "vendored-libgit2", "vendored-openssl"] }
 
 [dev-dependencies]
 tempfile = "3"

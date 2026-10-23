@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 6 (pulido 1.0)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 7 (plugins, IA y móvil)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -52,6 +52,13 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Importar desde Notion (export «Markdown y CSV»): páginas, subpáginas,
   enlaces, imágenes y bases de datos (pasan a Bases con sus propiedades)
 - Actualizaciones automáticas firmadas en las versiones publicadas
+- **Asistente de IA** (Ctrl+J o ✨ al seleccionar): mejorar, corregir, resumir,
+  traducir o continuar, con Claude, Ollama local o un servidor compatible con
+  OpenAI
+- **Plugins** propios con una API parecida a la de Obsidian, aislados y con
+  permisos (ver [`docs/plugins.md`](docs/plugins.md))
+- Interfaz adaptable a pantallas estrechas, preparada para Android/iOS
+  ([`docs/MOVIL.md`](docs/MOVIL.md))
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
@@ -96,7 +103,7 @@ el borrador con los instaladores firmados. Necesita el secreto
 
 ```
 apps/desktop    App Tauri 2 (Linux/Windows): shell + UI React
-apps/mobile     Shell móvil (fase 7, mismo núcleo)
+apps/mobile     (móvil = la misma app de apps/desktop, ver docs/MOVIL.md)
 packages/ui*    (futuro) interfaz compartida escritorio/móvil
 packages/format Markdown ↔ documento de bloques (round-trip testeado)
 packages/i18n   Diccionarios ES/EN tipados

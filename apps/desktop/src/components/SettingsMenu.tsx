@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { appVersion, findUpdate, type Update } from '../updater'
 import { PluginsSettings } from './PluginsSettings'
+import { AiSettings } from './AiSettings'
 import { formatDate, type NoteSummary, type ResolvedConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
@@ -36,13 +37,15 @@ interface Props {
   onUpdateFound: (u: Update) => void
   /** Se activó o desactivó un plugin */
   onPluginsChanged: () => void
+  /** Cambió el proveedor de IA */
+  onAiSaved: (configured: boolean) => void
   onClose: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates, onSaveVault } = props
-  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged } = props
+  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged, onAiSaved } = props
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
   useEffect(() => {
@@ -143,6 +146,9 @@ export function SettingsMenu(props: Props) {
             </button>
           </div>
         </div>
+
+        <h3 className="settings-section" id="settings-ai">✨ {tr('ai.title')}</h3>
+        <AiSettings lang={lang} onSaved={(s) => onAiSaved(s.provider !== 'none')} tr={tr} />
 
         <h3 className="settings-section">{tr('plugins.title')}</h3>
         <PluginsSettings lang={lang} onChanged={onPluginsChanged} tr={tr} />

@@ -24,6 +24,7 @@ import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
 import { editorActions } from '../editorActions'
 import type { CalloutType } from '../callouts'
+import type { AiBridge } from '../ai'
 import type { QueryActions } from '../queryData'
 import { BlockHandle } from './BlockHandle'
 import { FormatMenu } from './FormatMenu'
@@ -69,6 +70,8 @@ interface Props {
   onSetPropertyType: (key: string, type: PropType) => void
   /** Tipos de callout propios */
   callouts: readonly CalloutType[]
+  /** Registra el puente con el asistente de IA */
+  registerAi?: (bridge: AiBridge) => void
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -97,7 +100,7 @@ function pastedName(file: File, prefix: string): string {
  */
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
-  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert, onSaved, query, onSetPropertyType, callouts } = props
+  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -524,6 +527,36 @@ export function NoteEditor(props: Props) {
       if (fmDirty.current) scheduleSave()
     })
   }, [editor, registerInsert, scheduleSave])
+
+  // asistente de IA: lee la selección (o la nota) e inserta su respuesta
+  useEffect(() => {
+    if (!editor) return
+    registerAi?.({
+      context: () => {
+        const sel = editor.state.selection
+        // `content()` conserva los bloques que envuelven la selección (con
+        // `doc.slice` una selección dentro de un párrafo serían inlines sueltos)
+        const selection = sel.empty
+          ? ''
+          : serializeMarkdown({ type: 'doc', content: sel.content().content.toJSON() ?? [] } as OnyxDoc).trim()
+        const note = serializeMarkdown(editor.getJSON() as unknown as OnyxDoc)
+        return { selection, note, title: noteName(path) }
+      },
+      insert: (markdown, mode) => {
+        const content = parseMarkdown(markdown).content
+        if (content.length === 0) return
+        const { selection } = editor.state
+        if (mode === 'replace' && !selection.empty) {
+          editor.chain().focus().deleteSelection().insertContent(content).run()
+          return
+        }
+        // debajo del bloque donde estaba el cursor (o al final)
+        const $to = selection.$to
+        const at = $to.depth > 0 ? $to.after(1) : editor.state.doc.content.size
+        editor.chain().focus().insertContentAt(at, content).run()
+      },
+    })
+  }, [editor, path, registerAi])
 
   /** Cambio en el panel de propiedades: se guarda con el resto de la nota. */
   const changeProps = useCallback(

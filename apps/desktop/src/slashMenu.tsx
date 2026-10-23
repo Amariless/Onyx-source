@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
+import { editorActions } from './editorActions'
 
 export interface SlashEntry {
   id: string
@@ -212,6 +213,17 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       apply: (ed, f, to) => {
         del(ed, f, to)
         insertBlock(ed, 'tasks', 'not done\ndue before next week\nsort by due')
+      },
+    },
+    {
+      id: 'ai',
+      icon: '✨',
+      label: 'slash.ai',
+      desc: 'slash.aiDesc',
+      keywords: 'ia ai asistente escribir resumir traducir claude ollama',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        editorActions.openAi()
       },
     },
     {

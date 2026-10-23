@@ -301,6 +301,14 @@ const pluginList = () => [
 ]
 files.set('Con plugin.md', 'Un bloque dibujado por un plugin:\n\n```contador\nhola mundo desde un plugin\n```\n')
 
+// IA simulada: responde en trozos por el Channel, como el backend real
+const ai = { provider: 'none', model: '', base_url: '', has_key: false }
+const toChannel = (id: number, index: number, message: unknown) =>
+  (window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void } }).__TAURI_INTERNALS__.runCallback(
+    id,
+    { index, message },
+  )
+
 mockWindows('main')
 mockConvertFileSrc('linux')
 mockIPC(
@@ -508,6 +516,26 @@ mockIPC(
         }
         case 'list_snapshots':
           return []
+        case 'ai_settings':
+          return { ...ai }
+        case 'ai_save_settings':
+          Object.assign(ai, a.settings)
+          if (typeof a.key === 'string') ai.has_key = a.key !== ''
+          return { ...ai }
+        case 'ai_run': {
+          const channel = a.onEvent as { id: number }
+          const asked = String(a.messages.at(-1)?.content ?? '').split('\n')[0]
+          const words = `**Respuesta simulada** a: ${asked}`.split(' ')
+          return new Promise<null>((resolve) => {
+            words.forEach((w, i) => setTimeout(() => toChannel(channel.id, i, { type: 'text', text: (i ? ' ' : '') + w }), 20 * i))
+            setTimeout(() => {
+              toChannel(channel.id, words.length, { type: 'done', stop: 'end_turn' })
+              resolve(null)
+            }, 20 * words.length + 10)
+          })
+        }
+        case 'ai_cancel':
+          return null
         case 'list_plugins':
           return pluginList()
         case 'plugin_source':

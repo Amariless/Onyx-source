@@ -6,6 +6,7 @@
 //! a la vez (imposible un deadlock). Todos los comandos son async y el trabajo
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
+mod ai;
 mod plugins;
 mod sync;
 
@@ -1174,13 +1175,19 @@ async fn css_snippets(state: State<'_, AppState>) -> CmdResult<Vec<CssSnippet>> 
     .await
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // actualizaciones y reinicio: solo escritorio (en el móvil, la tienda)
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    builder
         .manage(AppState::default())
+        .manage(ai::AiRuns::default())
         .setup(|app| {
             let handle = app.handle().clone();
             if let Some(root) = load_settings(&handle) {
@@ -1226,6 +1233,10 @@ pub fn run() {
             create_file,
             css_snippets,
             import_notion,
+            ai::ai_settings,
+            ai::ai_save_settings,
+            ai::ai_run,
+            ai::ai_cancel,
             plugins::list_plugins,
             plugins::plugin_source,
             plugins::set_plugin_enabled,
@@ -1273,5 +1284,8 @@ mod tests {
         CssSnippet::export_all().unwrap();
         sync::SyncInfo::export_all().unwrap();
         plugins::PluginInfo::export_all().unwrap();
+        ai::AiSettings::export_all().unwrap();
+        ai::AiMessage::export_all().unwrap();
+        ai::AiEvent::export_all().unwrap();
     }
 }

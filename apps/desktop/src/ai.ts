@@ -1,0 +1,42 @@
+/** Puente entre el asistente de IA y la nota abierta (lo registra el editor). */
+export interface AiBridge {
+  /** Selección (Markdown, vacía si no hay), nota entera y título */
+  context: () => { selection: string; note: string; title: string }
+  /** Inserta Markdown sustituyendo la selección o debajo del bloque actual */
+  insert: (markdown: string, mode: 'replace' | 'below') => void
+}
+
+export interface AiPreset {
+  id: string
+  icon: string
+  /** Instrucción para el modelo */
+  prompt: string
+}
+
+/** Acciones rápidas (la instrucción va en el idioma de la interfaz). */
+export const AI_PRESETS: Record<'es' | 'en', AiPreset[]> = {
+  es: [
+    { id: 'improve', icon: '✎', prompt: 'Mejora la redacción: más claro y fluido, con el mismo significado y tono. Devuelve solo el texto revisado.' },
+    { id: 'fix', icon: '✓', prompt: 'Corrige la ortografía y la gramática sin cambiar el estilo. Devuelve solo el texto corregido.' },
+    { id: 'summarize', icon: '≡', prompt: 'Resume el texto en unas pocas frases o viñetas.' },
+    { id: 'continue', icon: '→', prompt: 'Continúa escribiendo a partir del texto, con el mismo estilo y voz. Devuelve solo la continuación.' },
+    { id: 'explain', icon: '?', prompt: 'Explica el texto de forma sencilla.' },
+    { id: 'ideas', icon: '✦', prompt: 'Propón ideas relacionadas o próximos pasos, en una lista.' },
+    { id: 'translate', icon: '⇄', prompt: 'Traduce el texto al inglés (o al español si ya está en inglés). Devuelve solo la traducción.' },
+  ],
+  en: [
+    { id: 'improve', icon: '✎', prompt: 'Improve the writing: clearer and smoother, same meaning and tone. Return only the revised text.' },
+    { id: 'fix', icon: '✓', prompt: 'Fix spelling and grammar without changing the style. Return only the corrected text.' },
+    { id: 'summarize', icon: '≡', prompt: 'Summarize the text in a few sentences or bullet points.' },
+    { id: 'continue', icon: '→', prompt: 'Continue writing from the text, with the same style and voice. Return only the continuation.' },
+    { id: 'explain', icon: '?', prompt: 'Explain the text in simple terms.' },
+    { id: 'ideas', icon: '✦', prompt: 'Suggest related ideas or next steps, as a list.' },
+    { id: 'translate', icon: '⇄', prompt: 'Translate the text into Spanish (or into English if it is already Spanish). Return only the translation.' },
+  ],
+}
+
+export function systemPrompt(lang: 'es' | 'en'): string {
+  return lang === 'es'
+    ? 'Eres el asistente de escritura de Onyx, una app de notas en Markdown compatible con Obsidian. Responde en el idioma del texto de la nota. Escribe Markdown limpio (sin bloque de código alrededor) que pueda insertarse tal cual en la nota, y no añadas explicaciones ni preámbulos salvo que se pidan.'
+    : 'You are the writing assistant of Onyx, a Markdown notes app compatible with Obsidian. Reply in the language of the note text. Write clean Markdown (not wrapped in a code block) that can be inserted into the note as is, and add no explanations or preambles unless asked.'
+}

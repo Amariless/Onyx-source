@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
+import { editorActions } from '../editorActions'
 
 interface Props {
   editor: Editor
@@ -97,6 +98,16 @@ export function FormatMenu({ editor, tr }: Props) {
             onClick={toWikilink}
           >
             [[ ]]
+          </button>
+          <span className="format-sep" />
+          <button
+            type="button"
+            className="format-btn"
+            title={tr('ai.title')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => editorActions.openAi()}
+          >
+            ✨
           </button>
         </>
       )}

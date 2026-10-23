@@ -4,6 +4,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 /** Acciones de la app que el editor dispara (las conecta la nota abierta). */
 export const editorActions = {
   openTag: (_tag: string) => {},
+  /** Abre el asistente de IA sobre la selección o la nota */
+  openAi: () => {},
 }
 
 /** Clic en un `#tag` → vista de la etiqueta. */

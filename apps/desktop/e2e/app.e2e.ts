@@ -117,3 +117,25 @@ test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ pa
   await expect(page.locator('.toast')).toContainText('Tienes')
   await expect(page.locator('.status-plugin')).toContainText('notas')
 })
+
+test('asistente de IA: configurar, pedir sobre la selección e insertar', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.keyboard.press('Control+j')
+  const dialog = page.locator('.ai-dialog')
+  await dialog.getByRole('button', { name: 'Configurar la IA' }).click()
+  await page.getByRole('button', { name: 'Ollama (local)' }).click()
+  await expect(page.getByText('Todo se queda en tu equipo')).toBeVisible()
+  await page.locator('.settings-dialog').press('Escape')
+  await page.locator('.dialog-overlay').first().click({ position: { x: 5, y: 300 } })
+  await expect(page.locator('.settings-dialog')).toBeHidden()
+
+  // seleccionar la última frase y pedir que la resuma
+  await page.locator('.ProseMirror p').last().click({ clickCount: 3 })
+  await page.keyboard.press('Control+j')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText(/Sobre la selección/)).toBeVisible()
+  await dialog.getByRole('button', { name: /Resumir/ }).click()
+  await expect(dialog.locator('.ai-answer')).toContainText('Respuesta simulada')
+  await dialog.getByRole('button', { name: /Insertar debajo/ }).click()
+  await expect(page.locator('.ProseMirror strong', { hasText: 'Respuesta simulada' })).toBeVisible()
+})

@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -23,6 +23,9 @@ import {
   type SyncSettings,
   type ImportReport,
   type PluginInfo,
+  type AiEvent,
+  type AiMessage,
+  type AiSettings,
   type CmdError,
   type IngestResult,
   type MoveOutcome,
@@ -173,6 +176,19 @@ export const api = {
   /** Clona un vault en `parent/<repo>` y lo abre. */
   cloneVault: (url: string, parent: string) => invoke<VaultInfo>('clone_vault', { url, parent }),
   openUrl: (url: string) => openUrl(url),
+
+  // ── asistente de IA ──
+  aiSettings: () => invoke<AiSettings>('ai_settings'),
+  /** `key`: nueva clave, '' para borrarla, undefined para no tocarla. */
+  aiSaveSettings: (settings: AiSettings, key?: string) =>
+    invoke<AiSettings>('ai_save_settings', { settings, key: key ?? null }),
+  /** Respuesta en streaming: `onEvent` recibe los trozos, el final o el error. */
+  aiRun: (id: string, system: string, messages: AiMessage[], onEvent: (e: AiEvent) => void) => {
+    const channel = new Channel<AiEvent>()
+    channel.onmessage = onEvent
+    return invoke<void>('ai_run', { id, system, messages, onEvent: channel })
+  },
+  aiCancel: (id: string) => invoke<void>('ai_cancel', { id }),
 
   // ── plugins (`.onyx/plugins/<id>/`) ──
   listPlugins: () => invoke<PluginInfo[]>('list_plugins'),

@@ -6,27 +6,58 @@
 use anyhow::Result;
 use std::path::PathBuf;
 
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 const SERVICE: &str = "com.onyx.notes";
-const ACCOUNT: &str = "github";
 
 pub struct Secrets {
+    account: String,
     fallback: PathBuf,
 }
 
+/// Sustituto del llavero en el móvil (nunca se crea).
+#[cfg(any(target_os = "android", target_os = "ios"))]
+struct NoKeyring;
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+impl NoKeyring {
+    fn get_password(&self) -> Result<String> {
+        Err(anyhow::anyhow!("sin llavero"))
+    }
+    fn set_password(&self, _: &str) -> Result<()> {
+        Err(anyhow::anyhow!("sin llavero"))
+    }
+    fn delete_credential(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
 impl Secrets {
-    /// `dir`: carpeta de datos de la app (para el archivo de reserva).
+    /// Token de GitHub. `dir`: carpeta de datos de la app (archivo de reserva).
     pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self::named(dir, "github")
+    }
+
+    /// Otra credencial (p. ej. la clave del proveedor de IA).
+    pub fn named(dir: impl Into<PathBuf>, account: &str) -> Self {
         Secrets {
-            fallback: dir.into().join("github-token"),
+            account: account.to_string(),
+            fallback: dir.into().join(format!("{account}-token")),
         }
     }
 
-    fn entry() -> Option<keyring::Entry> {
-        keyring::Entry::new(SERVICE, ACCOUNT).ok()
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn entry(&self) -> Option<keyring::Entry> {
+        keyring::Entry::new(SERVICE, &self.account).ok()
+    }
+
+    /// En el móvil los datos de la app ya son privados: solo el archivo.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn entry(&self) -> Option<NoKeyring> {
+        None
     }
 
     pub fn get(&self) -> Option<String> {
-        if let Some(token) = Self::entry().and_then(|e| e.get_password().ok()) {
+        if let Some(token) = self.entry().and_then(|e| e.get_password().ok()) {
             return Some(token);
         }
         std::fs::read_to_string(&self.fallback)
@@ -37,7 +68,7 @@ impl Secrets {
 
     /// Guarda el token. Devuelve `true` si fue al llavero del sistema.
     pub fn set(&self, token: &str) -> Result<bool> {
-        if Self::entry().is_some_and(|e| e.set_password(token).is_ok()) {
+        if self.entry().is_some_and(|e| e.set_password(token).is_ok()) {
             let _ = std::fs::remove_file(&self.fallback);
             return Ok(true);
         }
@@ -54,7 +85,7 @@ impl Secrets {
     }
 
     pub fn delete(&self) {
-        if let Some(e) = Self::entry() {
+        if let Some(e) = self.entry() {
             let _ = e.delete_credential();
         }
         let _ = std::fs::remove_file(&self.fallback);

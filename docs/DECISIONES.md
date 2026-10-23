@@ -98,8 +98,8 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 3 | Bases de datos: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
 | 4 | Bloques especiales: fórmulas KaTeX (`$…$`, `$$…$$`) editables, diagramas Mermaid, partituras ABC con reproducción, transclusión `![[nota#sección]]`/`![[nota#^id]]`, columnas ✓ |
 | 5 | Git/GitHub integrado: activar Git en el vault, cuenta de GitHub (código o token, en el llavero del sistema), elegir/crear repositorio, sync automático, fusión en memoria y resolvedor visual de conflictos, clonar el vault en otro equipo ✓ |
-| **6** | **Pulido → 1.0** ← *actual*: grafo global y local, importar desde Notion, instaladores (AppImage/deb, NSIS/MSI) y workflow de publicación, actualizaciones automáticas firmadas, pruebas E2E con Playwright ✓ |
-| 7 | Móvil + API de plugins + IA |
+| 6 | Pulido → 1.0: grafo global y local, importar desde Notion, instaladores (AppImage/deb, NSIS/MSI) y workflow de publicación, actualizaciones automáticas firmadas, pruebas E2E con Playwright ✓ |
+| **7** | **Móvil + API de plugins + IA** ← *actual*: plugins aislados con forma de Obsidian, asistente de IA (Claude, Ollama, compatible con OpenAI), interfaz adaptable y código listo para Android/iOS (ver `docs/MOVIL.md`) ✓ |
 
 ## Configuración del vault (2026-10-22)
 
@@ -198,6 +198,26 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Publicar**: etiqueta `v*` → `.github/workflows/release.yml` crea un
   borrador de release con AppImage/deb y NSIS (ES/EN)/MSI firmados.
 - **E2E**: Playwright sobre la UI con el backend simulado (`pnpm e2e`), en CI.
+
+## Plugins, IA y móvil (2026-10-23)
+
+- **Plugins** (`docs/plugins.md`): `.onyx/plugins/<id>/` con `manifest.json`
+  y `main.js` (CommonJS, `require('obsidian')`). Cada uno corre en un **Web
+  Worker** (sin DOM; la CSP no le deja usar la red) y la app aplica los
+  permisos del manifiesto (`vault:read`, `vault:write`) en cada llamada. El
+  HTML de sus bloques se sanea con DOMPurify. Los activados van en
+  `.onyx/plugins.json` (viajan con el vault).
+- **IA**: proveedor a elegir — Claude (API de Anthropic; por defecto
+  `claude-opus-5-5` con `fallbacks: "default"`), Ollama local o cualquier
+  servidor compatible con OpenAI. Las peticiones salen de Rust (`ai.rs`) y la
+  respuesta llega en streaming por un `Channel`; la clave va al llavero. El
+  asistente (Ctrl+J, ✨ en la selección, `/ia`) trabaja sobre la selección o
+  la nota y su respuesta se inserta como Markdown. Solo se envía lo que el
+  usuario pide, y los ajustes lo avisan.
+- **Móvil**: mismo programa; interfaz adaptable (cajón ☰ por debajo de
+  760 px), punto de entrada móvil, plugins de escritorio y llavero solo en
+  escritorio, OpenSSL dentro de git2. Compilar requiere el SDK/NDK de Android
+  (`docs/MOVIL.md`).
 
 ## Reglas del repositorio
 

@@ -4,9 +4,14 @@ import type { I18nKey } from '@onyx/i18n'
 const win = getCurrentWindow()
 
 /** Barra de título propia: la ventana no tiene decoraciones nativas. */
-export function TitleBar({ tr }: { tr: (key: I18nKey) => string }) {
+export function TitleBar({ tr, onMenu }: { tr: (key: I18nKey) => string; onMenu?: () => void }) {
   return (
     <div className="titlebar" data-tauri-drag-region>
+      {onMenu ? (
+        <button className="titlebar-menu" aria-label={tr('titlebar.menu')} onClick={onMenu}>
+          ☰
+        </button>
+      ) : null}
       <span className="titlebar-brand" data-tauri-drag-region>
         <span className="brand-gem" aria-hidden="true">◆</span> Onyx
       </span>
