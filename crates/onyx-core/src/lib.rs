@@ -1188,7 +1188,9 @@ mod tests {
         put(&v, "Proyecto/Idea.md", "idea");
         put(&v, "Proyecto/Idea/Sub.md", "sub");
         put(&v, "Otra.md", "x");
-        let a = v.delete_note_grouped("Proyecto/Idea.md", Some("g1")).unwrap();
+        let a = v
+            .delete_note_grouped("Proyecto/Idea.md", Some("g1"))
+            .unwrap();
         let b = v.trash_grouped("Proyecto/Idea", Some("g1")).unwrap();
         assert_eq!((a.as_str(), b.as_str()), (".trash/Idea.md", ".trash/Idea"));
         v.delete_note("Otra.md").unwrap();
@@ -1208,7 +1210,10 @@ mod tests {
         // vuelve a su carpeta (que se había borrado al quedar vacía)
         assert_eq!(v.restore_trash("Idea.md").unwrap(), "Proyecto/Idea.md");
         assert_eq!(v.restore_trash("Idea").unwrap(), "Proyecto/Idea");
-        assert_eq!(fs::read_to_string(v.root().join("Proyecto/Idea/Sub.md")).unwrap(), "sub");
+        assert_eq!(
+            fs::read_to_string(v.root().join("Proyecto/Idea/Sub.md")).unwrap(),
+            "sub"
+        );
         // si el sitio está ocupado, con otro nombre
         put(&v, "Otra.md", "nueva");
         assert_eq!(v.restore_trash("Otra.md").unwrap(), "Otra 1.md");

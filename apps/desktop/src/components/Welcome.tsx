@@ -9,7 +9,7 @@ import { ProjectTile } from './ProjectSwitcher'
 interface Props {
   onOpen: (root: string) => void
   onChoose: () => void
-  onCreate: (parent: string, name: string) => Promise<boolean>
+  onCreate: (parent: string, name: string, importFrom?: string | null) => Promise<boolean>
   /** Clona un proyecto remoto (URL HTTPS; token solo para repos privados) */
   onClone: (url: string, token: string, parent: string) => Promise<boolean>
   error: string | null
@@ -50,7 +50,7 @@ export function Welcome({ onOpen, onChoose, onCreate, onClone, error, tr }: Prop
             <div className="menu-label">{tr('project.list')}</div>
             {list.map((v) => (
               <button key={v.root} type="button" className="project-item" disabled={!v.exists} onClick={() => onOpen(v.root)} title={v.root}>
-                <ProjectTile name={v.name} size={26} />
+                <ProjectTile name={v.name} size={26} icon={v.icon ? { icon: v.icon, color: v.icon_color } : null} />
                 <span className="project-item-texts">
                   <span className="project-item-name">{v.name}</span>
                   <span className="project-item-path">{v.exists ? v.root.replace(/^\/home\/[^/]+/, '~') : tr('project.missing')}</span>
@@ -61,7 +61,16 @@ export function Welcome({ onOpen, onChoose, onCreate, onClone, error, tr }: Prop
         ) : null}
         {error ? <p className="error-text">{error}</p> : null}
       </div>
-      {dialog ? <ProjectDialog mode={dialog} onCreate={onCreate} onClone={onClone} onClose={() => setDialog(null)} tr={tr} /> : null}
+      {dialog ? (
+        <ProjectDialog
+          mode={dialog}
+          onCreate={onCreate}
+          onUseFolder={isMobile() ? undefined : onChoose}
+          onClone={onClone}
+          onClose={() => setDialog(null)}
+          tr={tr}
+        />
+      ) : null}
     </div>
   )
 }

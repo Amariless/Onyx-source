@@ -12,24 +12,39 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Editor WYSIWYG: **nunca se ve la sintaxis** (`#`, `**`, `[[…]]`…)
 - **Interfaz tipo Notion**: barra lateral plegable (Ctrl+\\) y redimensionable
   con el selector de proyectos arriba, búsqueda (Ctrl+K) por título y texto,
-  inicio con lo visto y editado hace poco, ruta de la página y Atrás/Adelante
-  (Alt+←/→) en la barra superior. Sin emojis: iconos de Lucide (ISC)
+  inicio con el nombre e icono del proyecto (editables), favoritas y recientes,
+  ruta de la página (también las carpetas) y Atrás/Adelante (Alt+←/→). Sin
+  emojis: iconos libres. Secciones propias en la barra lateral, favoritos y
+  páginas nuevas que se nombran en su propia línea (F2 renombra ahí)
 - **Proyectos** (como los vaults de Obsidian): cada uno es una carpeta; se
-  cambia de proyecto, se crea uno nuevo o se clona de GitHub desde la barra lateral
-- **Icono por página** (Lucide, con color), guardado como el plugin Iconize
-  (`icon: LiBookOpen` en el frontmatter)
-- Como Notion: asa de bloque (arrastrar, convertir en, duplicar, mover con
-  Ctrl+Shift+↑/↓), botón + y menú `/` (`/página` crea una subpágina dentro de
-  la actual), menú flotante de formato al seleccionar, autocompletado de
-  `[[enlaces]]` y paleta de comandos (Ctrl+P)
+  cambia de proyecto, se cierra, se crea uno nuevo (vacío, desde un export de
+  Notion o con un vault de Obsidian) o se clona de GitHub
+- **Iconos** para páginas, carpetas y proyectos: más de 10.000 de Lucide,
+  Tabler, Phosphor y logos de marcas (Simple Icons), con búsqueda por tema
+  (también en español) y color, o imágenes propias (PNG, SVG, ICO…, reducidas
+  al subirlas). Formato del plugin Iconize (`icon: LiBookOpen`)
+- Como Notion: asa de bloque (arrastrar, convertir en, color, duplicar con
+  Ctrl+D, mover con Ctrl+Shift+↑/↓; Ctrl+/ abre el menú), **selección de
+  varios bloques** (Esc, Mayús+↑/↓, recuadro desde el margen), botón + y menú
+  `/` por categorías (`/página` crea una subpágina), **colores** de texto y
+  fondo, **desplegables** y títulos plegables, índice flotante, vista previa
+  de los `[[enlaces]]` al pasar el ratón, menú flotante de formato,
+  autocompletado de `[[enlaces]]` y paleta de comandos (Ctrl+P)
+- **Cajas de código** con selector de lenguaje (más de 50, resaltado completo
+  con comentarios), título que sigue al lenguaje, sangría automática, Tab y
+  Mayús+Tab, cierre de paréntesis y comillas, Ctrl+/ comenta; recuerda el
+  último lenguaje
+- Pegar una URL: enlace, **marcador** (tarjeta con título y descripción) o
+  incrustar (imágenes, vídeo, YouTube, Vimeo)
 - Pegar Markdown (de Obsidian, VS Code…) lo convierte en formato; copiar
   desde Onyx deja Markdown en el portapapeles
 - Árbol de páginas con subpáginas sobre carpetas normales (`Página.md` +
   `Página/`, como Notion y el plugin Folder notes): arrastrar para mover,
   renombrar o borrar una página se lleva sus subpáginas; Supr con la página
   elegida en la barra lateral la manda a la papelera
-- Al pie de cada página, las páginas que la enlazan y las menciones sin
-  enlazar (un clic las convierte en `[[enlace]]`); panel de `#etiquetas`
+- Botón «Enlaces» en la barra superior: las páginas que enlazan a la abierta y
+  las menciones sin enlazar (un clic las convierte en `[[enlace]]`); panel de
+  `#etiquetas`
 - **Diario opcional** y configurable: carpeta propia o existente, todo junto,
   por mes (al acabar el año los meses pasan a la carpeta del año) o por año y
   mes; orden de la fecha, mes en número o nombre (abreviado o completo) en
@@ -43,8 +58,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   recorriendo las páginas como carpetas; filtro por tipo (imagen, audio,
   vídeo, documentos), vista previa, insertar, renombrar y papelera
 - Propiedades bajo el título, con tipos como Obsidian (texto, número,
-  casilla, fecha, listas, etiquetas); cambiar una solo reescribe esa clave
-  del frontmatter
+  casilla, fecha, listas, etiquetas) y ejemplos de un clic; son las columnas
+  de las bases de datos. Cambiar una solo reescribe esa clave del frontmatter
 - **Bases de datos tipo Notion** con el formato de Obsidian Bases (`.base`):
   tabla, tarjetas y lista; filtros, fórmulas, orden, agrupación y celdas
   editables; también incrustadas (`![[Libros.base]]` o ` ```base `)
@@ -63,9 +78,11 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   la cuenta, elegir o crear un repositorio privado, sync automático y un
   resolvedor visual de conflictos; las notas nunca quedan con marcadores de
   conflicto. Clonar el vault en otro equipo desde la pantalla de inicio
-- Grafo de notas (global y local, Ctrl+G) como el de Obsidian
-- Importar desde Notion (export «Markdown y CSV»): páginas, subpáginas,
-  enlaces, imágenes y bases de datos (pasan a Bases con sus propiedades)
+- Grafo de notas (global y local, Ctrl+G) como el de Obsidian, estable al
+  refrescar, con sus opciones explicadas en un desplegable
+- Importar desde Notion (.zip o .rar, «Markdown y CSV» o «HTML», chats
+  incluidos): páginas, subpáginas, enlaces, imágenes y bases de datos (pasan a
+  Bases con sus propiedades); como proyecto nuevo o dentro del abierto
 - Actualizaciones automáticas firmadas en las versiones publicadas
 - **Asistente de IA** (Ctrl+J o ✨ al seleccionar): mejorar, corregir, resumir,
   traducir o continuar, con Claude, Ollama local o un servidor compatible con
@@ -81,7 +98,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   entiende se conserva literal
 - Adjuntos: arrastrar/pegar → carpetas por tipo con nombres legibles, sin
   duplicados; F2 renombra y actualiza todas las referencias
-- Historial local de versiones de cada nota; papelera `.trash/`
+- Historial local de versiones de cada nota; **papelera** `.trash/` con
+  vista para restaurar donde estaba o borrar para siempre, y «Deshacer» al borrar
 - Búsqueda de texto completo por prefijo (SQLite FTS5, índice incremental)
 - Watcher: los cambios hechos con otras apps se recargan solos
 - Interfaz ES/EN; temas (Onyx claro/oscuro, Sepia, Nord, Bosque, alto

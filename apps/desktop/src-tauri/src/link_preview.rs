@@ -22,7 +22,7 @@ const MAX_BYTES: u64 = 512 * 1024;
 pub async fn link_preview(url: String) -> CmdResult<LinkPreview> {
     blocking(move || {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(anyhow!("solo enlaces http(s)").into());
+            return Err(anyhow!("solo enlaces http(s)"));
         }
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(8))
@@ -46,7 +46,10 @@ fn parse_preview(html: &str) -> LinkPreview {
         let mut at = 0;
         while let Some(i) = lower[at..].find("<meta") {
             let start = at + i;
-            let end = lower[start..].find('>').map(|e| start + e).unwrap_or(lower.len());
+            let end = lower[start..]
+                .find('>')
+                .map(|e| start + e)
+                .unwrap_or(lower.len());
             let tag = &html[start..end];
             let key = attr(tag, "property").or_else(|| attr(tag, "name"));
             if key.is_some_and(|k| keys.iter().any(|w| k.eq_ignore_ascii_case(w))) {
@@ -116,7 +119,9 @@ fn clean(s: &str) -> String {
                 "apos" | "#39" => Some('\''),
                 "nbsp" => Some(' '),
                 _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                    u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                    u32::from_str_radix(&ent[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
                 }
                 _ if ent.starts_with('#') => ent[1..].parse().ok().and_then(char::from_u32),
                 _ => None,

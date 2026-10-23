@@ -8,7 +8,6 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { DOMSerializer } from '@tiptap/pm/model'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
-import { common, createLowlight } from 'lowlight'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
@@ -20,6 +19,7 @@ import { usePlugins } from './plugins/host'
 import { PageGlyph } from './icons'
 import { PluginBlockView } from './plugins/PluginBlock'
 import { webEmbedOf } from './webEmbed'
+import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -29,7 +29,6 @@ declare module '@tiptap/core' {
   }
 }
 
-const lowlight = createLowlight(common)
 
 /** El código inline puede convivir con enlaces y negritas (`[`x`](url)`). */
 export const OnyxCode = Code.extend({ excludes: '' })
@@ -77,27 +76,126 @@ function CodeBlockView(props: NodeViewProps): JSX.Element {
   return <PlainCodeView {...props} />
 }
 
-function PlainCodeView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+/**
+ * Caja de código: título (por defecto, el nombre del lenguaje; mientras no se
+ * cambie, sigue al lenguaje), selector de lenguaje con búsqueda y copiar.
+ */
+function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewProps): JSX.Element {
   const { tr } = useEditorEnv()
   const { language, title } = node.attrs as { language: string | null; title: string | null }
+  const [picking, setPicking] = useState(false)
+  const shown = title ?? languageName(language)
+  const pick = (id: string | null) => {
+    setPicking(false)
+    rememberLanguage(id)
+    // un título igual al nombre del lenguaje anterior era el de por defecto: se va con él
+    const auto = !title || title === languageName(language)
+    updateAttributes({ language: id, ...(auto ? { title: null } : {}) })
+    editor.commands.focus()
+  }
   return (
     <NodeViewWrapper className={`onyx-code ${selected ? 'is-selected' : ''}`} data-type="onyx-code">
       <div className="onyx-code-header" contentEditable={false}>
         <input
-          className="onyx-code-title"
+          className={`onyx-code-title ${title ? '' : 'is-default'}`}
           type="text"
           placeholder={tr('code.titlePlaceholder')}
-          value={title ?? ''}
-          onChange={(e) => updateAttributes({ title: e.target.value || null })}
+          value={shown}
+          onChange={(e) => {
+            const v = e.target.value
+            // escribir el nombre del lenguaje (o vaciarlo) vuelve al título automático
+            updateAttributes({ title: v && v !== languageName(language) ? v : null })
+          }}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         />
-        <span className="onyx-code-lang">{language ?? 'txt'}</span>
+        <span className="onyx-code-lang-wrap">
+          <button
+            type="button"
+            className={`onyx-code-lang ${picking ? 'is-open' : ''}`}
+            title={tr('code.language')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setPicking((p) => !p)}
+          >
+            {languageName(language)}
+            <ChevronDown size={12} />
+          </button>
+          {picking ? <LanguagePicker current={languageId(language)} onPick={pick} onClose={() => setPicking(false)} tr={tr} /> : null}
+        </span>
         <CopyButton text={() => node.textContent} title={tr('code.copy')} />
       </div>
       <pre>
         <NodeViewContent className="onyx-code-content" />
       </pre>
     </NodeViewWrapper>
+  )
+}
+
+function LanguagePicker({
+  current,
+  onPick,
+  onClose,
+  tr,
+}: {
+  current: string | null
+  onPick: (id: string | null) => void
+  onClose: () => void
+  tr: ReturnType<typeof useEditorEnv>['tr']
+}): JSX.Element {
+  const [query, setQuery] = useState('')
+  const [sel, setSel] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
+  const all = languageList()
+  const q = query.trim().toLowerCase()
+  const items = q ? all.filter((l) => l.name.toLowerCase().includes(q) || l.id.includes(q)) : all
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as globalThis.Node)) onClose()
+    }
+    window.addEventListener('mousedown', down)
+    return () => window.removeEventListener('mousedown', down)
+  }, [onClose])
+  useEffect(() => setSel(0), [q])
+  useEffect(() => {
+    box.current?.querySelector('.lang-item.is-active')?.scrollIntoView({ block: 'nearest' })
+  }, [sel])
+  return (
+    <div className="lang-picker" ref={box} role="listbox">
+      <input
+        autoFocus
+        className="lang-search"
+        placeholder={tr('code.searchLanguage')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setSel((s) => Math.min(items.length - 1, s + 1))
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setSel((s) => Math.max(0, s - 1))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (items[sel]) onPick(items[sel].id)
+          } else if (e.key === 'Escape') onClose()
+        }}
+      />
+      <div className="lang-list">
+        {items.map((l, i) => (
+          <button
+            key={l.id}
+            type="button"
+            role="option"
+            aria-selected={l.id === current}
+            className={`lang-item ${i === sel ? 'is-active' : ''} ${l.id === current ? 'is-current' : ''}`}
+            onMouseEnter={() => setSel(i)}
+            onClick={() => onPick(l.id)}
+          >
+            {l.name}
+            {l.id === current ? <Check size={13} /> : null}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -528,11 +626,16 @@ function wikiAttrs(match: RegExpMatchArray) {
   }
 }
 
+/** Texto visible de un enlace: su alias o el nombre de la página (sin la ruta). */
 function linkLabel(attrs: Record<string, unknown>): string {
   const alias = attrs.alias as string | null
   if (alias) return alias
   const target = String(attrs.target ?? '')
-  return target.replace(/\.md$/i, '')
+  const hash = target.indexOf('#')
+  const file = (hash === -1 ? target : target.slice(0, hash)).replace(/\.md$/i, '')
+  const name = file.split('/').pop() ?? file
+  const section = hash === -1 ? '' : target.slice(hash + 1).replace(/#/g, ' › ')
+  return section ? (name ? `${name} › ${section}` : section) : name
 }
 
 function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {

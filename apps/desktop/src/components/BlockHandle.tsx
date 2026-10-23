@@ -66,7 +66,7 @@ const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
 ]
 
 /** Ancho del asa (+ y ⋮⋮) más el aire que la separa del texto. */
-const HANDLE_OFFSET = 54
+const HANDLE_OFFSET = 62
 /** Los títulos llevan delante su flecha de plegado: el asa se aparta más. */
 const HEADING_EXTRA = 22
 

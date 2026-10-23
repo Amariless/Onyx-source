@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronsUpDown, Download, FolderOpen, GitBranch, Plus, X } from 'lucide-react'
+import { Check, ChevronsUpDown, FolderOpen, GitBranch, LogOut, Plus, X } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
+import { PageGlyph } from '../icons'
 
 /** Lo que se puede hacer con los proyectos (vaults) desde la barra lateral. */
 export interface ProjectActions {
@@ -14,12 +15,20 @@ export interface ProjectActions {
   onOpenFolder: () => void
   onClone: () => void
   onForget: (root: string) => void
-  onImport: () => void
+  /** Cierra el proyecto y vuelve a la lista de proyectos */
+  onCloseProject: () => void
 }
 
-/** Inicial del proyecto sobre el color del acento (como el espacio de Notion). */
-export function ProjectTile({ name, size = 22 }: { name: string; size?: number }) {
+/** Icono del proyecto o, si no tiene, su inicial sobre el color del acento (como el espacio de Notion). */
+export function ProjectTile({ name, size = 22, icon }: { name: string; size?: number; icon?: { icon: string; color: string | null } | null }) {
   const letter = [...name.trim()][0]?.toUpperCase() ?? 'O'
+  if (icon?.icon) {
+    return (
+      <span className="project-tile has-icon" style={{ width: size, height: size }} aria-hidden="true">
+        <PageGlyph icon={icon} size={Math.round(size * 0.8)} />
+      </span>
+    )
+  }
   return (
     <span className="project-tile" style={{ width: size, height: size, fontSize: size * 0.55 }} aria-hidden="true">
       {letter}
@@ -27,7 +36,17 @@ export function ProjectTile({ name, size = 22 }: { name: string; size?: number }
   )
 }
 
-export function ProjectSwitcher({ name, actions, tr }: { name: string; actions: ProjectActions; tr: (k: I18nKey) => string }) {
+export function ProjectSwitcher({
+  name,
+  icon,
+  actions,
+  tr,
+}: {
+  name: string
+  icon?: { icon: string; color: string | null } | null
+  actions: ProjectActions
+  tr: (k: I18nKey) => string
+}) {
   const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null)
   const open = at !== null
   const setOpen = (on: boolean) => {
@@ -57,13 +76,14 @@ export function ProjectSwitcher({ name, actions, tr }: { name: string; actions: 
       <button
         type="button"
         className={`project-button ${open ? 'is-open' : ''}`}
+        data-popover-toggle
         onClick={() => {
           if (!open) actions.onOpenMenu()
           setOpen(!open)
         }}
         title={actions.current}
       >
-        <ProjectTile name={name} />
+        <ProjectTile name={name} icon={icon} />
         <span className="project-name">{name}</span>
         <ChevronsUpDown size={14} className="project-chevron" />
       </button>
@@ -83,7 +103,7 @@ export function ProjectSwitcher({ name, actions, tr }: { name: string; actions: 
                   onClick={run(() => !isCurrent && actions.onSwitch(v.root))}
                   title={v.exists ? v.root : `${v.root} — ${tr('project.missing')}`}
                 >
-                  <ProjectTile name={v.name} size={20} />
+                  <ProjectTile name={v.name} size={20} icon={v.icon ? { icon: v.icon, color: v.icon_color } : null} />
                   <span className="project-item-texts">
                     <span className="project-item-name">{v.name}</span>
                     <span className="project-item-path">{v.exists ? v.root.replace(/^\/home\/[^/]+/, '~') : tr('project.missing')}</span>
@@ -113,8 +133,9 @@ export function ProjectSwitcher({ name, actions, tr }: { name: string; actions: 
           <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onClone)}>
             <GitBranch size={15} /> {tr('project.clone')}
           </button>
-          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onImport)}>
-            <Download size={15} /> {tr('import.title')}
+          <div className="context-sep" />
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onCloseProject)}>
+            <LogOut size={15} /> {tr('project.close')}
           </button>
         </div>
       ) : null}

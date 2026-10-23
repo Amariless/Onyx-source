@@ -294,6 +294,9 @@ const sampleConflicts = () => [
 ]
 ;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
 
+// proyecto abierto (null = pantalla de proyectos)
+const vaultOpen: { root: string | null } = { root: '/vault-simulado' }
+
 // papelera: lo borrado guarda sus archivos para poder restaurarlos
 const trash = new Map<string, { original: string; deleted: string; group: string | null; files: Map<string, string>; dir: boolean }>()
 
@@ -320,19 +323,26 @@ mockIPC(
     try {
       switch (cmd) {
         case 'vault_info':
-          return { root: '/vault-simulado' }
-        case 'list_vaults':
+          return vaultOpen.root ? { root: vaultOpen.root } : null
+        case 'open_vault':
+        case 'create_vault':
+          vaultOpen.root = cmd === 'open_vault' ? a.path : `${a.parent || '/home/demo/Documentos/Onyx'}/${a.name}`
+          return { root: vaultOpen.root }
+        case 'close_vault':
+          vaultOpen.root = null
+          return null
+        case 'list_vaults': {
+          const project = (files.has('_onyx/config.json') ? JSON.parse(files.get('_onyx/config.json')!) : {}).project ?? {}
           return [
-            { root: '/vault-simulado', name: 'vault-simulado', exists: true },
-            { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true },
-            { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false },
+            { root: '/vault-simulado', name: project.name || 'vault-simulado', exists: true, icon: project.icon ?? null, icon_color: project.iconColor ?? null },
+            { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null },
+            { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false, icon: null, icon_color: null },
           ]
+        }
         case 'forget_vault':
-          return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true }]
+          return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true, icon: null, icon_color: null }]
         case 'default_vaults_dir':
           return '/home/demo/Documentos/Onyx'
-        case 'create_vault':
-          return { root: `${a.parent || '/home/demo/Documentos/Onyx'}/${a.name}` }
         case 'index_status':
           return true
         case 'page_icons':

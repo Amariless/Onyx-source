@@ -43,10 +43,34 @@ pub struct VaultInfo {
 #[ts(export, export_to = "../../../../packages/format/src/generated/")]
 pub struct VaultEntry {
     pub root: String,
-    /// Nombre de la carpeta
+    /// Nombre del proyecto (`project.name` de su configuración) o de su carpeta
     pub name: String,
     /// La carpeta sigue existiendo
     pub exists: bool,
+    /// Icono y color elegidos para el proyecto (como los de las páginas)
+    pub icon: Option<String>,
+    pub icon_color: Option<String>,
+}
+
+/// Nombre e icono propios de un proyecto (`_onyx/config.json` → `project`).
+fn project_meta(root: &str) -> (Option<String>, Option<String>, Option<String>) {
+    let path = std::path::Path::new(root).join("_onyx/config.json");
+    let Some(project) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("project").cloned())
+    else {
+        return (None, None, None);
+    };
+    let text = |k: &str| {
+        project
+            .get(k)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    (text("name"), text("icon"), text("iconColor"))
 }
 
 /// Icono de una página (`icon`/`iconColor` del frontmatter, como Iconize).
@@ -613,12 +637,34 @@ fn list_vaults(app: AppHandle) -> Vec<VaultEntry> {
     load_app_settings(&app)
         .recent
         .into_iter()
-        .map(|root| VaultEntry {
-            name: folder_name(&root),
-            exists: std::path::Path::new(&root).is_dir(),
-            root,
+        .map(|root| {
+            let (name, icon, icon_color) = project_meta(&root);
+            VaultEntry {
+                name: name.unwrap_or_else(|| folder_name(&root)),
+                exists: std::path::Path::new(&root).is_dir(),
+                icon,
+                icon_color,
+                root,
+            }
         })
         .collect()
+}
+
+/// Cierra el proyecto abierto (vuelve a la pantalla de proyectos). La
+/// próxima vez la app empieza ahí, sin abrir ninguno.
+#[tauri::command]
+fn close_vault(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    if let Some(old) = state.session.write().unwrap().take() {
+        let _ = app
+            .asset_protocol_scope()
+            .forbid_directory(old.vault.root(), true);
+        // sin vigilante: el proyecto deja de recibir eventos
+        old.watcher.lock().unwrap().take();
+    }
+    let mut settings = load_app_settings(&app);
+    settings.vault = None;
+    write_app_settings(&app, &settings)?;
+    Ok(())
 }
 
 /// Quita un proyecto de la lista (sus archivos no se tocan).
@@ -876,6 +922,45 @@ async fn ingest_asset(
     .await
 }
 
+/// Guarda un icono propio (imagen ya reducida por la UI) en `_onyx/icons/`
+/// con un nombre libre y devuelve su ruta en el vault.
+#[tauri::command]
+async fn save_icon(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<String> {
+    let s = state.current()?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(CmdError::from(anyhow!("se esperaban bytes crudos")));
+    };
+    let bytes = bytes.clone();
+    let name = request
+        .headers()
+        .get("x-onyx-name")
+        .and_then(|v| v.to_str().ok())
+        .map(onyx_core::links::percent_decode)
+        .unwrap_or_else(|| "icono.png".into());
+    blocking(move || {
+        const EXTS: &[&str] = &["png", "svg", "ico", "jpg", "jpeg", "webp", "gif"];
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name.as_str(), "png"));
+        let ext = ext.to_ascii_lowercase();
+        if !EXTS.contains(&ext.as_str()) {
+            return Err(anyhow!(VaultError::InvalidPath(name.clone())));
+        }
+        if bytes.len() > 2 * 1024 * 1024 {
+            return Err(anyhow!("el icono es demasiado grande (máx. 2 MB)"));
+        }
+        let stem = onyx_core::sanitize_name(stem).unwrap_or_else(|| "icono".into());
+        let dir = s.vault.root().join("_onyx/icons");
+        std::fs::create_dir_all(&dir)?;
+        let file = onyx_core::unique_name(&stem, &ext, |n| dir.join(n).exists());
+        std::fs::write(dir.join(&file), &bytes)?;
+        s.refresh_files();
+        Ok(format!("_onyx/icons/{file}"))
+    })
+    .await
+}
+
 /// Renombra un adjunto en contexto (F2) reescribiendo todas sus referencias.
 #[tauri::command]
 async fn rename_asset(
@@ -1003,7 +1088,7 @@ async fn trash_path(
 #[tauri::command]
 async fn list_trash(state: State<'_, AppState>) -> CmdResult<Vec<onyx_core::TrashEntry>> {
     let s = state.current()?;
-    blocking(move || Ok(s.vault.list_trash()?)).await
+    blocking(move || s.vault.list_trash()).await
 }
 
 /// Restaura de la papelera (a su ruta original) y devuelve las rutas nuevas.
@@ -1471,6 +1556,7 @@ pub fn run() {
             open_vault,
             list_vaults,
             forget_vault,
+            close_vault,
             default_vaults_dir,
             create_vault,
             index_status,
@@ -1492,6 +1578,7 @@ pub fn run() {
             move_page,
             relocate_notes,
             trash_path,
+            save_icon,
             list_trash,
             restore_trash,
             purge_trash,

@@ -257,6 +257,47 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   clave fuera del repositorio. Git por HTTPS en Android usa los certificados
   del sistema (`/system/etc/security/cacerts`) juntados en un archivo.
 
+## Comodidades tipo Notion (2026-10-23)
+
+- **Selección de bloques**: un `Selection` propio (`BlockSelection`, sin
+  cursor visible) sobre bloques hermanos; copiar, cortar y borrar funcionan
+  como con cualquier selección de ProseMirror y los bloques se pintan con una
+  decoración. Esc la crea; el recuadro desde el margen y el clic en ⋮⋮ también.
+- **Colores**: marca `textColor` guardada como `<span style="color: …;
+  background-color: …">` (Obsidian y GitHub lo muestran). La etiqueta leída se
+  reescribe idéntica si el color no cambia; solo se aceptan colores (sin
+  `url()` ni otras propiedades). Los de la paleta se pintan con tokens del
+  tema; un bloque con todo su texto del mismo fondo se pinta entero.
+- **Desplegable** = callout `> [!toggle]+` (Obsidian lo ve como callout
+  plegable). **Títulos plegables**: estado de la vista (no del archivo),
+  recordado por nota en este equipo.
+- **Marcador** = párrafo con solo un enlace web con título:
+  `[Título](https://… "Descripción")`; la descripción sale de `<title>`/Open
+  Graph (`link_preview`, como mucho 512 KB). Incrustar = `![](url)`; YouTube
+  y Vimeo con su dominio sin cookies (CSP `frame-src` solo para esos).
+- **Papelera**: `.trash/.onyx-trash.json` guarda la ruta original y el grupo
+  (página + carpeta de subpáginas) para restaurar; lo que mande otra app a
+  `.trash/` se lista igual y se restaura en la raíz.
+- **Favoritos, secciones, iconos de carpetas y del proyecto** viven en
+  `_onyx/config.json` (`favorites`, `sections`, `folderIcons`, `project`):
+  viajan con la sincronización. Las secciones agrupan páginas de primer nivel;
+  quitarlas no borra nada. Al mover o renombrar se actualizan sus rutas.
+- **Carpetas**: existen porque el proyecto son archivos normales (Obsidian
+  las usa). Tienen vista propia y «Convertir en página» crea `Carpeta.md` al
+  lado (página con subpáginas, como en Notion).
+- **Iconos**: Lucide (`Li`), Tabler (`Ti`), Phosphor (`Ph`) y Simple Icons
+  (`Si`), prefijos de Iconize. Un plugin de Vite compacta cada juego en un
+  módulo virtual que se carga al abrir el selector; los que no son Lucide se
+  pintan con máscara CSS (toman el color). Los propios van a `_onyx/icons/`
+  (las imágenes rasterizadas se reducen a 128 px en PNG antes de guardarse).
+- **Código**: lowlight con los lenguajes comunes de highlight.js y otros
+  frecuentes; el título por defecto no se guarda (`title` nulo = nombre del
+  lenguaje), así sigue al lenguaje hasta que se escribe uno propio.
+- **Grafo**: las posiciones se conservan entre reconstrucciones y, si los
+  puntos y enlaces no cambiaron, la simulación no se rehace.
+- **Cerrar proyecto**: `close_vault` deja la app en la lista de proyectos (y
+  así arranca la próxima vez).
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

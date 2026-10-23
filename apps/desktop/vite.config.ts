@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { iconPacks } from './build/iconPacks'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), iconPacks()],
   clearScreen: false,
   server: {
     port: 5173,

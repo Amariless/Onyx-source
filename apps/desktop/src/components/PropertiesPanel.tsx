@@ -87,6 +87,15 @@ export function PropertiesPanel({ frontmatter, types, onChange, onSetType, addin
     set(name, emptyProperty(propertyType(name, '', types)))
   }
 
+  /** Propiedad de ejemplo (con su tipo) en un clic */
+  const addPreset = (name: string, type: PropType) => {
+    setAdding(false)
+    setNewKey('')
+    if (name in frontmatter) return
+    onSetType(name, type)
+    set(name, emptyProperty(type))
+  }
+
   if (keys.length === 0 && !adding) return null
 
   return (
@@ -178,6 +187,38 @@ export function PropertiesPanel({ frontmatter, types, onChange, onSetType, addin
             />
           </div>
           <div className="props-value props-hint">{tr('props.newHint')}</div>
+        </div>
+      ) : null}
+      {adding ? (
+        <div className="props-explain">
+          <p>{tr('props.what')}</p>
+          <div className="props-presets">
+            {(
+              [
+                [tr('props.presetStatus'), 'text'],
+                [tr('props.presetDate'), 'date'],
+                [tr('props.presetTags'), 'tags'],
+                [tr('props.presetPriority'), 'number'],
+                [tr('props.presetDone'), 'checkbox'],
+              ] as [string, PropType][]
+            ).map(([name, type]) => {
+              const TIcon = TYPE_ICON[type]
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  className="props-preset"
+                  // antes de que el campo de nombre pierda el foco y se cierre
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    addPreset(name, type)
+                  }}
+                >
+                  <TIcon size={13} /> {name}
+                </button>
+              )
+            })}
+          </div>
         </div>
       ) : (
         <button type="button" className="props-add" onClick={() => setAdding(true)}>

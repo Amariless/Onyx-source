@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Minus, Plus, SlidersHorizontal } from 'lucide-react'
 import {
   forceCenter,
   forceCollide,
@@ -14,6 +15,7 @@ import {
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { loadVaultData } from '../queryData'
 import { buildGraph, type GraphNode } from '../graph'
+import { useOutsideClose } from './popover'
 
 type Node = GraphNode & SimulationNodeDatum
 type Link = SimulationLinkDatum<Node>
@@ -49,6 +51,13 @@ function loadSettings(): Settings {
 }
 
 const radius = (n: Node) => 3 + Math.sqrt(n.degree) * 1.6
+
+/**
+ * Posiciones de cada punto entre reconstrucciones del grafo (y al volver a
+ * la vista): al guardar una nota o refrescar el proyecto el dibujo no se
+ * desordena ni vuelve a «explotar».
+ */
+const positions = new Map<string, { x: number; y: number }>()
 
 /** Colores de los tokens del tema (se releen al cambiar de tema). */
 function palette() {
@@ -114,6 +123,12 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     [records, settings.tags, settings.attachments, settings.orphans, settings.missing, local?.path, local?.depth, exclude],
   )
 
+  // si los puntos y las líneas son los mismos, no se rehace la simulación
+  const stable = useRef<{ sig: string; graph: typeof graph }>({ sig: '', graph: null })
+  const sig = graph ? `${graph.nodes.map((n) => `${n.id}:${n.kind}`).join('|')}#${graph.links.map((l) => `${l.source}>${l.target}`).join('|')}` : ''
+  if (sig !== stable.current.sig) stable.current = { sig, graph }
+  const shown = stable.current.graph
+
   // estado mutable de la vista (no provoca renders)
   const view = useRef({ x: 0, y: 0, k: 1, hover: null as Node | null, filter: '', current: null as string | null })
   view.current.filter = filter.trim().toLowerCase()
@@ -126,9 +141,12 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   useEffect(() => {
     const canvas = canvasRef.current
     const wrap = wrapRef.current
-    if (!canvas || !wrap || !graph) return
+    if (!canvas || !wrap || !shown) return
+    const graph = shown
     const ctx = canvas.getContext('2d')!
-    const nodes: Node[] = graph.nodes.map((n) => ({ ...n }))
+    // los puntos conocidos vuelven a su sitio; los nuevos, cerca del centro
+    const nodes: Node[] = graph.nodes.map((n) => ({ ...n, ...positions.get(n.id) }))
+    const known = nodes.filter((n) => positions.has(n.id)).length
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const links: Link[] = graph.links.map((l) => ({ source: byId.get(l.source)!, target: byId.get(l.target)! }))
     const neighbors = new Map<string, Set<string>>()
@@ -142,9 +160,11 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     let width = 0
     let height = 0
     const v = view.current
-    v.x = 0
-    v.y = 0
-    v.k = nodes.length < 20 ? 1.6 : nodes.length > 300 ? 0.6 : 1
+    if (!known) {
+      v.x = 0
+      v.y = 0
+      v.k = nodes.length < 20 ? 1.6 : nodes.length > 300 ? 0.6 : 1
+    }
 
     const draw = () => {
       const dpr = window.devicePixelRatio || 1
@@ -231,7 +251,12 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       .force('x', forceX(0).strength(0.07))
       .force('y', forceY(0).strength(0.07))
       .force('collide', forceCollide<Node>((n) => radius(n) + 3))
-      .on('tick', draw)
+      // si casi todo ya estaba colocado, solo se ajusta un poco (sin saltos)
+      .alpha(known >= nodes.length * 0.8 ? 0.08 : 1)
+      .on('tick', () => {
+        for (const n of nodes) positions.set(n.id, { x: n.x!, y: n.y! })
+        draw()
+      })
 
     // ── interacción ──
     const toWorld = (e: { clientX: number; clientY: number }) => {
@@ -338,62 +363,99 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       canvas.removeEventListener('pointerleave', leave)
       canvas.removeEventListener('wheel', wheel)
     }
-  }, [graph])
+  }, [shown])
 
   // resaltar al buscar sin rehacer la simulación
   useEffect(() => drawRef.current(), [filter, current])
 
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }))
-  const check = (key: 'tags' | 'attachments' | 'orphans' | 'missing', label: I18nKey) => (
-    <label className="graph-check">
-      <input type="checkbox" checked={settings[key]} onChange={(e) => set({ [key]: e.target.checked })} />
-      {tr(label)}
-    </label>
-  )
+  const [options, setOptions] = useState<DOMRect | null>(null)
 
   return (
     <div className="graph-view">
       <div className="graph-toolbar">
-        <div className="settings-options">
-          <button className={`settings-chip ${!settings.local ? 'is-active' : ''}`} onClick={() => set({ local: false })}>
+        <div className="graph-modes" role="group">
+          <button className={`graph-mode ${!settings.local ? 'is-active' : ''}`} onClick={() => set({ local: false })}>
             {tr('graph.global')}
           </button>
           <button
-            className={`settings-chip ${settings.local ? 'is-active' : ''}`}
+            className={`graph-mode ${settings.local ? 'is-active' : ''}`}
             disabled={!current}
-            title={current ? undefined : tr('graph.localHint')}
+            title={current ? tr('graph.localDesc') : tr('graph.localHint')}
             onClick={() => set({ local: true })}
           >
             {tr('graph.local')}
           </button>
-          {settings.local ? (
-            <label className="graph-depth">
-              {tr('graph.depth')}
-              <input type="range" min={1} max={4} value={settings.depth} onChange={(e) => set({ depth: Number(e.target.value) })} />
-              {settings.depth}
-            </label>
-          ) : null}
         </div>
-        <div className="graph-filters">
-          {check('tags', 'graph.tags')}
-          {check('attachments', 'graph.attachments')}
-          {check('missing', 'graph.missing')}
-          {check('orphans', 'graph.orphans')}
-          <input
-            className="graph-search"
-            type="search"
-            value={filter}
-            placeholder={tr('graph.search')}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </div>
+        <input className="graph-search" type="search" value={filter} placeholder={tr('graph.search')} onChange={(e) => setFilter(e.target.value)} />
+        <button
+          type="button"
+          className={`sb-icon-btn graph-options-btn ${options ? 'is-active' : ''}`}
+          data-popover-toggle
+          title={tr('graph.options')}
+          onClick={(e) => setOptions(options ? null : e.currentTarget.getBoundingClientRect())}
+        >
+          <SlidersHorizontal size={16} />
+        </button>
       </div>
+      {options ? <GraphOptions anchor={options} settings={settings} set={set} local={!!current} onClose={() => setOptions(null)} tr={tr} /> : null}
       <div className="graph-canvas" ref={wrapRef}>
         <canvas ref={canvasRef} aria-label={tr('graph.title')} />
-        {graph && graph.nodes.length === 0 ? <p className="graph-empty">{tr('graph.empty')}</p> : null}
-        {graph ? (
-          <span className="graph-count">{tr('graph.count', { nodes: graph.nodes.length, links: graph.links.length })}</span>
+        {shown && shown.nodes.length === 0 ? <p className="graph-empty">{tr('graph.empty')}</p> : null}
+        {shown ? (
+          <span className="graph-count">{tr('graph.count', { nodes: shown.nodes.length, links: shown.links.length })}</span>
         ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** Qué muestra el grafo: cada opción con su explicación; la profundidad del local, aparte. */
+function GraphOptions({
+  anchor,
+  settings,
+  set,
+  local,
+  onClose,
+  tr,
+}: {
+  anchor: DOMRect
+  settings: Settings
+  set: (patch: Partial<Settings>) => void
+  local: boolean
+  onClose: () => void
+  tr: (key: I18nKey, vars?: Record<string, string | number>) => string
+}) {
+  const ref = useOutsideClose<HTMLDivElement>(onClose)
+  const toggle = (key: 'tags' | 'attachments' | 'orphans' | 'missing', label: I18nKey, desc: I18nKey) => (
+    <label className="graph-toggle">
+      <span className="graph-toggle-texts">
+        <span className="graph-toggle-label">{tr(label)}</span>
+        <span className="graph-toggle-desc">{tr(desc)}</span>
+      </span>
+      <input type="checkbox" className="switch" checked={settings[key]} onChange={(e) => set({ [key]: e.target.checked })} />
+    </label>
+  )
+  return (
+    <div ref={ref} className="context-menu graph-options" style={{ top: anchor.bottom + 6, right: Math.max(8, window.innerWidth - anchor.right) }}>
+      <div className="menu-label">{tr('graph.show')}</div>
+      {toggle('tags', 'graph.tags', 'graph.tagsDesc')}
+      {toggle('attachments', 'graph.attachments', 'graph.attachmentsDesc')}
+      {toggle('missing', 'graph.missing', 'graph.missingDesc')}
+      {toggle('orphans', 'graph.orphans', 'graph.orphansDesc')}
+      <div className="context-sep" />
+      <div className="menu-label">{tr('graph.depth')}</div>
+      <div className={`graph-depth ${local && settings.local ? '' : 'is-off'}`}>
+        <span className="graph-toggle-desc">{tr('graph.depthDesc')}</span>
+        <span className="graph-stepper">
+          <button type="button" disabled={settings.depth <= 1} onClick={() => set({ depth: settings.depth - 1 })} aria-label="-1">
+            <Minus size={14} />
+          </button>
+          <span>{settings.depth}</span>
+          <button type="button" disabled={settings.depth >= 4} onClick={() => set({ depth: settings.depth + 1 })} aria-label="+1">
+            <Plus size={14} />
+          </button>
+        </span>
       </div>
     </div>
   )

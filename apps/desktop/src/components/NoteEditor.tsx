@@ -34,7 +34,6 @@ import { BlockHandle } from './BlockHandle'
 import { IconPicker } from './IconPicker'
 import { FormatMenu } from './FormatMenu'
 import { KanbanView } from './KanbanView'
-import { LinkedRefs } from './LinkedRefs'
 import { LinkHoverPreview } from './LinkPreview'
 import { PageOutline } from './PageOutline'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
@@ -62,12 +61,8 @@ interface Props {
   onOpenLink: (target: string) => void
   /** Tras renombrar un adjunto: notas cuyas referencias se reescribieron. */
   onAssetRenamed: (updated: string[]) => void
-  /** Cambia cuando el vault cambió: el panel de referencias se actualiza. */
-  refsSeq: number
   onOpenNote: (path: string) => void
   onOpenTag: (tag: string) => void
-  /** Otra nota cambió desde aquí (p. ej. al enlazar una mención). */
-  onVaultTouched: () => void
   /** Registra la inserción de plantillas en la nota abierta. */
   registerInsert?: (fn: InsertTemplate) => void
   /** La nota se guardó en disco (las consultas vuelven a calcularse). */
@@ -86,10 +81,10 @@ interface Props {
   onIconChange: (icon: PageIconData | null) => void
   /** Crea una subpágina de esta (`/página`) y devuelve su ruta */
   onCreateSubpage: () => Promise<string | null>
-  /** Sube cuando el menú de la página pide ver las menciones sin enlazar */
-  showMentionsSeq: number
   /** Recién creada: el cursor empieza en el título */
   focusTitle?: boolean
+  /** Sube una imagen como icono propio (devuelve su ruta) */
+  onUploadIcon: (file: File) => Promise<string | null>
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -140,8 +135,8 @@ function pastedName(file: File, prefix: string): string {
  */
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
-  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
-  const { icons, onIconChange, onCreateSubpage, showMentionsSeq, focusTitle } = props
+  const { onOpenNote, onOpenTag, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
+  const { icons, onIconChange, onCreateSubpage, focusTitle, onUploadIcon } = props
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -188,9 +183,13 @@ export function NoteEditor(props: Props) {
     sel: number
     x: number
     y: number
+    /** Distancia al borde inferior cuando el menú se abre hacia arriba */
+    bottom?: number
   }
   const slashRef = useRef<SlashState | null>(null)
   const [slash, setSlash] = useState<SlashState | null>(null)
+  /** Posición de un "/" cuyo menú se cerró (Esc, clic fuera): no se vuelve a abrir */
+  const slashDismissed = useRef<number | null>(null)
   const slashEntriesMemo = useCallback(() => slashEntries(lang, callouts), [lang, callouts])
   // el teclado del editor se configura una vez: lee siempre la lista actual
   const slashListRef = useRef(slashEntriesMemo)
@@ -384,6 +383,7 @@ export function NoteEditor(props: Props) {
             }
           }
           if (event.key === 'Escape') {
+            slashDismissed.current = s.from
             setSlashState(null)
             return true
           }
@@ -540,8 +540,10 @@ export function NoteEditor(props: Props) {
   // Detección del slash menu: "/consulta" recién tecleada antes del cursor.
   useEffect(() => {
     if (!editor) return
-    const detect = () => {
+    const detect = ({ transaction }: EditorEvents['transaction']) => {
       if (suppressUpdate.current) return
+      // solo cuando cambia el texto o el cursor (los menús flotantes emiten otras)
+      if (!transaction.docChanged && !transaction.selectionSet) return
       const { state } = editor.view
       const { $from, empty } = state.selection
       if (!empty) {
@@ -551,10 +553,15 @@ export function NoteEditor(props: Props) {
       const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼')
       const m = /(?:^|\s)\/([^\s]*)$/.exec(textBefore)
       if (!m) {
+        slashDismissed.current = null
         setSlashState(null)
         return
       }
       const from = $from.pos - m[1].length - 1
+      if (slashDismissed.current === from) return
+      const prev = slashRef.current
+      // misma consulta: se conserva el elemento elegido con las flechas
+      if (prev && prev.from === from && prev.query === m[1] && prev.to === $from.pos) return
       const coords = editor.view.coordsAtPos(from)
       const rect = wrapRef.current?.getBoundingClientRect()
       setSlashState({
@@ -563,7 +570,9 @@ export function NoteEditor(props: Props) {
         query: m[1],
         sel: 0,
         x: rect ? coords.left - rect.left : coords.left,
-        y: rect ? coords.bottom - rect.top + 6 : coords.bottom + 6,
+        y: coords.bottom - (rect?.top ?? 0) + 6,
+        // sin sitio debajo: el menú se abre hacia arriba
+        bottom: coords.bottom + 350 > window.innerHeight && rect ? rect.bottom - coords.top + 6 : undefined,
       })
     }
     editor.on('transaction', detect)
@@ -571,6 +580,18 @@ export function NoteEditor(props: Props) {
       editor.off('transaction', detect)
     }
   }, [editor, setSlashState])
+
+  // clic fuera del menú "/": se cierra (y no se reabre en ese "/")
+  useEffect(() => {
+    if (!slash) return
+    const outside = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('.slash-menu')) return
+      slashDismissed.current = slashRef.current?.from ?? null
+      setSlashState(null)
+    }
+    window.addEventListener('mousedown', outside, true)
+    return () => window.removeEventListener('mousedown', outside, true)
+  }, [slash, setSlashState])
 
   const onFileChosen = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -749,6 +770,8 @@ export function NoteEditor(props: Props) {
     ed.chain().focus().insertContent(node).run()
   }
 
+  const customIcons = useMemo(() => files.filter((f) => f.startsWith('_onyx/icons/')), [files])
+
   // fuente del autocompletado de [[ (una sola nota abierta a la vez)
   linkSource.files = files
   linkSource.notePath = path
@@ -778,16 +801,6 @@ export function NoteEditor(props: Props) {
       <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
         <div className="editor-content">
           <div className={`page-header ${pageIcon ? 'has-icon' : ''}`}>
-            {pageIcon ? (
-              <button
-                type="button"
-                className="page-icon"
-                title={tr('icon.change')}
-                onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}
-              >
-                <PageGlyph icon={pageIcon} size={52} strokeWidth={1.5} />
-              </button>
-            ) : null}
             <div className="page-hover-actions">
               {!pageIcon ? (
                 <button type="button" onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}>
@@ -806,6 +819,18 @@ export function NoteEditor(props: Props) {
                 </button>
               ) : null}
             </div>
+            <div className="page-title-row">
+            {/* el icono, junto al título (como el de una carpeta en el explorador) */}
+            {pageIcon ? (
+              <button
+                type="button"
+                className="page-icon"
+                title={tr('icon.change')}
+                onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}
+              >
+                <PageGlyph icon={pageIcon} size={40} strokeWidth={1.6} />
+              </button>
+            ) : null}
             <input
               ref={titleRef}
               className="note-title-input"
@@ -823,6 +848,7 @@ export function NoteEditor(props: Props) {
               }}
               aria-label={tr('note.untitled')}
             />
+            </div>
             {titleError ? <p className="note-duplicate">{titleError}</p> : null}
             {isKanban(frontmatter) ? null : (
               <PropertiesPanel
@@ -841,17 +867,6 @@ export function NoteEditor(props: Props) {
             <EditorContent editor={editor} />
           </div>
           {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
-          {kanban ? null : (
-            <LinkedRefs
-              path={path}
-              seq={refsSeq}
-              icons={icons}
-              showMentionsSeq={showMentionsSeq}
-              onOpen={onOpenNote}
-              onChanged={onVaultTouched}
-              tr={tr}
-            />
-          )}
         </div>
         {kanban ? null : <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
@@ -863,6 +878,7 @@ export function NoteEditor(props: Props) {
           <SlashMenuView
             x={slash.x}
             y={slash.y}
+            bottom={slash.bottom}
             entries={filterSlash(slashEntriesMemo(), slash.query)}
             selected={slash.sel}
             lang={lang}
@@ -881,6 +897,8 @@ export function NoteEditor(props: Props) {
           <IconPicker
             anchor={iconAnchor}
             current={pageIcon}
+            customIcons={customIcons}
+            onUpload={onUploadIcon}
             onPick={(icon) => {
               setPageIcon(icon)
               if (!icon || icon.icon !== pageIcon?.icon) setIconAnchor(null)

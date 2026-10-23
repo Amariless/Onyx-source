@@ -34,7 +34,8 @@ pub struct ImportReport {
 }
 
 /// Importa un export de Notion (`.zip`, `.rar` o carpeta) dentro de `vault/<folder>`
-/// (o `<folder> 1`… si ya existe).
+/// (o `<folder> 1`… si ya existe). Con `folder` vacío va a la raíz del vault
+/// (un proyecto nuevo creado desde el export), sin pisar lo que ya hay.
 pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<ImportReport> {
     let src = Source::open(source)?;
     let files = list_files(&src.root)?;
@@ -43,9 +44,33 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
             "no hay páginas: exporta desde Notion como «Markdown y CSV» o «HTML»"
         ));
     }
-    let folder = sanitize_name(folder).unwrap_or_else(|| "Notion".into());
-    let folder = unique_name(&folder, "", |n| vault.join(n).exists());
-    let plan = Plan::new(&src.root, &files, &folder, &existing_note_names(vault));
+    let folder = if folder.trim().is_empty() {
+        String::new()
+    } else {
+        let name = sanitize_name(folder).unwrap_or_else(|| "Notion".into());
+        unique_name(&name, "", |n| vault.join(n).exists())
+    };
+    // en la raíz, los nombres que ya existen están ocupados (y `X.md` ocupa
+    // también la carpeta `X/`, que serían sus subpáginas, y al revés)
+    let mut occupied: HashSet<String> = HashSet::new();
+    if let Ok(rd) = fs::read_dir(vault.join(&folder)) {
+        for entry in rd.filter_map(|e| e.ok()) {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if let Some(stem) = name.strip_suffix(".md") {
+                occupied.insert(stem.to_string());
+            } else if entry.path().is_dir() {
+                occupied.insert(format!("{name}.md"));
+            }
+            occupied.insert(name);
+        }
+    }
+    let plan = Plan::new(
+        &src.root,
+        &files,
+        &folder,
+        &existing_note_names(vault),
+        occupied,
+    );
 
     let mut report = ImportReport {
         folder: folder.clone(),
@@ -95,7 +120,9 @@ enum Archive {
 /// navegadores a veces renombran).
 fn archive_kind(path: &Path) -> Option<Archive> {
     let mut head = [0u8; 7];
-    let n = fs::File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
+    let n = fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .ok()?;
     match &head[..n] {
         [b'P', b'K', ..] => Some(Archive::Zip),
         [b'R', b'a', b'r', b'!', 0x1a, 0x07, ..] => Some(Archive::Rar),
@@ -176,7 +203,10 @@ fn find_files<'a>(root: &Path, exts: &'a [&'a str]) -> impl Iterator<Item = Path
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    for entry in walkdir::WalkDir::new(from).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(from)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let Ok(rel) = entry.path().strip_prefix(from) else {
             continue;
         };
@@ -239,7 +269,9 @@ fn unrar(rar_path: &Path, dest: &Path) -> Result<()> {
     {
         let entry = header.entry();
         if entry.is_encrypted() {
-            return Err(anyhow!("el .rar tiene contraseña: descomprímelo y elige la carpeta"));
+            return Err(anyhow!(
+                "el .rar tiene contraseña: descomprímelo y elige la carpeta"
+            ));
         }
         // Igual que en el zip: nada de rutas absolutas ni con `..`
         let out = enclosed(&entry.filename).map(|rel| dest.join(rel));
@@ -268,7 +300,11 @@ fn html_to_markdown(root: &Path) -> Result<()> {
     let converter = htmd::HtmlToMarkdown::builder()
         .skip_tags(vec!["head", "script", "style"])
         .build();
-    let rel = |p: &Path| p.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let rel = |p: &Path| {
+        p.strip_prefix(root)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+    };
     let mut converted = 0;
     for html in find_files(root, &["html", "htm"]).collect::<Vec<_>>() {
         let md = html.with_extension("md");
@@ -408,9 +444,16 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(root: &Path, files: &[String], folder: &str, existing: &HashSet<String>) -> Plan {
+    fn new(
+        root: &Path,
+        files: &[String],
+        folder: &str,
+        existing: &HashSet<String>,
+        occupied: HashSet<String>,
+    ) -> Plan {
         let mut dirs: HashMap<String, String> = HashMap::new();
         let mut taken: HashMap<String, HashSet<String>> = HashMap::new();
+        taken.insert(folder.to_string(), occupied);
         let mut paths = HashMap::new();
         let mut ids = HashMap::new();
         let mut csv_all = HashMap::new();
@@ -432,7 +475,7 @@ impl Plan {
                     Some(p) => p.clone(),
                     None => {
                         let name = claim(&parent, &clean(comps[i]), "");
-                        let p = format!("{parent}/{name}");
+                        let p = join(&parent, &name);
                         dirs.insert(key, p.clone());
                         p
                     }
@@ -464,7 +507,7 @@ impl Plan {
                 }
             };
             let name = claim(&parent, &new_name, &new_ext.to_lowercase());
-            let new = format!("{parent}/{name}");
+            let new = join(&parent, &name);
             if let Some(id) = split_id(stem).1 {
                 ids.insert(id.to_lowercase(), new.clone());
             }
@@ -759,6 +802,15 @@ fn next_link(s: &str) -> Option<Link<'_>> {
         from = mid + 2;
     }
     None
+}
+
+/// `carpeta/nombre`, o solo `nombre` en la raíz.
+fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
+    }
 }
 
 fn parent_of(path: &str) -> String {

@@ -102,6 +102,8 @@ export const api = {
   /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
   listVaults: () => invoke<VaultEntry[]>('list_vaults'),
   forgetVault: (root: string) => invoke<VaultEntry[]>('forget_vault', { root }),
+  /** Cierra el proyecto abierto (vuelve a la lista de proyectos) */
+  closeVault: () => invoke<void>('close_vault'),
   defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
   /** Proyecto nuevo en `parent/name` ('' = la carpeta de proyectos por defecto) */
   createVault: (parent: string, name: string) => invoke<VaultInfo>('create_vault', { parent, name }),
@@ -162,6 +164,11 @@ export const api = {
   restoreTrash: (names: string[]) => invoke<string[]>('restore_trash', { names }),
   /** `names` vacío = vaciar la papelera */
   purgeTrash: (names: string[]) => invoke<void>('purge_trash', { names }),
+  /** Guarda un icono propio en `_onyx/icons/` y devuelve su ruta */
+  saveIcon: async (data: Blob, name: string): Promise<string> =>
+    invoke<string>('save_icon', new Uint8Array(await data.arrayBuffer()), {
+      headers: { 'x-onyx-name': encodeURIComponent(name) },
+    }),
   /** Título y descripción de una página web (para los marcadores) */
   linkPreview: (url: string) => invoke<LinkPreview>('link_preview', { url }),
 

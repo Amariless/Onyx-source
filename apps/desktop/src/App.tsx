@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
+  ArrowUpLeft,
   Copy,
   FileText,
+  Folder,
   Hash,
   History,
   House,
@@ -38,12 +40,15 @@ import {
   resolveVaultConfig,
   resolveWiki,
   toggleTaskLine,
+  type Backlink,
   type MoveOutcome,
   type NoteSummary,
   type PageNode,
   type PropType,
   type ResolvedConfig,
+  type IconChoice,
   type SidebarConfig,
+  type SidebarSection,
   type TagCount,
   type TaskInfo,
 } from '@onyx/format'
@@ -55,13 +60,14 @@ import { ConfirmDialog, type ConfirmRequest } from './components/ConfirmDialog'
 import { FilesPanel } from './components/FilesPanel'
 import { HistoryDialog } from './components/HistoryDialog'
 import { HomeView } from './components/HomeView'
-import { IconPicker } from './components/IconPicker'
+import { IconPicker, prepareIconFile } from './components/IconPicker'
 import type { JournalSave } from './components/JournalSettings'
 import { CURSOR_MARK, NoteEditor, type EditorStatus, type InsertTemplate } from './components/NoteEditor'
 import { ProjectDialog } from './components/ProjectDialog'
 import { SearchDialog } from './components/SearchDialog'
 import { SettingsMenu, type SettingsSection } from './components/SettingsMenu'
-import { countPages, Sidebar, type MainView } from './components/Sidebar'
+import { countPages, Sidebar, type IconTarget, type MainView, type NewKind } from './components/Sidebar'
+import { FolderView } from './components/FolderView'
 import { SyncPanel } from './components/SyncPanel'
 import { ConflictDialog } from './components/ConflictDialog'
 import { Topbar, type Crumb } from './components/Topbar'
@@ -78,6 +84,8 @@ import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TrashDialog } from './components/TrashDialog'
+import { LinksMenu } from './components/LinksMenu'
+import { useOutsideClose } from './components/popover'
 import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
@@ -159,9 +167,15 @@ export function App() {
   const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null)
   const [projectDialog, setProjectDialog] = useState<'new' | 'clone' | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
-  const [iconPick, setIconPick] = useState<{ path: string; anchor: DOMRect } | null>(null)
+  const [iconPick, setIconPick] = useState<{ target: IconTarget; anchor: DOMRect } | null>(null)
+  /** Carpeta abierta en la vista de carpeta */
+  const [activeFolder, setActiveFolder] = useState<string | null>(null)
+  /** Página recién creada desde la barra lateral: se nombra en su línea */
+  const [renameInTree, setRenameInTree] = useState<string | null>(null)
   const [pageMenu, setPageMenu] = useState<DOMRect | null>(null)
-  const [mentionsSeq, setMentionsSeq] = useState(0)
+  /** Desplegable «Enlaces» (páginas que enlazan aquí y menciones) */
+  const [linksMenu, setLinksMenu] = useState<DOMRect | null>(null)
+  const [backlinks, setBacklinks] = useState<Backlink[]>([])
   /** Rutas con cambios sin guardar (circulito en el sidebar). */
   const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set())
   const flushRef = useRef<() => Promise<void>>(async () => {})
@@ -384,7 +398,9 @@ export function App() {
   const apply = useCallback(
     (loc: Loc) => {
       setView(loc.view)
-      setSelected(loc.path)
+      // en la vista de carpeta, `path` es la carpeta (no hay página abierta)
+      setSelected(loc.view === 'folder' ? null : loc.path)
+      setActiveFolder(loc.view === 'folder' ? loc.path : null)
       setActiveTag(loc.tag)
       if (loc.view === 'note' && loc.path) remember(loc.path)
     },
@@ -460,9 +476,22 @@ export function App() {
     if (dir) await switchVault(() => api.openVault(dir), 'error.vaultOpen')
   }, [switchVault])
 
+  /** Proyecto nuevo; con `importFrom`, se llena con ese export de Notion (en su raíz). */
   const createVault = useCallback(
-    (parent: string, name: string) => switchVault(() => api.createVault(parent, name), 'error.vaultOpen'),
-    [switchVault],
+    async (parent: string, name: string, importFrom?: string | null) => {
+      const ok = await switchVault(() => api.createVault(parent, name), 'error.vaultOpen')
+      if (ok && importFrom) {
+        try {
+          const r = await api.importNotion(importFrom, '')
+          await refreshNotes()
+          flash(tr('import.doneProject', { notes: r.notes, bases: r.bases, files: r.files }))
+        } catch (e) {
+          showError(e)
+        }
+      }
+      return ok
+    },
+    [switchVault, refreshNotes, flash, tr, showError],
   )
 
   /** Otro equipo: clona el proyecto de GitHub (u otro remoto). */
@@ -569,6 +598,9 @@ export function App() {
     (out: MoveOutcome) => {
       const fix = (p: string | null) => (p ? (out.moved.find((m) => m.from === p)?.to ?? p) : p)
       if (config.favorites.some((f) => out.moved.some((m) => m.from === f))) void saveFavorites(config.favorites.map((f) => fix(f) ?? f))
+      if (config.sections.some((s) => s.items.some((i) => out.moved.some((m) => m.from === i)))) {
+        void api.writeVaultConfig('onyx', { sections: config.sections.map((s) => ({ ...s, items: s.items.map((i) => fix(i) ?? i) })) }).then(refreshConfig)
+      }
       setNav((n) => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) }))
       setRecent((prev) => {
         const next = prev.map((p) => fix(p) ?? p)
@@ -581,7 +613,7 @@ export function App() {
       if (moved) setSelected(moved.to)
       else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
     },
-    [recentKey, config.favorites, saveFavorites],
+    [recentKey, config.favorites, config.sections, saveFavorites, refreshConfig],
   )
 
   /** Devuelve cosas de la papelera a su sitio (Deshacer, vista de la papelera). */
@@ -700,6 +732,102 @@ export function App() {
       }
     },
     [flush, showError],
+  )
+
+  /** Guarda una parte de la configuración del proyecto y la vuelve a leer. */
+  const saveOnyx = useCallback(
+    async (patch: Record<string, unknown>) => {
+      try {
+        await api.writeVaultConfig('onyx', patch)
+        await refreshConfig()
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [refreshConfig, showError],
+  )
+
+  /** Icono de una carpeta (en la configuración: las carpetas no tienen frontmatter). */
+  const setFolderIcon = useCallback(
+    (folder: string, icon: IconChoice | null) => {
+      const next = { ...config.folderIcons }
+      if (icon) next[folder] = icon
+      else delete next[folder]
+      const raw = Object.fromEntries(Object.entries(next).map(([k, v]) => [k, { icon: v.icon, ...(v.color ? { iconColor: v.color } : {}) }]))
+      void saveOnyx({ folderIcons: raw })
+    },
+    [config.folderIcons, saveOnyx],
+  )
+
+  /** Nombre visible e icono del proyecto (`project` en su configuración). */
+  const saveProject = useCallback(
+    async (patch: { name?: string | null; icon?: IconChoice | null }) => {
+      const cur = config.project
+      const name = patch.name !== undefined ? patch.name : cur.name
+      const icon = patch.icon !== undefined ? patch.icon : cur.icon
+      await saveOnyx({ project: { ...(name ? { name } : {}), ...(icon ? { icon: icon.icon, ...(icon.color ? { iconColor: icon.color } : {}) } : {}) } })
+      void refreshProjects()
+    },
+    [config.project, saveOnyx, refreshProjects],
+  )
+
+  /** Secciones de la barra lateral (y el nombre de «Páginas»). */
+  const saveSections = useCallback(
+    (sections: SidebarSection[], pagesName?: string | null) =>
+      void saveOnyx({
+        sections,
+        ...(pagesName !== undefined ? { sidebar: { ...rawConfig.current?.onyx?.sidebar as object, pagesName } } : {}),
+      }),
+    [saveOnyx],
+  )
+
+  /** Pone una página (de primer nivel) en una sección; null = «Páginas». */
+  const assignSection = useCallback(
+    (path: string, section: string | null) => {
+      const next = config.sections.map((s) => ({ ...s, items: s.items.filter((i) => i !== path) }))
+      const target = next.find((s) => s.id === section)
+      if (target) target.items.push(path)
+      saveSections(next)
+    },
+    [config.sections, saveSections],
+  )
+
+  /** Soltar una página en una sección: si estaba dentro de otra, pasa a primer nivel. */
+  const dropToSection = useCallback(
+    async (path: string, section: string | null) => {
+      let target = path
+      if (path.includes('/')) {
+        try {
+          await flush()
+          const out = await api.movePage(path, '')
+          followMove(out)
+          await refreshNotes()
+          target = out.moved.find((m) => m.from === path)?.to ?? path
+        } catch (e) {
+          if (isCmdError(e, 'exists')) flash(tr('error.exists'))
+          else showError(e)
+          return
+        }
+      }
+      assignSection(target, section)
+    },
+    [flush, followMove, refreshNotes, assignSection, flash, tr, showError],
+  )
+
+  /** Imagen propia como icono: se reduce y se guarda en `_onyx/icons/`. */
+  const uploadIcon = useCallback(
+    async (file: File) => {
+      try {
+        const { data, name } = await prepareIconFile(file)
+        const path = await api.saveIcon(data, name)
+        await refreshNotes()
+        return path
+      } catch (e) {
+        showError(e)
+        return null
+      }
+    },
+    [refreshNotes, showError],
   )
 
   const copyLink = useCallback(
@@ -933,7 +1061,8 @@ export function App() {
   const openView = useCallback((v: MainView) => void go({ view: v, path: selectedRef.current, tag: null }), [go])
 
   /** Las plantillas no cuentan como notas (tareas, grafo). */
-  const excludeTemplates = useCallback((p: string) => isTemplate(p, config.templates), [config.templates])
+  const templatesFolder = config.templates.folder
+  const excludeTemplates = useCallback((p: string) => isTemplate(p, { ...config.templates, folder: templatesFolder }), [templatesFolder])
 
   // ── bases de datos y consultas ───────────────────────────────────────
 
@@ -1048,6 +1177,58 @@ export function App() {
     return [...out].filter((f) => !f.startsWith('_onyx')).sort((a, b) => a.localeCompare(b))
   }, [notes])
 
+  /**
+   * Página nueva sin abrirla: aparece en su línea de la barra lateral para
+   * escribirle el nombre (como Notion). Con la barra oculta, se abre.
+   */
+  const createPage = useCallback(
+    async (dir = '', section: string | null = null) => {
+      if (sidebarHidden) {
+        await newNote(undefined, dir)
+        return
+      }
+      const path = await newNote(undefined, dir, undefined, false)
+      if (!path) return
+      if (section && !dir) assignSection(path, section)
+      setRenameInTree(path)
+    },
+    [sidebarHidden, newNote, assignSection],
+  )
+
+  const openFolder = useCallback((folder: string) => void go({ view: 'folder', path: folder, tag: null }), [go])
+
+  /** «Convertir en página»: la carpeta gana su página (`Carpeta.md` al lado), como en Notion. */
+  const makeFolderPage = useCallback(
+    async (folder: string) => {
+      const name = folder.split('/').pop() ?? folder
+      const path = await newNote(name, dirOf(folder))
+      if (path && config.folderIcons[folder]) void setIconOf(path, config.folderIcons[folder])
+    },
+    [newNote, config.folderIcons, setIconOf],
+  )
+
+  /** Cierra el proyecto: vuelve a la pantalla de proyectos. */
+  const closeProject = useCallback(async () => {
+    try {
+      await flush()
+      await api.closeVault()
+      setSelected(null)
+      setView('home')
+      setNav({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+      setVault(null)
+      void refreshProjects()
+    } catch (e) {
+      showError(e)
+    }
+  }, [flush, refreshProjects, showError])
+
+  /** Lo que se crea desde el menú «Nuevo» de la barra lateral. */
+  const newKind = (kind: NewKind) => {
+    if (kind === 'base') void newBase()
+    else if (kind === 'kanban') void newKanban()
+    else setPalette('templates-new')
+  }
+
   /** Subpágina de la nota abierta (`/página`, comando): se crea sin abrirla. */
   const createSubpage = useCallback(async () => {
     const parent = selectedRef.current
@@ -1069,7 +1250,7 @@ export function App() {
       const key = e.key.toLowerCase()
       if (key === 'p' && !e.shiftKey) setPalette('commands')
       else if ((key === 'k' || key === 'o') && !e.shiftKey) setShowSearch(true)
-      else if (key === 'n' && !e.shiftKey) void newNote()
+      else if (key === 'n' && !e.shiftKey) void createPage()
       else if (key === 'f' && e.shiftKey) setShowSearch(true)
       else if (key === 'd' && e.shiftKey && config.sidebar.journal) void openDaily()
       else if (key === 'g' && !e.shiftKey) openView('graph')
@@ -1080,12 +1261,26 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [newNote, openDaily, openView, step, config.sidebar.journal])
+  }, [createPage, openDaily, openView, step, config.sidebar.journal])
+
+  // páginas que enlazan a la abierta (contador del botón «Enlaces»)
+  useEffect(() => {
+    setLinksMenu(null)
+    if (view !== 'note' || !selected) return setBacklinks([])
+    let alive = true
+    api
+      .backlinks(selected)
+      .then((b) => alive && setBacklinks(b))
+      .catch(() => alive && setBacklinks([]))
+    return () => {
+      alive = false
+    }
+  }, [selected, view, dataSeq, savedSeq])
 
   const later = (fn: () => void) => () => setTimeout(fn)
   const selectedNode = selected ? findNode(tree, selected) : null
   const commands: PaletteCommand[] = [
-    { id: 'new', label: tr('cmd.newNote'), shortcut: 'Ctrl+N', run: () => void newNote() },
+    { id: 'new', label: tr('cmd.newNote'), shortcut: 'Ctrl+N', run: () => void createPage() },
     { id: 'search', label: tr('cmd.search'), shortcut: 'Ctrl+K', run: later(() => setShowSearch(true)) },
     { id: 'home', label: tr('nav.home'), run: () => void go({ view: 'home', path: null, tag: null }) },
     ...(config.sidebar.journal
@@ -1110,6 +1305,7 @@ export function App() {
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
+    { id: 'closeProject', label: tr('project.close'), run: () => void closeProject() },
     { id: 'trash', label: tr('trash.title'), run: () => setShowTrash(true) },
     { id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) },
     ...plugins.commands.map((c) => ({
@@ -1152,7 +1348,7 @@ export function App() {
       </div>
     )
 
-  const name = projectName(vault.root)
+  const name = config.project.name || projectName(vault.root)
   const pageGlyph = (path: string, size = 15) => (
     <PageGlyph icon={icons.get(path)} fallback={/\.base$/i.test(path) ? Table2 : FileText} size={size} />
   )
@@ -1163,6 +1359,19 @@ export function App() {
     if (view === 'tasks') return [{ key: 'tasks', label: tr('nav.tasks'), icon: <ListChecks size={15} /> }]
     if (view === 'graph') return [{ key: 'graph', label: tr('nav.graph'), icon: <Waypoints size={15} /> }]
     if (view === 'tag') return [{ key: 'tag', label: activeTag ?? '', icon: <Hash size={15} /> }]
+    if (view === 'folder' && activeFolder) {
+      // la carpeta y las de encima, cada una se abre con un clic
+      const parts = activeFolder.split('/')
+      return parts.map((part, i) => {
+        const folder = parts.slice(0, i + 1).join('/')
+        return {
+          key: `dir:${folder}`,
+          label: part,
+          icon: <PageGlyph icon={config.folderIcons[folder]} fallback={Folder} size={15} />,
+          onClick: folder !== activeFolder ? () => openFolder(folder) : undefined,
+        }
+      })
+    }
     if (!selected) return []
     const out: Crumb[] = []
     const walk = (nodes: PageNode[], trail: PageNode[]): PageNode[] | null => {
@@ -1177,8 +1386,8 @@ export function App() {
       out.push({
         key: n.path ?? `dir:${n.folder}`,
         label: n.name,
-        icon: n.path ? pageGlyph(n.path) : undefined,
-        onClick: n.path && n.path !== selected ? () => void selectNote(n.path!) : undefined,
+        icon: n.path ? pageGlyph(n.path) : <PageGlyph icon={n.folder ? config.folderIcons[n.folder] : undefined} fallback={Folder} size={15} />,
+        onClick: n.path ? (n.path !== selected ? () => void selectNote(n.path!) : undefined) : n.folder ? () => openFolder(n.folder!) : undefined,
       })
     }
     return out.length ? out : [{ key: selected, label: noteName(selected), icon: pageGlyph(selected) }]
@@ -1197,10 +1406,23 @@ export function App() {
           <Paperclip size={17} />
         </button>
       ) : null}
+      {isNote ? (
+        <button
+          type="button"
+          className={`sb-icon-btn links-btn ${linksMenu ? 'is-active' : ''}`}
+          data-popover-toggle
+          onClick={(e) => setLinksMenu(linksMenu ? null : e.currentTarget.getBoundingClientRect())}
+          title={tr('refs.title')}
+        >
+          <ArrowUpLeft size={16} />
+          {backlinks.length ? <span className="links-count">{backlinks.length}</span> : null}
+        </button>
+      ) : null}
       {view === 'note' && selected ? (
         <button
           type="button"
           className={`sb-icon-btn ${pageMenu ? 'is-active' : ''}`}
+          data-popover-toggle
           onClick={(e) => setPageMenu(pageMenu ? null : e.currentTarget.getBoundingClientRect())}
           title={tr('page.menu')}
         >
@@ -1232,18 +1454,37 @@ export function App() {
     if (view === 'tag' && activeTag) {
       return <TagView tag={activeTag} seq={dataSeq} onOpen={(p) => void selectNote(p)} tr={tr} />
     }
+    if (view === 'folder' && activeFolder) {
+      return (
+        <FolderView
+          folder={activeFolder}
+          node={findFolder(tree, activeFolder)}
+          icons={icons}
+          folderIcons={config.folderIcons}
+          onOpen={(p) => void selectNote(p)}
+          onOpenFolder={openFolder}
+          onNewHere={() => void createPage(activeFolder)}
+          onMakePage={() => void makeFolderPage(activeFolder)}
+          onPickIcon={(anchor) => setIconPick({ target: { kind: 'folder', path: activeFolder }, anchor })}
+          tr={tr}
+        />
+      )
+    }
     if (view === 'home' || !selected) {
       return (
         <HomeView
           projectName={name}
+          projectIcon={config.project.icon}
+          onRenameProject={(n) => void saveProject({ name: n })}
+          onPickProjectIcon={(anchor) => setIconPick({ target: { kind: 'project' }, anchor })}
           notes={notes}
           recent={recent}
+          favorites={config.favorites}
           icons={icons}
           lang={lang}
           onOpen={(p) => void selectNote(p)}
-          onNew={() => void newNote()}
+          onNew={() => void createPage()}
           onSearch={() => setShowSearch(true)}
-          onImport={() => setShowImport(true)}
           onJournal={config.sidebar.journal ? () => void openDaily() : undefined}
           tr={tr}
         />
@@ -1265,10 +1506,8 @@ export function App() {
         onRenameTitle={(title) => renameNote(selected, title)}
         onOpenLink={(target) => void openLink(target)}
         onAssetRenamed={onAssetRenamed}
-        refsSeq={dataSeq}
         onOpenNote={(p) => void selectNote(p)}
         onOpenTag={(tag) => openTag(tag)}
-        onVaultTouched={() => void refreshNotes()}
         onSaved={bumpSaved}
         query={queryActions}
         onSetPropertyType={(key, type) => void setPropertyType(key, type)}
@@ -1284,8 +1523,8 @@ export function App() {
           })
         }
         onCreateSubpage={createSubpage}
-        showMentionsSeq={mentionsSeq}
         focusTitle={fresh === selected}
+        onUploadIcon={uploadIcon}
       />
     )
   }
@@ -1314,6 +1553,7 @@ export function App() {
       <div className="sidebar-slot">
         <Sidebar
           projectName={name}
+          projectIcon={config.project.icon}
           project={{
             current: vault.root,
             list: projects,
@@ -1327,19 +1567,29 @@ export function App() {
                 .forgetVault(root)
                 .then(setProjects)
                 .catch(showError),
-            onImport: () => setShowImport(true),
+            onCloseProject: () => void closeProject(),
           }}
           tree={tree}
           icons={icons}
+          folderIcons={config.folderIcons}
           selected={selected}
+          selectedFolder={activeFolder}
           view={view}
           onSelect={(p) => void selectNote(p)}
-          onNew={(dir) => void newNote(undefined, dir)}
+          onOpenFolder={openFolder}
+          onNew={(dir, section) => void createPage(dir, section ?? null)}
+          onNewKind={newKind}
           onDelete={requestDelete}
-          onRename={(path) => setRenaming({ path, value: noteName(path) })}
+          onRenamePage={renameNote}
+          renameRequest={renameInTree}
+          onRenameRequestDone={() => setRenameInTree(null)}
           onHistory={(path) => setHistoryFor(path)}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
-          onPickIcon={(path, anchor) => setIconPick({ path, anchor })}
+          onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
+          sections={config.sections}
+          pagesName={config.sidebar.pagesName}
+          onSaveSections={saveSections}
+          onDropToSection={(path, section) => void dropToSection(path, section)}
           onCopyLink={copyLink}
           favorites={config.favorites}
           onToggleFavorite={toggleFavorite}
@@ -1463,30 +1713,54 @@ export function App() {
           items={[
             { icon: <Pencil size={15} />, label: tr('menu.rename'), run: () => setRenaming({ path: selected, value: noteName(selected) }) },
             ...(isNote
-              ? [{ icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ path: selected, anchor: pageMenu }) }]
+              ? [{ icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ target: { kind: 'page', path: selected }, anchor: pageMenu }) }]
               : []),
             config.favorites.includes(selected)
               ? { icon: <StarOff size={15} />, label: tr('favorites.remove'), run: () => toggleFavorite(selected) }
               : { icon: <Star size={15} />, label: tr('favorites.add'), run: () => toggleFavorite(selected) },
+            'sep',
             { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
             { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
-            ...(isNote ? [{ icon: <Link2 size={15} />, label: tr('refs.mentions'), run: () => setMentionsSeq((s) => s + 1) }] : []),
             ...(selectedNode
-              ? [{ icon: <Trash2 size={15} />, label: tr('menu.delete'), danger: true, run: () => requestDelete(selectedNode) }]
+              ? (['sep', { icon: <Trash2 size={15} />, label: tr('menu.delete'), danger: true, run: () => requestDelete(selectedNode) }] as const)
               : []),
           ]}
+        />
+      ) : null}
+
+      {linksMenu && selected && isNote ? (
+        <LinksMenu
+          path={selected}
+          links={backlinks}
+          anchor={linksMenu}
+          icons={icons}
+          onOpen={(p) => void selectNote(p)}
+          onChanged={() => void refreshNotes()}
+          onClose={() => setLinksMenu(null)}
+          tr={tr}
         />
       ) : null}
 
       {iconPick ? (
         <IconPicker
           anchor={iconPick.anchor}
-          current={icons.get(iconPick.path) ?? null}
+          current={
+            iconPick.target.kind === 'page'
+              ? (icons.get(iconPick.target.path) ?? null)
+              : iconPick.target.kind === 'folder'
+                ? (config.folderIcons[iconPick.target.path] ?? null)
+                : config.project.icon
+          }
           onPick={(icon) => {
-            void setIconOf(iconPick.path, icon)
+            const t = iconPick.target
+            if (t.kind === 'page') void setIconOf(t.path, icon)
+            else if (t.kind === 'folder') setFolderIcon(t.path, icon)
+            else void saveProject({ icon })
             setIconPick(null)
           }}
           onClose={() => setIconPick(null)}
+          customIcons={files.filter((f) => f.startsWith('_onyx/icons/'))}
+          onUpload={uploadIcon}
           tr={tr}
         />
       ) : null}
@@ -1560,7 +1834,17 @@ export function App() {
       ) : null}
 
       {projectDialog ? (
-        <ProjectDialog mode={projectDialog} onCreate={createVault} onClone={cloneVault} onClose={() => setProjectDialog(null)} tr={tr} />
+        <ProjectDialog
+          mode={projectDialog}
+          onCreate={createVault}
+          onUseFolder={() => {
+            setProjectDialog(null)
+            void chooseVault()
+          }}
+          onClone={cloneVault}
+          onClose={() => setProjectDialog(null)}
+          tr={tr}
+        />
       ) : null}
 
       {sync.conflicts ? (
@@ -1682,44 +1966,45 @@ export function App() {
   )
 }
 
-/** Menú «…» de la página (barra superior). */
-function PageMenu({
-  anchor,
-  items,
-  onClose,
-}: {
-  anchor: DOMRect
-  items: { icon: React.ReactNode; label: string; danger?: boolean; run: () => void }[]
-  onClose: () => void
-}) {
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.page-menu')) onClose()
-    }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    const timer = window.setTimeout(() => window.addEventListener('mousedown', close))
-    window.addEventListener('keydown', esc)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', esc)
-    }
-  }, [onClose])
+/** Menú «…» de la página (barra superior); `'sep'` separa grupos. */
+type PageMenuItem = { icon: React.ReactNode; label: string; danger?: boolean; run: () => void } | 'sep'
+
+function PageMenu({ anchor, items, onClose }: { anchor: DOMRect; items: readonly PageMenuItem[]; onClose: () => void }) {
+  const ref = useOutsideClose<HTMLDivElement>(onClose)
   return (
-    <div className="context-menu page-menu" style={{ top: anchor.bottom + 6, right: Math.max(8, window.innerWidth - anchor.right) }} role="menu">
-      {items.map((it, i) => (
-        <button
-          key={i}
-          role="menuitem"
-          className={it.danger ? 'is-danger' : ''}
-          onClick={() => {
-            onClose()
-            it.run()
-          }}
-        >
-          {it.icon} {it.label}
-        </button>
-      ))}
+    <div
+      ref={ref}
+      className="context-menu page-menu"
+      style={{ top: anchor.bottom + 6, right: Math.max(8, window.innerWidth - anchor.right) }}
+      role="menu"
+    >
+      {items.map((it, i) =>
+        it === 'sep' ? (
+          <div key={i} className="context-sep" />
+        ) : (
+          <button
+            key={i}
+            role="menuitem"
+            className={it.danger ? 'is-danger' : ''}
+            onClick={() => {
+              onClose()
+              it.run()
+            }}
+          >
+            {it.icon} {it.label}
+          </button>
+        ),
+      )}
     </div>
   )
+}
+
+/** Nodo del árbol de una carpeta (carpeta suelta o página con subpáginas). */
+function findFolder(tree: readonly PageNode[], folder: string): PageNode | null {
+  for (const n of tree) {
+    if (n.folder === folder) return n
+    const hit = findFolder(n.children, folder)
+    if (hit) return hit
+  }
+  return null
 }

@@ -15,6 +15,8 @@
     "@floating-ui/dom": "^1.8.0",
     "@onyx/format": "workspace:*",
     "@onyx/i18n": "workspace:*",
+    "@phosphor-icons/core": "^2.1.1",
+    "@tabler/icons": "^3.49.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-opener": "^2.7.2",
@@ -37,12 +39,15 @@
     "abcjs": "6.5.2",
     "d3-force": "3.0.0",
     "dompurify": "3.2.6",
+    "highlight.js": "11.11.2",
     "katex": "0.16.22",
     "lowlight": "^3.3.0",
     "lucide-react": "1.52.0",
+    "lucide-static": "1.52.0",
     "mermaid": "11.12.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "simple-icons": "^13.21.0"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

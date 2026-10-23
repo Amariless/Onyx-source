@@ -29,6 +29,8 @@ export interface SidebarConfig {
   tasks: boolean
   graph: boolean
   tags: boolean
+  /** Nombre propio de la sección «Páginas» (null = el de siempre) */
+  pagesName: string | null
 }
 
 export interface TemplatesConfig {
@@ -39,6 +41,20 @@ export interface TemplatesConfig {
 
 export type ConfigSource = 'obsidian' | 'onyx' | 'default'
 
+/** Icono elegido (nombre `LiBook`, ruta de una imagen del proyecto…) y su color. */
+export interface IconChoice {
+  icon: string
+  color: string | null
+}
+
+/** Sección propia de la barra lateral (como «Páginas»): agrupa páginas de primer nivel. */
+export interface SidebarSection {
+  id: string
+  name: string
+  /** Páginas (o carpetas, `dir:Ruta`) que viven en esta sección, en orden */
+  items: string[]
+}
+
 export interface ResolvedConfig {
   daily: DailyConfig
   dailySource: ConfigSource
@@ -47,6 +63,12 @@ export interface ResolvedConfig {
   sidebar: SidebarConfig
   /** Páginas favoritas (sección «Favoritos» de la barra lateral), en su orden */
   favorites: string[]
+  /** Nombre e icono propios del proyecto (si no, el nombre de su carpeta) */
+  project: { name: string | null; icon: IconChoice | null }
+  /** Iconos de las carpetas (las páginas lo llevan en su frontmatter) */
+  folderIcons: Record<string, IconChoice>
+  /** Secciones propias de la barra lateral, en orden */
+  sections: SidebarSection[]
 }
 
 type Json = Record<string, unknown> | null | undefined
@@ -108,10 +130,33 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
     tasks: flag(side, 'tasks', false),
     graph: flag(side, 'graph', true),
     tags: flag(side, 'tags', true),
+    pagesName: str(side, 'pagesName') || null,
   }
   const favs = cfg?.onyx?.favorites
   const favorites = Array.isArray(favs) ? [...new Set(favs.filter((f): f is string => typeof f === 'string' && f.length > 0))] : []
-  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar, favorites }
+  const proj = obj(cfg?.onyx, 'project')
+  const project = { name: str(proj, 'name') || null, icon: iconOf(proj) }
+  const folderIcons: Record<string, IconChoice> = {}
+  for (const [path, v] of Object.entries(obj(cfg?.onyx, 'folderIcons') ?? {})) {
+    const icon = iconOf(v as Json)
+    if (icon) folderIcons[path] = icon
+  }
+  const rawSections = cfg?.onyx?.sections
+  const sections: SidebarSection[] = Array.isArray(rawSections)
+    ? rawSections.flatMap((x) => {
+        const o = x as Json
+        const id = str(o, 'id')
+        if (!id) return []
+        const items = Array.isArray(o?.items) ? (o.items as unknown[]).filter((i): i is string => typeof i === 'string') : []
+        return [{ id, name: str(o, 'name') || id, items }]
+      })
+    : []
+  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar, favorites, project, folderIcons, sections }
+}
+
+function iconOf(o: Json): IconChoice | null {
+  const icon = typeof o?.icon === 'string' ? o.icon.trim() : ''
+  return icon ? { icon, color: typeof o?.iconColor === 'string' && o.iconColor ? o.iconColor : null } : null
 }
 
 /** Ruta de la nota diaria de `date` (p. ej. `Diario/2026-10-22.md`). */

@@ -79,6 +79,8 @@ button {
   color: inherit;
   background: none;
   border: none;
+  /* sin el relleno del navegador: los iconos quedan centrados en su caja */
+  padding: 0;
   cursor: pointer;
 }
 

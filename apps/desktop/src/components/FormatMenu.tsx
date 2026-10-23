@@ -1,10 +1,17 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Baseline, ChevronDown, Code, Highlighter, Link, Sparkles } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
 import { editorActions } from '../editorActions'
 import { applyColor, ColorPalette, colorsAt } from '../textColor'
+
+/** Solo con texto seleccionado (no imágenes ni chips sueltos), fuera del código. */
+const shouldShow = ({ editor: ed, state, from, to }: { editor: Editor; state: Editor['state']; from: number; to: number }) => {
+  if (from === to || !ed.isEditable) return false
+  if (ed.isActive('codeBlock')) return false
+  return state.doc.textBetween(from, to).trim().length > 0
+}
 
 interface Props {
   editor: Editor
@@ -18,6 +25,8 @@ interface Props {
 export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
+  // opciones estables: si cambian en cada render, el menú se reinstala sin parar
+  const options = useMemo(() => ({ placement: 'top' as const, offset: 8, onHide: () => setPalette(false) }), [])
 
   const mark = (name: string, label: I18nKey, glyph: ReactNode, toggle: () => void, className = '') => (
     <button
@@ -54,13 +63,8 @@ export function FormatMenu({ editor, tr }: Props) {
     <BubbleMenu
       editor={editor}
       className="format-menu"
-      shouldShow={({ editor: ed, state, from, to }) => {
-        if (from === to || !ed.isEditable) return false
-        if (ed.isActive('codeBlock')) return false
-        // solo con texto seleccionado (no imágenes ni chips sueltos)
-        return state.doc.textBetween(from, to).trim().length > 0
-      }}
-      options={{ placement: 'top', offset: 8, onHide: () => setPalette(false) }}
+      shouldShow={shouldShow}
+      options={options}
     >
       {linking !== null ? (
         <input

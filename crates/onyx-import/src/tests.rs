@@ -166,6 +166,25 @@ fn importa_un_zip_con_zips_dentro_sin_pisar_nada() {
 }
 
 #[test]
+fn importa_en_la_raiz_de_un_proyecto_nuevo() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("export");
+    write_dir(&src);
+    let vault = tmp.path().join("vault");
+    fs::create_dir_all(vault.join("_onyx")).unwrap();
+    // ya hay una página «Proyecto»: la importada no la pisa
+    fs::write(vault.join("Proyecto.md"), "mía\n").unwrap();
+
+    let r = import_notion(&src, &vault, "").unwrap();
+    assert_eq!(r.folder, "");
+    assert_eq!(r.notes, 3);
+    assert_eq!(read(&vault.join("Proyecto.md")), "mía\n");
+    assert!(vault.join("Proyecto 1.md").is_file());
+    assert!(vault.join("Proyecto 1/Idea.md").is_file());
+    assert!(!vault.join("Proyecto").exists());
+}
+
+#[test]
 fn sin_paginas_avisa_del_formato() {
     let tmp = TempDir::new().unwrap();
     fs::write(tmp.path().join("foto.png"), [1, 2]).unwrap();
@@ -187,11 +206,20 @@ fn importa_un_rar_con_paginas_html() {
     let r = import_notion(&rar, &vault, "Notion").unwrap();
     assert_eq!(r.notes, 3);
     let n = vault.join("Notion");
-    assert_eq!(read(&n.join("Proyecto.md")), "Ver [[Idea]] y el [[Chat|chat]].\n");
+    assert_eq!(
+        read(&n.join("Proyecto.md")),
+        "Ver [[Idea]] y el [[Chat|chat]].\n"
+    );
     let chat = read(&n.join("Chat.md"));
     assert!(chat.contains("**Tú:** ¿Qué es la [[Idea]]?"), "{chat}");
-    assert!(chat.contains("**Notion AI:** Una página de ejemplo."), "{chat}");
-    assert!(chat.contains("uno") && !chat.contains("color:red"), "{chat}");
+    assert!(
+        chat.contains("**Notion AI:** Una página de ejemplo."),
+        "{chat}"
+    );
+    assert!(
+        chat.contains("uno") && !chat.contains("color:red"),
+        "{chat}"
+    );
     assert!(!n.join("Chat.html").exists());
 }
 

@@ -24,6 +24,7 @@ import {
 import { BlockShortcuts } from './blocks'
 import { BlockBackground, TextColor } from './textColor'
 import { HeadingFold } from './fold'
+import { CodeEditing } from './codeEditing'
 import { Bookmarks } from './bookmarks'
 import { ClickActions } from './editorActions'
 import { TasksFormat } from './taskExt'
@@ -49,6 +50,7 @@ export function editorExtensions(lang: Lang): Extensions {
     TaskList,
     TaskItem.configure({ nested: true }),
     OnyxCodeBlock,
+    CodeEditing,
     Callout,
     Embed,
     OnyxBlockNode,

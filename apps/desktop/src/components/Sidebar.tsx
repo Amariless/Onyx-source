@@ -7,16 +7,20 @@ import {
   ChevronsLeft,
   Copy,
   CornerLeftUp,
+  FilePlus2,
   FileText,
   Folder,
   FolderOpen,
   Hash,
   History,
   House,
+  KanbanSquare,
+  LayoutTemplate,
   ListChecks,
   MoreHorizontal,
   Pencil,
   Plus,
+  Rows3,
   Search,
   Settings,
   Smile,
@@ -27,36 +31,67 @@ import {
   Trash2,
   Waypoints,
 } from 'lucide-react'
-import { ancestorsOf, childFolderOf, findNode, type PageNode, type SidebarConfig, type TagCount } from '@onyx/format'
+import {
+  ancestorsOf,
+  childFolderOf,
+  findNode,
+  type IconChoice,
+  type PageNode,
+  type SidebarConfig,
+  type SidebarSection,
+  type TagCount,
+} from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 import { PageGlyph, type PageIconData } from '../icons'
 import type { SyncController } from '../useSync'
 import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
 
-export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph'
+export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
+
+/** Qué se crea desde el botón «Nuevo» de arriba (además de páginas y secciones). */
+export type NewKind = 'base' | 'kanban' | 'template'
+
+/** A quién se le cambia el icono. */
+export type IconTarget = { kind: 'page'; path: string } | { kind: 'folder'; path: string } | { kind: 'project' }
 
 interface Props {
   projectName: string
+  projectIcon: IconChoice | null
   project: ProjectActions
   tree: PageNode[]
   icons: ReadonlyMap<string, PageIconData>
+  folderIcons: Readonly<Record<string, IconChoice>>
   selected: string | null
+  /** Carpeta abierta (vista de carpeta) */
+  selectedFolder: string | null
   view: MainView
   onSelect: (path: string) => void
-  /** Página nueva dentro de `dir` ('' = raíz) */
-  onNew: (dir: string) => void
+  onOpenFolder: (folder: string) => void
+  /** Página nueva dentro de `dir` ('' = raíz), en la sección `section` (null = «Páginas») */
+  onNew: (dir: string, section?: string | null) => void
+  onNewKind: (kind: NewKind) => void
   /** Pide borrar (la app confirma) */
   onDelete: (node: PageNode) => void
-  onRename: (path: string) => void
+  /** Renombra en la propia línea; false si no se pudo (nombre ocupado) */
+  onRenamePage: (path: string, title: string) => Promise<boolean>
+  /** Ruta de una página recién creada: se renombra en su línea */
+  renameRequest: string | null
+  onRenameRequestDone: () => void
   onHistory: (path: string) => void
   onMovePage: (path: string, toDir: string) => void
-  /** Cambiar el icono de una página (abre el selector) */
-  onPickIcon: (path: string, anchor: DOMRect) => void
+  /** Cambiar el icono de una página o carpeta (abre el selector) */
+  onPickIcon: (target: IconTarget, anchor: DOMRect) => void
   onCopyLink: (path: string) => void
   /** Páginas favoritas (sección propia arriba) */
   favorites: string[]
   onToggleFavorite: (path: string) => void
+  /** Secciones propias y nombre de la sección por defecto */
+  sections: SidebarSection[]
+  pagesName: string | null
+  onSaveSections: (sections: SidebarSection[], pagesName?: string | null) => void
+  /** Soltar una página sobre una sección (null = «Páginas») */
+  onDropToSection: (path: string, section: string | null) => void
   /** Abre la papelera */
   onTrash: () => void
   /** Rutas con cambios sin guardar (para el circulito) */
@@ -81,6 +116,7 @@ interface Props {
 }
 
 const DRAG_TYPE = 'application/x-onyx-page'
+const nodeId = (n: PageNode) => n.path ?? `dir:${n.folder}`
 
 function load(key: string, fallback: string[]): Set<string> {
   try {
@@ -104,23 +140,24 @@ const dropFolder = (node: PageNode, tree: PageNode[]) => (node.path ? childFolde
 
 const countPages = (nodes: PageNode[]): number => nodes.reduce((n, c) => n + (c.path ? 1 : 0) + countPages(c.children), 0)
 
-/** Icono por defecto según el tipo de página. */
-function defaultIcon(node: PageNode, open: boolean) {
-  if (!node.path) return open ? FolderOpen : Folder
-  if (/\.base$/i.test(node.path)) return Table2
-  return FileText
-}
+const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 export function Sidebar(props: Props) {
-  const { projectName, project, tree, icons, selected, view, onSelect, onNew, onDelete, onRename, onHistory, onMovePage } = props
-  const { onPickIcon, onCopyLink, dirtyPaths, vaultRoot, sidebar, onSearch, onHome, onJournal, onTasks, onGraph, calendar } = props
-  const { tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, favorites, onToggleFavorite, onTrash, tr } = props
+  const { projectName, projectIcon, project, tree, icons, folderIcons, selected, selectedFolder, view } = props
+  const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, renameRequest, onRenameRequestDone } = props
+  const { onHistory, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName } = props
+  const { onSaveSections, onDropToSection, onTrash, dirtyPaths, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
+  const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
   const sectionsKey = `onyx.sections:${vaultRoot}`
   const [expanded, setExpanded] = useState<Set<string>>(() => load(treeKey, []))
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => load(sectionsKey, ['tags']))
   const [menu, setMenu] = useState<{ x: number; y: number; node: PageNode } | null>(null)
+  const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; id: string | null } | null>(null)
+  const [newMenu, setNewMenu] = useState<DOMRect | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  /** Línea (o sección) que se está renombrando en su sitio */
+  const [editing, setEditing] = useState<{ id: string; value: string; error?: boolean } | null>(null)
   /** Calendario abierto: posición (flota a la derecha de la barra lateral) */
   const [calendarAt, setCalendarAt] = useState<{ top: number; left: number } | null>(null)
   const calendarOpen = calendarAt !== null
@@ -145,17 +182,31 @@ export function Sidebar(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, tree])
 
-  // clic fuera cierra el menú contextual y el calendario
+  // Página recién creada: se escribe su nombre en su línea (sin abrirla)
   useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
+    if (!renameRequest || !findNode(tree, renameRequest)) return
+    const need = ancestorsOf(tree, renameRequest).filter((f) => !expanded.has(f))
+    if (need.length) setExpanded((prev) => new Set([...prev, ...need]))
+    setEditing({ id: renameRequest, value: '' })
+    onRenameRequestDone()
+    // solo cuando llega la petición (y el árbol ya tiene la página)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renameRequest, tree])
+
+  // clic fuera cierra los menús contextuales y el calendario
+  useEffect(() => {
+    if (!menu && !sectionMenu) return
+    const close = () => {
+      setMenu(null)
+      setSectionMenu(null)
+    }
     window.addEventListener('click', close)
     window.addEventListener('blur', close)
     return () => {
       window.removeEventListener('click', close)
       window.removeEventListener('blur', close)
     }
-  }, [menu])
+  }, [menu, sectionMenu])
   useEffect(() => {
     if (!calendarOpen) return
     const close = (e: MouseEvent) => {
@@ -181,7 +232,7 @@ export function Sidebar(props: Props) {
       return next
     })
 
-  const dropProps = (id: string, toDir: string, isSelf: (p: string) => boolean) => ({
+  const dropProps = (id: string, onDropPath: (path: string) => void, isSelf: (p: string) => boolean) => ({
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
       e.preventDefault()
@@ -194,7 +245,7 @@ export function Sidebar(props: Props) {
       setDropTarget(null)
       if (!path || isSelf(path)) return
       e.preventDefault()
-      onMovePage(path, toDir)
+      onDropPath(path)
     },
   })
 
@@ -202,7 +253,7 @@ export function Sidebar(props: Props) {
   const nodeById = (id: string): PageNode | null => {
     const walk = (nodes: PageNode[]): PageNode | null => {
       for (const n of nodes) {
-        if ((n.path ?? `dir:${n.folder}`) === id) return n
+        if (nodeId(n) === id) return n
         const hit = walk(n.children)
         if (hit) return hit
       }
@@ -211,9 +262,35 @@ export function Sidebar(props: Props) {
     return walk(tree)
   }
 
-  // Supr borra la página de la fila enfocada; en cuanto el foco va a otra
-  // cosa (cualquier clic fuera del árbol), la tecla deja de aplicar.
+  const startRename = (node: PageNode) => {
+    if (node.path) setEditing({ id: node.path, value: node.name })
+  }
+
+  const commitRename = async () => {
+    if (!editing) return
+    const value = editing.value.trim()
+    if (editing.id.startsWith('section:')) {
+      const id = editing.id.slice('section:'.length)
+      setEditing(null)
+      if (!value) return
+      if (id === 'pages') onSaveSections(sections, value)
+      else onSaveSections(sections.map((s) => (s.id === id ? { ...s, name: value } : s)))
+      return
+    }
+    const node = nodeById(editing.id)
+    if (!node?.path || !value || value === node.name) {
+      setEditing(null)
+      return
+    }
+    const ok = await onRenamePage(node.path, value)
+    if (ok) setEditing(null)
+    else setEditing({ ...editing, error: true })
+  }
+
+  // Supr borra la página de la fila elegida y F2 la renombra; en cuanto el
+  // foco va a otra cosa (cualquier clic fuera del árbol), dejan de aplicar.
   const onTreeKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') return
     const row = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')
     if (!row) return
     const node = nodeById(row.dataset.node ?? '')
@@ -223,72 +300,125 @@ export function Sidebar(props: Props) {
       onDelete(node)
     } else if (e.key === 'F2' && node.path) {
       e.preventDefault()
-      onRename(node.path)
+      startRename(node)
+    } else if (e.key === 'Enter' && e.target === row) {
+      e.preventDefault()
+      if (node.path) onSelect(node.path)
+      else if (node.folder) onOpenFolder(node.folder)
     } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && node.folder && node.children.length) {
       const open = expanded.has(node.folder)
       if ((e.key === 'ArrowRight') !== open) toggle(node.folder)
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.tree-title')]
-      const at = rows.indexOf(row.querySelector('.tree-title') as HTMLElement)
-      rows[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+      const scroll = row.closest('.sb-scroll')
+      const rows = scroll ? [...scroll.querySelectorAll<HTMLElement>('.tree-row')] : []
+      rows[rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
     }
   }
 
   const renderNode = (node: PageNode, depth: number): ReactNode => {
-    const id = node.path ?? `dir:${node.folder}`
+    const id = nodeId(node)
+    const isFolder = !node.path
     const open = node.folder ? expanded.has(node.folder) : false
     const hasChildren = node.children.length > 0
-    const active = view === 'note' && node.path !== null && node.path === selected
+    const active =
+      (view === 'note' && node.path !== null && node.path === selected) ||
+      (view === 'folder' && isFolder && node.folder === selectedFolder)
     const folderOf = (p: string) => p.replace(/\.(md|base)$/i, '')
-    const icon = node.path ? icons.get(node.path) : undefined
-    const Fallback = defaultIcon(node, open)
+    const icon = node.path ? icons.get(node.path) : node.folder ? folderIcons[node.folder] : undefined
+    const Fallback = isFolder ? (open ? FolderOpen : Folder) : node.path && /\.base$/i.test(node.path) ? Table2 : FileText
+    const isEditing = editing?.id === id
+    const chevron = open ? <ChevronDown size={14} /> : <ChevronRight size={14} />
     return (
       <div key={id} className="tree-branch" role="treeitem" aria-expanded={hasChildren ? open : undefined}>
         <div
-          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${hasChildren ? 'has-children' : ''}`}
+          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${hasChildren ? 'has-children' : ''} ${isFolder ? 'is-folder' : ''}`}
           style={{ paddingLeft: 6 + depth * 14 }}
           data-node={id}
-          draggable={node.path !== null}
+          tabIndex={-1}
+          draggable={node.path !== null && !isEditing}
+          // clic en el hueco de la línea: la elige (F2 renombra, Supr borra)
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.focus()
+          }}
           onDragStart={(e) => {
             if (!node.path) return
             e.dataTransfer.setData(DRAG_TYPE, node.path)
             e.dataTransfer.effectAllowed = 'move'
           }}
-          {...dropProps(id, dropFolder(node, tree), (p) => {
-            // ni sobre sí misma ni dentro de sus propias subpáginas
-            const target = dropFolder(node, tree)
-            return p === node.path || target === folderOf(p) || target.startsWith(`${folderOf(p)}/`)
-          })}
+          {...dropProps(
+            id,
+            (path) => onMovePage(path, dropFolder(node, tree)),
+            (p) => {
+              // ni sobre sí misma ni dentro de sus propias subpáginas
+              const target = dropFolder(node, tree)
+              return p === node.path || target === folderOf(p) || target.startsWith(`${folderOf(p)}/`)
+            },
+          )}
           onContextMenu={(e) => {
             e.preventDefault()
             setMenu({ x: e.clientX, y: e.clientY, node })
           }}
         >
+          {/* las carpetas llevan siempre su flecha: así se distinguen de las páginas */}
+          {isFolder ? (
+            <button
+              type="button"
+              className="tree-folder-chevron"
+              tabIndex={-1}
+              onClick={() => node.folder && toggle(node.folder)}
+              aria-label={open ? tr('tree.collapse') : tr('tree.expand')}
+            >
+              {chevron}
+            </button>
+          ) : null}
           <button
             type="button"
             className="tree-toggle"
             tabIndex={-1}
-            onClick={() => (hasChildren && node.folder ? toggle(node.folder) : node.path ? onSelect(node.path) : null)}
-            aria-label={hasChildren ? (open ? tr('tree.collapse') : tr('tree.expand')) : undefined}
+            onClick={() => {
+              if (hasChildren && node.folder && !isFolder) toggle(node.folder)
+              else if (node.path) onSelect(node.path)
+              else if (node.folder) onOpenFolder(node.folder)
+            }}
+            aria-label={hasChildren && !isFolder ? (open ? tr('tree.collapse') : tr('tree.expand')) : undefined}
           >
             <span className="tree-glyph">
               <PageGlyph icon={icon} fallback={Fallback} size={16} />
             </span>
-            {hasChildren ? (
-              <span className="tree-chevron">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
-            ) : null}
+            {hasChildren && !isFolder ? <span className="tree-chevron">{chevron}</span> : null}
           </button>
-          <button
-            type="button"
-            className="tree-title"
-            onMouseDown={(e) => e.currentTarget.focus()}
-            onClick={() => (node.path ? onSelect(node.path) : node.folder && toggle(node.folder))}
-            title={node.path ?? node.folder ?? ''}
-          >
-            <span className="tree-name">{node.name}</span>
-            {dirtyPaths.has(node.path ?? '') ? <span className="dirty-dot" title={tr('status.dirty')} /> : null}
-          </button>
+          {isEditing ? (
+            <input
+              autoFocus
+              className={`tree-rename ${editing.error ? 'is-error' : ''}`}
+              value={editing.value}
+              placeholder={node.name}
+              title={editing.error ? tr('error.exists') : undefined}
+              onChange={(e) => setEditing({ id, value: e.target.value })}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={() => void commitRename()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void commitRename()
+                if (e.key === 'Escape') setEditing(null)
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="tree-title"
+              onClick={() => {
+                if (node.path) onSelect(node.path)
+                else if (node.folder) {
+                  if (!open) toggle(node.folder)
+                  onOpenFolder(node.folder)
+                }
+              }}
+            >
+              <span className="tree-name">{node.name}</span>
+              {dirtyPaths.has(node.path ?? '') ? <span className="dirty-dot" title={tr('status.dirty')} /> : null}
+            </button>
+          )}
           <span className="tree-actions">
             <button
               type="button"
@@ -326,6 +456,23 @@ export function Sidebar(props: Props) {
     () => favorites.map((p) => findNode(tree, p)).filter((n): n is PageNode => n !== null && n.path !== null),
     [favorites, tree],
   )
+  // páginas de primer nivel repartidas en las secciones propias; el resto, en «Páginas»
+  const bySection = useMemo(() => {
+    const placed = new Set<string>()
+    const out = new Map<string, PageNode[]>()
+    for (const s of sections) {
+      const nodes = s.items
+        .map((key) => tree.find((n) => nodeId(n) === key))
+        .filter((n): n is PageNode => !!n && !placed.has(nodeId(n)))
+      nodes.forEach((n) => placed.add(nodeId(n)))
+      out.set(s.id, nodes)
+    }
+    out.set(
+      'pages',
+      tree.filter((n) => !placed.has(nodeId(n))),
+    )
+    return out
+  }, [sections, tree])
 
   const navItem = (icon: ReactNode, label: string, onClick: () => void, active = false, extra?: ReactNode) => (
     <button type="button" className={`sb-item ${active ? 'is-active' : ''}`} onClick={onClick}>
@@ -335,31 +482,149 @@ export function Sidebar(props: Props) {
     </button>
   )
 
-  const sectionHeader = (id: string, label: I18nKey, actions?: ReactNode, drop?: ReturnType<typeof dropProps>) => {
+  const sectionHeader = (id: string, label: string, opts: { add?: () => void; editable?: boolean; drop?: ReturnType<typeof dropProps> } = {}) => {
     const collapsed = collapsedSections.has(id)
+    const editingThis = editing?.id === `section:${id}`
+    const sectionId = id === 'pages' ? null : id
     return (
-      <div className={`sb-section ${dropTarget === `section:${id}` ? 'is-drop' : ''}`} {...(drop ?? {})}>
-        <button type="button" className="sb-section-title" onClick={() => toggleSection(id)} aria-expanded={!collapsed}>
-          {tr(label)}
-          <span className="sb-section-chevron">{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span>
-        </button>
-        <span className="sb-section-actions">{actions}</span>
+      <div
+        className={`sb-section ${dropTarget === `section:${id}` ? 'is-drop' : ''}`}
+        {...(opts.drop ?? {})}
+        onContextMenu={
+          opts.editable
+            ? (e) => {
+                e.preventDefault()
+                setSectionMenu({ x: e.clientX, y: e.clientY, id: sectionId })
+              }
+            : undefined
+        }
+      >
+        {editingThis ? (
+          <input
+            autoFocus
+            className="tree-rename sb-section-rename"
+            value={editing.value}
+            onChange={(e) => setEditing({ id: `section:${id}`, value: e.target.value })}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => void commitRename()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void commitRename()
+              if (e.key === 'Escape') setEditing(null)
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="sb-section-title"
+            onClick={() => toggleSection(id)}
+            onDoubleClick={opts.editable ? () => setEditing({ id: `section:${id}`, value: label }) : undefined}
+            aria-expanded={!collapsed}
+            title={opts.editable ? tr('section.hint') : undefined}
+          >
+            {label}
+            <span className="sb-section-chevron">{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span>
+          </button>
+        )}
+        <span className="sb-section-actions">
+          {opts.editable ? (
+            <button
+              type="button"
+              className="sb-icon-btn sb-mini sb-section-more"
+              title={tr('section.menu')}
+              onClick={(e) => {
+                e.stopPropagation()
+                const r = e.currentTarget.getBoundingClientRect()
+                setSectionMenu({ x: r.left, y: r.bottom + 4, id: sectionId })
+              }}
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          ) : null}
+          {opts.add ? (
+            <button type="button" className="sb-icon-btn sb-mini sb-section-add" title={tr('sidebar.new')} onClick={opts.add}>
+              <Plus size={14} />
+            </button>
+          ) : null}
+        </span>
       </div>
     )
+  }
+
+  /** Bloque de una sección (propia o «Páginas») con su árbol. */
+  const sectionBlock = (id: string, label: string, nodes: PageNode[]) => {
+    const sectionId = id === 'pages' ? null : id
+    return (
+      <div key={id} className="sb-block">
+        {sectionHeader(id, label, {
+          editable: true,
+          add: () => onNew('', sectionId),
+          drop: dropProps(`section:${id}`, (path) => onDropToSection(path, sectionId), () => false),
+        })}
+        {!collapsedSections.has(id) ? (
+          nodes.length === 0 ? (
+            <button type="button" className="sb-empty" onClick={() => onNew('', sectionId)}>
+              <Plus size={14} /> {id === 'pages' && tree.length === 0 ? tr('sidebar.firstPage') : tr('section.empty')}
+            </button>
+          ) : (
+            <div className="tree" role="tree" onKeyDown={onTreeKey}>
+              {nodes.map((n) => renderNode(n, 0))}
+            </div>
+          )
+        ) : null}
+      </div>
+    )
+  }
+
+  const newMenuRef = useOutsideCloseWhen(newMenu !== null, () => setNewMenu(null))
+  const addSection = () => {
+    const id = newSectionId()
+    onSaveSections([...sections, { id, name: tr('section.untitled'), items: [] }])
+    setEditing({ id: `section:${id}`, value: tr('section.untitled') })
+  }
+  const pick = (fn: () => void) => () => {
+    setNewMenu(null)
+    fn()
   }
 
   const menuNode = menu?.node
   return (
     <aside className="sidebar" aria-label={tr('sidebar.label')}>
       <header className="sb-top" data-tauri-drag-region>
-        <ProjectSwitcher name={projectName} actions={project} tr={tr} />
+        <ProjectSwitcher name={projectName} icon={projectIcon} actions={project} tr={tr} />
         <button type="button" className="sb-icon-btn sb-collapse" onClick={onCollapse} title={tr('sidebar.collapse')}>
           <ChevronsLeft size={18} />
         </button>
-        <button type="button" className="sb-icon-btn" onClick={() => onNew('')} title={`${tr('sidebar.new')} (Ctrl+N)`}>
+        <button
+          type="button"
+          className={`sb-icon-btn ${newMenu ? 'is-active' : ''}`}
+          data-popover-toggle
+          onClick={(e) => setNewMenu(newMenu ? null : e.currentTarget.getBoundingClientRect())}
+          title={tr('sidebar.newMenu')}
+        >
           <SquarePen size={17} />
         </button>
       </header>
+      {newMenu ? (
+        <div ref={newMenuRef} className="context-menu" style={{ top: newMenu.bottom + 6, left: Math.max(8, newMenu.right - 240) }} role="menu">
+          <button role="menuitem" onClick={pick(() => onNew(''))}>
+            <FilePlus2 size={15} /> {tr('sidebar.new')}
+            <kbd>Ctrl+N</kbd>
+          </button>
+          <button role="menuitem" onClick={pick(addSection)}>
+            <Rows3 size={15} /> {tr('section.new')}
+          </button>
+          <div className="context-sep" />
+          <button role="menuitem" onClick={pick(() => onNewKind('base'))}>
+            <Table2 size={15} /> {tr('cmd.newBase')}
+          </button>
+          <button role="menuitem" onClick={pick(() => onNewKind('kanban'))}>
+            <KanbanSquare size={15} /> {tr('cmd.newKanban')}
+          </button>
+          <button role="menuitem" onClick={pick(() => onNewKind('template'))}>
+            <LayoutTemplate size={15} /> {tr('cmd.newFromTemplate')}
+          </button>
+        </div>
+      ) : null}
 
       <button type="button" className="sb-search" onClick={onSearch}>
         <Search size={15} />
@@ -430,38 +695,22 @@ export function Sidebar(props: Props) {
 
       <div className="sb-scroll">
         {favoriteNodes.length > 0 ? (
-          <>
-            {sectionHeader('favorites', 'sidebar.favorites')}
+          <div className="sb-block">
+            {sectionHeader('favorites', tr('sidebar.favorites'))}
             {!collapsedSections.has('favorites') ? (
               <div className="tree" role="tree" onKeyDown={onTreeKey}>
                 {favoriteNodes.map((n) => renderNode(n, 0))}
               </div>
             ) : null}
-          </>
-        ) : null}
-        {sectionHeader(
-          'pages',
-          'sidebar.pages',
-          <button type="button" className="sb-icon-btn sb-mini" title={tr('sidebar.new')} onClick={() => onNew('')}>
-            <Plus size={14} />
-          </button>,
-          dropProps('section:pages', '', (p) => !p.includes('/')),
-        )}
-        {!collapsedSections.has('pages') ? (
-          tree.length === 0 ? (
-            <button type="button" className="sb-empty" onClick={() => onNew('')}>
-              <Plus size={14} /> {tr('sidebar.firstPage')}
-            </button>
-          ) : (
-            <div className="tree" role="tree" onKeyDown={onTreeKey}>
-              {tree.map((n) => renderNode(n, 0))}
-            </div>
-          )
+          </div>
         ) : null}
 
+        {sections.map((s) => sectionBlock(s.id, s.name, bySection.get(s.id) ?? []))}
+        {sectionBlock('pages', pagesName || tr('sidebar.pages'), bySection.get('pages') ?? [])}
+
         {sidebar.tags && tagRows.length > 0 ? (
-          <>
-            {sectionHeader('tags', 'sidebar.tags')}
+          <div className="sb-block">
+            {sectionHeader('tags', tr('sidebar.tags'))}
             {!collapsedSections.has('tags') ? (
               <div className="tag-list">
                 {tagRows.map((t) => (
@@ -480,7 +729,7 @@ export function Sidebar(props: Props) {
                 ))}
               </div>
             ) : null}
-          </>
+          </div>
         ) : null}
       </div>
 
@@ -490,29 +739,71 @@ export function Sidebar(props: Props) {
         {navItem(<Settings size={16} />, tr('settings.title'), onSettings)}
       </footer>
 
+      {sectionMenu ? (
+        <div className="context-menu" style={{ left: sectionMenu.x, top: sectionMenu.y }} role="menu">
+          <button
+            role="menuitem"
+            onClick={() => {
+              const id = sectionMenu.id ?? 'pages'
+              const label = sectionMenu.id ? (sections.find((s) => s.id === sectionMenu.id)?.name ?? '') : pagesName || tr('sidebar.pages')
+              setEditing({ id: `section:${id}`, value: label })
+            }}
+          >
+            <Pencil size={15} /> {tr('section.rename')}
+          </button>
+          <button role="menuitem" onClick={() => onNew('', sectionMenu.id)}>
+            <Plus size={15} /> {tr('sidebar.new')}
+          </button>
+          <button role="menuitem" onClick={addSection}>
+            <Rows3 size={15} /> {tr('section.new')}
+          </button>
+          {sectionMenu.id ? (
+            <>
+              <div className="context-sep" />
+              <button
+                role="menuitem"
+                className="is-danger"
+                title={tr('section.removeHint')}
+                onClick={() => onSaveSections(sections.filter((s) => s.id !== sectionMenu.id))}
+              >
+                <Trash2 size={15} /> {tr('section.remove')}
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
       {menu && menuNode ? (
         <div className="context-menu" style={{ left: menu.x, top: menu.y }} role="menu">
           <button role="menuitem" onClick={() => onNew(dropFolder(menuNode, tree))}>
             <Plus size={15} /> {tr('tree.addChild')}
           </button>
           {menuNode.path ? (
+            <button role="menuitem" onClick={() => startRename(menuNode)}>
+              <Pencil size={15} /> {tr('menu.rename')}
+              <kbd>F2</kbd>
+            </button>
+          ) : null}
+          {!menuNode.path || !/\.base$/i.test(menuNode.path) ? (
+            <button
+              role="menuitem"
+              onClick={(e) =>
+                onPickIcon(
+                  menuNode.path ? { kind: 'page', path: menuNode.path } : { kind: 'folder', path: menuNode.folder ?? '' },
+                  (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                )
+              }
+            >
+              <Smile size={15} /> {tr('icon.change')}
+            </button>
+          ) : null}
+          {menuNode.path ? (
             <>
-              <button role="menuitem" onClick={() => onRename(menuNode.path!)}>
-                <Pencil size={15} /> {tr('menu.rename')}
-                <kbd>F2</kbd>
-              </button>
-              {!/\.base$/i.test(menuNode.path) ? (
-                <button
-                  role="menuitem"
-                  onClick={(e) => onPickIcon(menuNode.path!, (e.currentTarget as HTMLElement).getBoundingClientRect())}
-                >
-                  <Smile size={15} /> {tr('icon.change')}
-                </button>
-              ) : null}
               <button role="menuitem" onClick={() => onToggleFavorite(menuNode.path!)}>
                 {favorites.includes(menuNode.path) ? <StarOff size={15} /> : <Star size={15} />}
                 {tr(favorites.includes(menuNode.path) ? 'favorites.remove' : 'favorites.add')}
               </button>
+              <div className="context-sep" />
               <button role="menuitem" onClick={() => onCopyLink(menuNode.path!)}>
                 <Copy size={15} /> {tr('menu.copyLink')}
               </button>
@@ -535,6 +826,29 @@ export function Sidebar(props: Props) {
       ) : null}
     </aside>
   )
+}
+
+/** Cierra un menú abierto con clic fuera o Esc (solo mientras `active`). */
+function useOutsideCloseWhen(active: boolean, onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!active) return
+    const down = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (ref.current?.contains(t) || t.closest('[data-popover-toggle]')) return
+      close.current()
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
+    window.addEventListener('mousedown', down)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('mousedown', down)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [active])
+  return ref
 }
 
 export { countPages }

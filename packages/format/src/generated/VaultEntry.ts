@@ -5,10 +5,14 @@
  */
 export type VaultEntry = { root: string, 
 /**
- * Nombre de la carpeta
+ * Nombre del proyecto (`project.name` de su configuración) o de su carpeta
  */
 name: string, 
 /**
  * La carpeta sigue existiendo
  */
-exists: boolean, };
+exists: boolean, 
+/**
+ * Icono y color elegidos para el proyecto (como los de las páginas)
+ */
+icon: string | null, icon_color: string | null, };

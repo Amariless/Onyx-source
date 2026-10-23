@@ -44,7 +44,9 @@ describe('diario', () => {
 
   it('la barra lateral y el diario se leen de la configuración', () => {
     const cfg = resolveVaultConfig(null, 'es')
-    expect(cfg.sidebar).toEqual({ journal: false, calendar: true, tasks: false, graph: true, tags: true })
+    expect(cfg.sidebar).toEqual({ journal: false, calendar: true, tasks: false, graph: true, tags: true, pagesName: null })
+    expect(cfg.project).toEqual({ name: null, icon: null })
+    expect(cfg.sections).toEqual([])
     const own = resolveVaultConfig(
       {
         onyx: { daily: { folder: 'D', format: 'DD-MM-YYYY' }, journal: { enabled: true, lang: 'de', archiveYears: true }, sidebar: { tasks: true } },
@@ -57,5 +59,29 @@ describe('diario', () => {
     )
     expect(own.sidebar.journal && own.sidebar.tasks).toBe(true)
     expect(own.daily).toMatchObject({ folder: 'D', lang: 'de', archiveYears: true })
+  })
+
+  it('proyecto, iconos de carpetas, secciones y favoritas', () => {
+    const cfg = resolveVaultConfig(
+      {
+        onyx: {
+          project: { name: 'Coso', icon: 'LiRocket', iconColor: '#f00' },
+          folderIcons: { Diario: { icon: 'TiCalendar' }, Mal: { icon: '' } },
+          sections: [{ id: 's1', name: 'Trabajo', items: ['Plan.md', 3] }, { name: 'sin id' }],
+          favorites: ['A.md', 'A.md', 7],
+          sidebar: { pagesName: 'Personal' },
+        },
+        daily_notes: null,
+        templates: null,
+        templater: null,
+        types: null,
+      } as never,
+      'es',
+    )
+    expect(cfg.project).toEqual({ name: 'Coso', icon: { icon: 'LiRocket', color: '#f00' } })
+    expect(cfg.folderIcons).toEqual({ Diario: { icon: 'TiCalendar', color: null } })
+    expect(cfg.sections).toEqual([{ id: 's1', name: 'Trabajo', items: ['Plan.md'] }])
+    expect(cfg.favorites).toEqual(['A.md'])
+    expect(cfg.sidebar.pagesName).toBe('Personal')
   })
 })

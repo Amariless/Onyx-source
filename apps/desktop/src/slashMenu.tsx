@@ -1,3 +1,4 @@
+import { Fragment, useEffect, useRef } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
   Code,
@@ -34,6 +35,7 @@ import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
 import { editorActions } from './editorActions'
 import { toggleFocus } from './extensions'
+import { lastLanguage } from './codeLanguages'
 import { PageGlyph } from './icons'
 
 export interface SlashEntry {
@@ -57,7 +59,60 @@ function insertBlock(ed: Editor, language: string, text: string) {
     .run()
 }
 
+/** Categorías del menú, en el orden en que se muestran. */
+const GROUPS = ['basic', 'lists', 'boxes', 'media', 'data', 'advanced', 'ai'] as const
+export type SlashGroup = (typeof GROUPS)[number]
+
+const GROUP_LABEL: Record<SlashGroup, I18nKey> = {
+  basic: 'slash.groupBasic',
+  lists: 'slash.groupLists',
+  boxes: 'slash.groupBoxes',
+  media: 'slash.groupMedia',
+  data: 'slash.groupData',
+  advanced: 'slash.groupAdvanced',
+  ai: 'slash.groupAi',
+}
+
+const GROUP_OF: Record<string, SlashGroup> = {
+  page: 'basic',
+  h1: 'basic',
+  h2: 'basic',
+  h3: 'basic',
+  toggle: 'basic',
+  quote: 'basic',
+  divider: 'basic',
+  bullet: 'lists',
+  ordered: 'lists',
+  tasks: 'lists',
+  codebox: 'boxes',
+  table: 'boxes',
+  'columns-2': 'boxes',
+  'columns-3': 'boxes',
+  image: 'media',
+  attach: 'media',
+  base: 'data',
+  dataview: 'data',
+  'tasks-query': 'data',
+  math: 'advanced',
+  'math-inline': 'advanced',
+  mermaid: 'advanced',
+  abc: 'advanced',
+  ai: 'ai',
+}
+
+/** Categoría de una entrada (los callouts, propios o no, van con las cajas). */
+export const slashGroup = (e: SlashEntry): SlashGroup => GROUP_OF[e.id] ?? (e.id.startsWith('callout-') ? 'boxes' : 'advanced')
+
 export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []): SlashEntry[] {
+  return byGroup(allEntries(lang, callouts))
+}
+
+/** Ordena por categoría conservando el orden dentro de cada una. */
+function byGroup(entries: SlashEntry[]): SlashEntry[] {
+  return GROUPS.flatMap((g) => entries.filter((e) => slashGroup(e) === g))
+}
+
+function allEntries(lang: Lang, callouts: readonly CalloutType[]): SlashEntry[] {
   const del = (ed: Editor, f: number, to: number) => ed.chain().focus().deleteRange({ from: f, to }).run()
   const custom: SlashEntry[] = callouts.map((c) => ({
     id: `callout-${c.id}`,
@@ -71,7 +126,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       ed.chain().focus().insertCallout({ variant: c.id }).run()
     },
   }))
-  return [
+  const builtins: SlashEntry[] = [
     {
       id: 'page',
       icon: FilePlus2,
@@ -222,7 +277,12 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       keywords: 'codigo code caja snippet programar',
       apply: (ed, f, to) => {
         del(ed, f, to)
-        ed.chain().focus().setCodeBlock().run()
+        // con el último lenguaje usado (si lo hay)
+        const language = lastLanguage()
+        ed.chain()
+          .focus()
+          .setCodeBlock(language ? { language } : undefined)
+          .run()
       },
     },
     {
@@ -376,6 +436,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       apply: () => 'pick:file',
     },
   ]
+  return builtins
 }
 
 /** Sin acentos ni mayúsculas: «/página» y «/pagina» encuentran lo mismo. */
@@ -391,36 +452,49 @@ export function filterSlash(entries: SlashEntry[], query: string): SlashEntry[] 
 export function SlashMenuView(props: {
   x: number
   y: number
+  /** Si se da, el menú se abre hacia arriba (distancia al borde inferior) */
+  bottom?: number
   entries: SlashEntry[]
   selected: number
   lang: Lang
   onHover: (i: number) => void
   onPick: (entry: SlashEntry) => void
 }) {
-  const { x, y, entries, selected, lang, onHover, onPick } = props
+  const { x, y, bottom, entries, selected, lang, onHover, onPick } = props
+  const ref = useRef<HTMLDivElement>(null)
+  // la opción elegida con las flechas siempre queda a la vista
+  useEffect(() => {
+    ref.current?.querySelector('.slash-item.is-active')?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
   if (entries.length === 0) return null
   return (
-    <div className="slash-menu" style={{ left: x, top: y }} role="listbox">
-      {entries.map((entry, i) => (
-        <button
-          key={entry.id}
-          type="button"
-          role="option"
-          aria-selected={i === selected}
-          className={`slash-item ${i === selected ? 'is-active' : ''}`}
-          onMouseEnter={() => onHover(i)}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(entry)}
-        >
-          <span className="slash-icon">
-            {typeof entry.icon === 'string' ? <PageGlyph icon={{ icon: entry.icon, color: null }} size={18} /> : <entry.icon size={18} />}
-          </span>
-          <span className="slash-texts">
-            <span className="slash-label">{entry.text ?? t(lang, entry.label)}</span>
-            <span className="slash-desc">{t(lang, entry.desc)}</span>
-          </span>
-        </button>
-      ))}
+    <div className="slash-menu" style={bottom === undefined ? { left: x, top: y } : { left: x, bottom }} role="listbox" ref={ref}>
+      {entries.map((entry, i) => {
+        const group = slashGroup(entry)
+        const header = i === 0 || slashGroup(entries[i - 1]) !== group
+        return (
+          <Fragment key={entry.id}>
+            {header ? <div className="slash-group">{t(lang, GROUP_LABEL[group])}</div> : null}
+            <button
+              type="button"
+              role="option"
+              aria-selected={i === selected}
+              className={`slash-item ${i === selected ? 'is-active' : ''}`}
+              onMouseEnter={() => onHover(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(entry)}
+            >
+              <span className="slash-icon">
+                {typeof entry.icon === 'string' ? <PageGlyph icon={{ icon: entry.icon, color: null }} size={18} /> : <entry.icon size={18} />}
+              </span>
+              <span className="slash-texts">
+                <span className="slash-label">{entry.text ?? t(lang, entry.label)}</span>
+                <span className="slash-desc">{t(lang, entry.desc)}</span>
+              </span>
+            </button>
+          </Fragment>
+        )
+      })}
     </div>
   )
 }

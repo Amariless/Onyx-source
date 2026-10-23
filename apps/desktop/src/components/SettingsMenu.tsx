@@ -384,6 +384,7 @@ export function SettingsMenu(props: Props) {
             </div>
             {iconFor ? (
               <IconPicker
+                lucideOnly
                 anchor={iconFor.anchor}
                 current={{ icon: draft[iconFor.index]?.icon ?? 'diamond', color: null }}
                 onPick={(icon) => {
