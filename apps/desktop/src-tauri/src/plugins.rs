@@ -108,7 +108,7 @@ fn list(root: &Path) -> Result<Vec<PluginInfo>> {
             })
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|p| p.name.to_lowercase());
     Ok(out)
 }
 
