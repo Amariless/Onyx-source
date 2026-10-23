@@ -22,6 +22,7 @@ import {
   type SyncResult,
   type SyncSettings,
   type ImportReport,
+  type PluginInfo,
   type CmdError,
   type IngestResult,
   type MoveOutcome,
@@ -172,6 +173,13 @@ export const api = {
   /** Clona un vault en `parent/<repo>` y lo abre. */
   cloneVault: (url: string, parent: string) => invoke<VaultInfo>('clone_vault', { url, parent }),
   openUrl: (url: string) => openUrl(url),
+
+  // ── plugins (`.onyx/plugins/<id>/`) ──
+  listPlugins: () => invoke<PluginInfo[]>('list_plugins'),
+  pluginSource: (id: string) => invoke<string>('plugin_source', { id }),
+  setPluginEnabled: (id: string, enabled: boolean) => invoke<PluginInfo[]>('set_plugin_enabled', { id, enabled }),
+  pluginData: (id: string) => invoke<unknown>('plugin_data', { id }),
+  savePluginData: (id: string, data: unknown) => invoke<void>('save_plugin_data', { id, data }),
 
   /** Importa un export de Notion (.zip o carpeta) en una carpeta nueva del vault. */
   importNotion: (source: string, folder: string) => invoke<ImportReport>('import_notion', { source, folder }),

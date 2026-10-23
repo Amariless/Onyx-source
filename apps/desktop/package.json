@@ -36,6 +36,7 @@
     "@tiptap/suggestion": "^3.31.4",
     "abcjs": "6.5.2",
     "d3-force": "3.0.0",
+    "dompurify": "3.2.6",
     "katex": "0.16.22",
     "lowlight": "^3.3.0",
     "mermaid": "11.12.0",

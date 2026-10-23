@@ -43,6 +43,7 @@ import { GraphView } from './components/GraphView'
 import { ImportDialog } from './components/ImportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
 import { findUpdate, type Update } from './updater'
+import { pluginHost, usePlugins } from './plugins/host'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TitleBar } from './components/TitleBar'
@@ -202,6 +203,24 @@ export function App() {
   }, [selected])
   const [showSync, setShowSync] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  // plugins del vault: se cargan al abrirlo (cada uno en su worker)
+  const plugins = usePlugins()
+  const openLinkRef = useRef<(target: string) => unknown>(() => {})
+  pluginHost.env = {
+    activePath: () => selectedRef.current,
+    openLink: (target) => void openLinkRef.current(target),
+    notice: (text) => flash(text),
+    touched: (path) => {
+      void refreshNotes()
+      if (path === selectedRef.current) setReloadSeq((s) => s + 1)
+    },
+  }
+  useEffect(() => {
+    if (!vault) return
+    void pluginHost.load()
+    return () => pluginHost.unloadAll()
+  }, [vault])
+
   // actualizaciones: se buscan en segundo plano poco después de abrir
   const [update, setUpdate] = useState<Update | null>(null)
   useEffect(() => {
@@ -293,6 +312,7 @@ export function App() {
     },
     [files, selectNote, newNote],
   )
+  openLinkRef.current = openLink
 
   // el estado del editor alimenta el circulito de "sin guardar" del sidebar
   useEffect(() => {
@@ -744,6 +764,11 @@ export function App() {
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
+    ...plugins.commands.map((c) => ({
+      id: `plugin:${c.pluginId}:${c.id}`,
+      label: `${c.pluginName}: ${c.name}`,
+      run: () => pluginHost.runCommand(c.pluginId, c.id),
+    })),
     ...(selected && view === 'note'
       ? [
           { id: 'insertTemplate', label: tr('cmd.insertTemplate'), run: later(() => setPalette('templates-insert')) },
@@ -911,6 +936,7 @@ export function App() {
           error={error}
           sync={sync}
           onSync={() => setShowSync(true)}
+          extra={plugins.statuses}
           tr={tr}
         />
       </div>
@@ -939,6 +965,7 @@ export function App() {
             setShowSettings(false)
             setUpdate(u)
           }}
+          onPluginsChanged={() => void pluginHost.load()}
           onClose={() => setShowSettings(false)}
           config={config}
           templates={templates}

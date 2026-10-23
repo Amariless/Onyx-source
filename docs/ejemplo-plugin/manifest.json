@@ -1,0 +1,7 @@
+{
+  "name": "Contador",
+  "version": "1.0.0",
+  "description": "Cuenta tus notas y dibuja bloques ```contador con el número de palabras.",
+  "author": "Onyx",
+  "permissions": ["vault:read"]
+}

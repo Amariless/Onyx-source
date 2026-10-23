@@ -106,3 +106,14 @@ test('sincronización: activar Git, conectar y resolver conflictos', async ({ pa
   ])
   await expect(page.locator('.sync-chip')).toContainText('Sincronizado')
 })
+
+test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {
+  await openNote(page, 'Con plugin')
+  const block = page.locator('.onyx-query.is-plugin')
+  await expect(block.locator('.plugin-output strong')).toHaveText('5 palabras')
+  await page.keyboard.press('Control+p')
+  await page.keyboard.type('contar notas')
+  await page.getByText('Contador: Contar notas del vault').click()
+  await expect(page.locator('.toast')).toContainText('Tienes')
+  await expect(page.locator('.status-plugin')).toContainText('notas')
+})

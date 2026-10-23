@@ -509,4 +509,13 @@ export const en: Record<keyof typeof es, string> = {
   'update.checking': 'Checking…',
   'update.upToDate': 'You have the latest version.',
   'update.noChannel': 'This copy was built locally: automatic updates come with published releases.',
+
+  'plugins.title': 'Plugins',
+  'plugins.desc': 'Plugins live in the vault’s .onyx/plugins/ folder (a manifest.json and a main.js each, with an Obsidian-like API). They run isolated: no internet and only with the permissions they declare.',
+  'plugins.empty': 'There are no plugins in this vault.',
+  'plugins.confirm': 'Enable “{name}”? It will be able to:',
+  'plugins.noPerms': 'Only add commands and draw blocks (no access to your notes).',
+  'plugins.perm.read': 'read your notes',
+  'plugins.perm.write': 'create and modify notes',
+  'plugins.perm.unknown': '“{perm}” (not granted)',
 }

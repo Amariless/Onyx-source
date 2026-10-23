@@ -15,11 +15,13 @@ interface Props {
   sync: SyncController
   /** Abre el panel de sincronización */
   onSync: () => void
+  /** Textos de la barra de estado de los plugins */
+  extra?: string[]
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
 export function StatusBar(props: Props) {
-  const { status, notesCount, indexing, theme, onTheme, lang, onLang, onSettings, error, sync, onSync, tr } = props
+  const { status, notesCount, indexing, theme, onTheme, lang, onLang, onSettings, error, sync, onSync, extra, tr } = props
   const statusText =
     status === 'saving'
       ? tr('status.saving')
@@ -37,6 +39,11 @@ export function StatusBar(props: Props) {
       {indexing ? <span className="status-indexing">{tr('search.indexing')}</span> : null}
       {error ? <span className="error-text">{error}</span> : null}
       <span className="status-spacer" />
+      {extra?.map((text, i) => (
+        <span key={i} className="status-plugin">
+          {text}
+        </span>
+      ))}
       <SyncChip sync={sync} onOpen={onSync} lang={lang} tr={tr} />
       <button
         className="btn-ghost btn-small"

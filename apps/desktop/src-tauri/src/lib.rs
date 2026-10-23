@@ -6,6 +6,7 @@
 //! a la vez (imposible un deadlock). Todos los comandos son async y el trabajo
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
+mod plugins;
 mod sync;
 
 use anyhow::{anyhow, Result};
@@ -1225,6 +1226,11 @@ pub fn run() {
             create_file,
             css_snippets,
             import_notion,
+            plugins::list_plugins,
+            plugins::plugin_source,
+            plugins::set_plugin_enabled,
+            plugins::plugin_data,
+            plugins::save_plugin_data,
             sync::sync_info,
             sync::sync_init,
             sync::sync_set_remote,
@@ -1266,5 +1272,6 @@ mod tests {
         NoteRecord::export_all().unwrap();
         CssSnippet::export_all().unwrap();
         sync::SyncInfo::export_all().unwrap();
+        plugins::PluginInfo::export_all().unwrap();
     }
 }

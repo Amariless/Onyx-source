@@ -8,6 +8,8 @@
  * regulares aproximadas: el de verdad está en Rust (onyx-core/facts.rs).
  */
 import { mockConvertFileSrc, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import pluginManifest from '../../../docs/ejemplo-plugin/manifest.json'
+import pluginCode from '../../../docs/ejemplo-plugin/main.js?raw'
 import { addDays, frontmatterBlock, isoDate, parseTaskLine, parseTaskMeta, parseYamlObject, resolveWiki } from '@onyx/format'
 
 const fixtures = import.meta.glob('../../../packages/format/fixtures/vault/*.md', {
@@ -292,6 +294,13 @@ const sampleConflicts = () => [
 ]
 ;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
 
+// plugin de ejemplo (docs/ejemplo-plugin), activado
+const plugins = { enabled: new Set(['contador']), data: null as unknown }
+const pluginList = () => [
+  { id: 'contador', ...pluginManifest, enabled: plugins.enabled.has('contador'), error: null },
+]
+files.set('Con plugin.md', 'Un bloque dibujado por un plugin:\n\n```contador\nhola mundo desde un plugin\n```\n')
+
 mockWindows('main')
 mockConvertFileSrc('linux')
 mockIPC(
@@ -499,6 +508,19 @@ mockIPC(
         }
         case 'list_snapshots':
           return []
+        case 'list_plugins':
+          return pluginList()
+        case 'plugin_source':
+          return pluginCode
+        case 'set_plugin_enabled':
+          if (a.enabled) plugins.enabled.add(a.id)
+          else plugins.enabled.delete(a.id)
+          return pluginList()
+        case 'plugin_data':
+          return plugins.data
+        case 'save_plugin_data':
+          plugins.data = a.data
+          return null
         case 'sync_info':
           return syncInfo()
         case 'sync_init':

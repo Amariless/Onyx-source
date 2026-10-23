@@ -15,6 +15,8 @@ import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/Qu
 import { Transclusion } from './components/Transclusion'
 import { useEditorEnv } from './editorEnv'
 import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from './specialBlocks'
+import { usePlugins } from './plugins/host'
+import { PluginBlockView } from './plugins/PluginBlock'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -64,8 +66,11 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
 /** Consultas (Dataview, Tasks, Bases) muestran su resultado; Mermaid y ABC, su dibujo. */
 function CodeBlockView(props: NodeViewProps): JSX.Element {
   const lang = String(props.node.attrs.language ?? '').toLowerCase()
+  // los plugins pueden registrar lenguajes después de abrir la nota
+  const plugins = usePlugins()
   if (QUERY_LANGS.has(lang)) return <QueryBlockView {...props} />
   if (DIAGRAM_LANGS.has(lang)) return <DiagramBlockView {...props} />
+  if (plugins.blocks.has(lang)) return <PluginBlockView {...props} />
   return <PlainCodeView {...props} />
 }
 

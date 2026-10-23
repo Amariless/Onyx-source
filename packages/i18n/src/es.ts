@@ -507,4 +507,13 @@ export const es = {
   'update.checking': 'Buscando…',
   'update.upToDate': 'Tienes la última versión.',
   'update.noChannel': 'Esta copia se compiló en local: las actualizaciones automáticas llegan con las versiones publicadas.',
+
+  'plugins.title': 'Plugins',
+  'plugins.desc': 'Los plugins viven en la carpeta .onyx/plugins/ del vault (un manifest.json y un main.js cada uno, con una API parecida a la de Obsidian). Se ejecutan aislados: sin internet y solo con los permisos que declaran.',
+  'plugins.empty': 'No hay plugins en este vault.',
+  'plugins.confirm': '¿Activar «{name}»? Podrá:',
+  'plugins.noPerms': 'Solo añadir comandos y dibujar bloques (sin acceso a tus notas).',
+  'plugins.perm.read': 'leer tus notas',
+  'plugins.perm.write': 'crear y modificar notas',
+  'plugins.perm.unknown': '«{perm}» (no se concede)',
 }

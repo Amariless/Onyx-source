@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { appVersion, findUpdate, type Update } from '../updater'
+import { PluginsSettings } from './PluginsSettings'
 import { formatDate, type NoteSummary, type ResolvedConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
@@ -33,13 +34,15 @@ interface Props {
   onImport: () => void
   /** Hay versión nueva: la app muestra el aviso para instalarla */
   onUpdateFound: (u: Update) => void
+  /** Se activó o desactivó un plugin */
+  onPluginsChanged: () => void
   onClose: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates, onSaveVault } = props
-  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound } = props
+  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged } = props
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
   useEffect(() => {
@@ -140,6 +143,9 @@ export function SettingsMenu(props: Props) {
             </button>
           </div>
         </div>
+
+        <h3 className="settings-section">{tr('plugins.title')}</h3>
+        <PluginsSettings lang={lang} onChanged={onPluginsChanged} tr={tr} />
 
         <h3 className="settings-section">{tr('settings.appearance')}</h3>
         <div className="settings-row settings-row-top">
