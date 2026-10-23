@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 4 (bloques especiales)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 5 (sincronización Git/GitHub)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -44,6 +44,10 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Transclusión: `![[Nota]]`, `![[Nota#Sección]]` o `![[Nota#^bloque]]` muestran
   ese contenido dentro de la nota, siempre al día
 - Columnas tipo Notion (formato `> [!multi-column]` de Modular CSS Layout)
+- **Sincronización con Git y GitHub** integrada (sin instalar git): conectar
+  la cuenta, elegir o crear un repositorio privado, sync automático y un
+  resolvedor visual de conflictos; las notas nunca quedan con marcadores de
+  conflicto. Clonar el vault en otro equipo desde la pantalla de inicio
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
@@ -74,6 +78,11 @@ pnpm check              # todo: tests + fmt + clippy
 scripts/build-local.sh  # build release instalada: ~/.local/opt/onyx/Onyx.AppImage + lanzador
 ```
 
+Para iniciar sesión en GitHub con un código (Device Flow), compila con el
+`client_id` de una OAuth App de GitHub con *Device Flow* activado:
+`ONYX_GITHUB_CLIENT_ID=Iv1.xxxx scripts/build-local.sh`. Sin él, la app pide
+un token personal con permiso `repo`.
+
 ## Estructura
 
 ```
@@ -85,6 +94,7 @@ packages/i18n   Diccionarios ES/EN tipados
 crates/onyx-core    Vault: fs, frontmatter, enlaces, historial
 crates/onyx-assets  Adjuntos: ingest con dedup, renombrado en contexto
 crates/onyx-search  Índice FTS5 (caché por vault)
+crates/onyx-sync    Sync Git (fusión en memoria, diff3), GitHub y llavero
 themes/         Temas por defecto (sistema de capas)
 ```
 

@@ -1,4 +1,5 @@
 import type { I18nKey, Lang } from '@onyx/i18n'
+import type { SyncController } from '../useSync'
 import type { EditorStatus } from './NoteEditor'
 
 interface Props {
@@ -11,10 +12,14 @@ interface Props {
   onLang: (l: Lang) => void
   onSettings: () => void
   error: string | null
+  sync: SyncController
+  /** Abre el panel de sincronización */
+  onSync: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-export function StatusBar({ status, notesCount, indexing, theme, onTheme, lang, onLang, onSettings, error, tr }: Props) {
+export function StatusBar(props: Props) {
+  const { status, notesCount, indexing, theme, onTheme, lang, onLang, onSettings, error, sync, onSync, tr } = props
   const statusText =
     status === 'saving'
       ? tr('status.saving')
@@ -32,6 +37,7 @@ export function StatusBar({ status, notesCount, indexing, theme, onTheme, lang, 
       {indexing ? <span className="status-indexing">{tr('search.indexing')}</span> : null}
       {error ? <span className="error-text">{error}</span> : null}
       <span className="status-spacer" />
+      <SyncChip sync={sync} onOpen={onSync} lang={lang} tr={tr} />
       <button
         className="btn-ghost btn-small"
         onClick={() => onLang(lang === 'es' ? 'en' : 'es')}
@@ -50,5 +56,65 @@ export function StatusBar({ status, notesCount, indexing, theme, onTheme, lang, 
         ⚙
       </button>
     </footer>
+  )
+}
+
+/**
+ * Estado de la sincronización: clic sincroniza (o abre el panel si aún no
+ * está configurada); con conflictos abre el diálogo para resolverlos.
+ */
+function SyncChip({ sync, onOpen, lang, tr }: { sync: SyncController; onOpen: () => void; lang: Lang; tr: Props['tr'] }) {
+  const st = sync.info?.status
+  if (!st) return null
+  let icon = '⇅'
+  let label = tr('sync.chip')
+  let cls = ''
+  let onClick: () => void = () => void sync.syncNow()
+  const pending = st.changes + st.ahead + st.behind
+  if (!st.enabled) {
+    cls = 'is-off'
+    onClick = onOpen
+  } else if (sync.busy) {
+    icon = '⟳'
+    label = tr('sync.busy')
+    cls = 'is-busy'
+  } else if (st.merging || sync.conflicts) {
+    icon = '⚠'
+    label = tr('sync.conflicts')
+    cls = 'is-warn'
+    onClick = sync.openConflicts
+  } else if (sync.error) {
+    icon = '⚠'
+    cls = 'is-error'
+  } else if (!st.remote) {
+    label = pending ? tr('sync.localChanges', { n: st.changes }) : tr('sync.local')
+    if (!pending) onClick = onOpen
+  } else if (pending) {
+    label = tr('sync.pending', { n: pending })
+  } else {
+    icon = '✓'
+    label = tr('sync.synced')
+    cls = 'is-ok'
+  }
+  const when = sync.last ? new Date(sync.last.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : null
+  const title = [
+    st.remote ?? tr('sync.noRemoteShort'),
+    sync.error,
+    when ? tr('sync.lastSync', { when }) : null,
+    st.enabled ? tr('sync.chipHint') : null,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <span className="sync-chip-group">
+      <button className={`btn-ghost btn-small sync-chip ${cls}`} onClick={onClick} title={title}>
+        <span className="sync-icon">{icon}</span> {label}
+      </button>
+      {st.enabled ? (
+        <button className="btn-ghost btn-small sync-more" onClick={onOpen} title={tr('sync.title')}>
+          ▾
+        </button>
+      ) : null}
+    </span>
   )
 }

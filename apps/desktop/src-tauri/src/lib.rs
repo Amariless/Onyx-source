@@ -6,6 +6,8 @@
 //! a la vez (imposible un deadlock). Todos los comandos son async y el trabajo
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
+mod sync;
+
 use anyhow::{anyhow, Result};
 use notify_debouncer_full::{
     new_debouncer, notify::RecommendedWatcher, Debouncer, RecommendedCache,
@@ -170,8 +172,11 @@ impl From<anyhow::Error> for CmdError {
     fn from(e: anyhow::Error) -> Self {
         let code = e
             .chain()
-            .find_map(|c| c.downcast_ref::<VaultError>())
-            .map(VaultError::code)
+            .find_map(|c| {
+                c.downcast_ref::<VaultError>()
+                    .map(VaultError::code)
+                    .or_else(|| c.downcast_ref::<onyx_sync::SyncError>().map(|s| s.code()))
+            })
             .unwrap_or("io");
         CmdError {
             code: code.to_string(),
@@ -200,6 +205,11 @@ struct Session {
     /// que hay en disco es distinto, vino de fuera y se guarda en el historial.
     last_written: Mutex<HashMap<String, blake3::Hash>>,
     watcher: Mutex<Option<WatcherGuard>>,
+    /// Git del vault (sync) y su candado: una operación de Git a la vez
+    git: onyx_sync::GitSync,
+    sync_lock: Mutex<()>,
+    /// Carpeta de caché del vault (índice, historial, ajustes de sync)
+    data_dir: PathBuf,
 }
 
 impl Session {
@@ -455,6 +465,9 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         own_writes: Mutex::new(HashMap::new()),
         last_written: Mutex::new(HashMap::new()),
         watcher: Mutex::new(None),
+        git: onyx_sync::GitSync::new(vault.root()),
+        sync_lock: Mutex::new(()),
+        data_dir: data.clone(),
         vault,
     });
     session.refresh_files();
@@ -1135,6 +1148,7 @@ async fn css_snippets(state: State<'_, AppState>) -> CmdResult<Vec<CssSnippet>> 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -1179,7 +1193,21 @@ pub fn run() {
             set_property,
             write_text,
             create_file,
-            css_snippets
+            css_snippets,
+            sync::sync_info,
+            sync::sync_init,
+            sync::sync_set_remote,
+            sync::sync_save_settings,
+            sync::sync_now,
+            sync::sync_resolve,
+            sync::sync_abort,
+            sync::github_device_start,
+            sync::github_device_poll,
+            sync::github_set_token,
+            sync::github_logout,
+            sync::github_repos,
+            sync::github_create_repo,
+            sync::clone_vault
         ])
         .run(tauri::generate_context!())
         .expect("error ejecutando Onyx");
@@ -1206,5 +1234,6 @@ mod tests {
         VaultConfig::export_all().unwrap();
         NoteRecord::export_all().unwrap();
         CssSnippet::export_all().unwrap();
+        sync::SyncInfo::export_all().unwrap();
     }
 }

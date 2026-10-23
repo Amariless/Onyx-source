@@ -15,10 +15,13 @@ tauri-build = { version = "2", features = [] }
 onyx-core = { path = "../../../crates/onyx-core" }
 onyx-assets = { path = "../../../crates/onyx-assets" }
 onyx-search = { path = "../../../crates/onyx-search" }
+onyx-sync = { path = "../../../crates/onyx-sync" }
+chrono = { workspace = true }
 blake3 = { workspace = true }
 ts-rs = { workspace = true }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 anyhow = { workspace = true }
 notify = { workspace = true }
 notify-debouncer-full = { workspace = true }

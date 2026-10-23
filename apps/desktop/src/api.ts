@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import {
   resolveFrom,
   type AssetUsage,
@@ -12,6 +13,14 @@ import {
   type TagCount,
   type TaskInfo,
   type VaultConfig,
+  type DeviceCode,
+  type DevicePoll,
+  type GhRepo,
+  type GhUser,
+  type Resolution,
+  type SyncInfo,
+  type SyncResult,
+  type SyncSettings,
   type CmdError,
   type IngestResult,
   type MoveOutcome,
@@ -141,6 +150,27 @@ export const api = {
   readSnapshot: (path: string, id: string) => invoke<string>('read_snapshot', { path, id }),
   /** Restaura una versión (la actual también queda guardada en el historial). */
   restoreSnapshot: (path: string, id: string) => invoke<void>('restore_snapshot', { path, id }),
+
+  // ── sync (Git) y GitHub ──
+  syncInfo: () => invoke<SyncInfo>('sync_info'),
+  /** Convierte el vault en repositorio Git (primer commit). */
+  syncInit: () => invoke<SyncInfo>('sync_init'),
+  syncSetRemote: (url: string) => invoke<SyncInfo>('sync_set_remote', { url }),
+  syncSaveSettings: (settings: SyncSettings) => invoke<SyncInfo>('sync_save_settings', { settings }),
+  /** Commit + traer + fusionar + subir. Con conflictos el vault no cambia. */
+  syncNow: () => invoke<SyncResult>('sync_now'),
+  syncResolve: (resolutions: Resolution[]) => invoke<SyncResult>('sync_resolve', { resolutions }),
+  syncAbort: () => invoke<SyncInfo>('sync_abort'),
+  githubDeviceStart: () => invoke<DeviceCode>('github_device_start'),
+  githubDevicePoll: (deviceCode: string) => invoke<DevicePoll>('github_device_poll', { deviceCode }),
+  githubSetToken: (token: string) => invoke<GhUser>('github_set_token', { token }),
+  githubLogout: () => invoke<void>('github_logout'),
+  githubRepos: () => invoke<GhRepo[]>('github_repos'),
+  githubCreateRepo: (name: string, isPrivate: boolean) =>
+    invoke<GhRepo>('github_create_repo', { name, private: isPrivate }),
+  /** Clona un vault en `parent/<repo>` y lo abre. */
+  cloneVault: (url: string, parent: string) => invoke<VaultInfo>('clone_vault', { url, parent }),
+  openUrl: (url: string) => openUrl(url),
 
   chooseVaultFolder: async (): Promise<string | null> => {
     const sel = await open({ directory: true, multiple: false })

@@ -26,13 +26,15 @@ interface Props {
   onSaveCallouts: (list: CalloutType[]) => void
   vaultRoot: string
   onChangeVault: () => void
+  /** Abre el panel de sincronización (Git/GitHub) */
+  onOpenSync: () => void
   onClose: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates, onSaveVault } = props
-  const { callouts, onSaveCallouts } = props
+  const { callouts, onSaveCallouts, onOpenSync } = props
   const own = callouts.filter((c) => c.source === 'onyx')
   const [draft, setDraft] = useState<CalloutType[]>(own)
   const calloutsChanged = JSON.stringify(draft) !== JSON.stringify(own)
@@ -86,6 +88,15 @@ export function SettingsMenu(props: Props) {
             </span>
             <button className="btn-ghost btn-small" onClick={onChangeVault}>
               {tr('welcome.choose')}
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <span className="settings-label">{tr('sync.title')}</span>
+          <div className="settings-options">
+            <button className="btn-ghost btn-small" onClick={onOpenSync}>
+              ⇅ {tr('sync.configure')}
             </button>
           </div>
         </div>

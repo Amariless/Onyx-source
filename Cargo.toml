@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/onyx-core", "crates/onyx-assets", "crates/onyx-search", "apps/desktop/src-tauri"]
+members = ["crates/onyx-core", "crates/onyx-assets", "crates/onyx-search", "crates/onyx-sync", "apps/desktop/src-tauri"]
 
 [workspace.dependencies]
 anyhow = "1"

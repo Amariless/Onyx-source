@@ -78,7 +78,7 @@ usados y detecta sus formatos** para aplicarlos directamente al abrir notas:
 | Mermaid / Math (core) | ` ```mermaid `, `$…$`, `$$…$$` | Render nativo (Mermaid, KaTeX) | 4 ✓ |
 | Modular CSS Layout (columnas) | `> [!multi-column]` con callouts dentro | Columnas tipo Notion | 4 ✓ |
 | Excalidraw | `*.excalidraw.md` | Vista de pizarra (lectura primero) | 6+ |
-| Obsidian Git | `.git` | Sync Git integrado | 5 |
+| Obsidian Git | `.git` | Sync Git integrado | 5 ✓ |
 | Style Settings | CSS de temas | Editor visual de temas | 6 |
 | Folder notes | `Carpeta.md` + `Carpeta/` o `Carpeta/Carpeta.md` | Subpáginas tipo Notion | 2 ✓ |
 
@@ -96,8 +96,8 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 1.5 | Sensación Notion: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
 | 2 | Conocimiento: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
 | 3 | Bases de datos: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
-| **4** | **Bloques especiales** ← *actual*: fórmulas KaTeX (`$…$`, `$$…$$`) editables, diagramas Mermaid, partituras ABC con reproducción, transclusión `![[nota#sección]]`/`![[nota#^id]]`, columnas ✓ |
-| 5 | Git/GitHub integrado con resolvedor de conflictos |
+| 4 | Bloques especiales: fórmulas KaTeX (`$…$`, `$$…$$`) editables, diagramas Mermaid, partituras ABC con reproducción, transclusión `![[nota#sección]]`/`![[nota#^id]]`, columnas ✓ |
+| **5** | **Git/GitHub integrado** ← *actual*: activar Git en el vault, cuenta de GitHub (código o token, en el llavero del sistema), elegir/crear repositorio, sync automático, fusión en memoria y resolvedor visual de conflictos, clonar el vault en otro equipo ✓ |
 | 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
 | 7 | Móvil + API de plugins + IA |
 
@@ -152,6 +152,30 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   Obsidian): `> [!multi-column]` cuyos callouts hijos son columnas
   (`[!blank]` = columna sin caja). Sin el snippet se leen como callouts
   apilados; en GitHub, como citas. Con una sola columna se deshacen.
+
+## Sincronización (2026-10-23)
+
+- **El vault es un repositorio Git normal** (`onyx-sync`, con `git2`/libgit2
+  compilado dentro: no hace falta tener git instalado). Lo entienden Obsidian
+  Git, la terminal y GitHub. `.gitignore` por defecto: papelera y estado de
+  ventana de Obsidian.
+- **Sincronizar** = commit de todo → traer → avanzar, subir o fusionar → subir.
+  La fusión se hace **en memoria** (diff3 por líneas propio, `merge3.rs`): si
+  hay conflictos el vault **no cambia** (nunca hay marcadores `<<<<<<<` en una
+  nota); el diálogo deja elegir por trozo «el mío / el remoto / ambos» o editar
+  el resultado, y para binarios o borrados, qué lado gana. Lo editado mientras
+  el diálogo está abierto entra en la fusión. Vaults creados por separado en
+  cada equipo (historias sin ancestro común) también se unen.
+- El checkout es «seguro»: nunca pisa un archivo con cambios que no estén en un
+  commit (si pasa, se reintenta). Antes de sincronizar se guarda el editor.
+- **GitHub**: *Device Flow* si la app se compila con `ONYX_GITHUB_CLIENT_ID`
+  (id público de una OAuth App con Device Flow activado); si no, token personal
+  pegado (permiso `repo`). El token va al llavero del sistema (Secret Service,
+  Credential Manager, Keychain); sin llavero, a un archivo `0600` en los datos
+  de la app, nunca en el vault. Los remotos SSH de GitHub se usan por HTTPS con
+  el token sin cambiar la configuración del repositorio.
+- Autosync (por vault, en su caché): al abrir y cada 5/10/30/60 min; sin remoto
+  solo guarda versiones locales.
 
 ## Reglas del repositorio
 

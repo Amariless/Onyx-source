@@ -36,6 +36,9 @@ import { CURSOR_MARK, NoteEditor, type EditorStatus, type InsertTemplate } from 
 import { SettingsMenu, type VaultSettings } from './components/SettingsMenu'
 import { Sidebar, type MainView, type SidebarItem } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
+import { SyncPanel } from './components/SyncPanel'
+import { ConflictDialog } from './components/ConflictDialog'
+import { useSync } from './useSync'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TitleBar } from './components/TitleBar'
@@ -187,6 +190,9 @@ export function App() {
     }
   }, [])
 
+  const sync = useSync({ active: !!vault, flush, lang })
+  const [showSync, setShowSync] = useState(false)
+
   const selectNote = useCallback(
     async (path: string | null) => {
       setView('note')
@@ -197,23 +203,43 @@ export function App() {
     [flush],
   )
 
+  /** Abre `open()` como vault actual (elegido o recién clonado). */
+  const switchVault = useCallback(
+    async (open: () => Promise<VaultInfo>, errorKey: 'error.vaultOpen' | 'error.vaultClone') => {
+      try {
+        await flush()
+        const info = await open()
+        setVaultRoot(info.root)
+        setSelected(null)
+        setView('note')
+        setVault(info)
+        setIndexing(true)
+        await Promise.all([refreshNotes(), refreshConfig()])
+        setError(null)
+      } catch (e) {
+        setError(tr(errorKey, { msg: errorText(lang, e) }))
+      }
+    },
+    [refreshNotes, refreshConfig, tr, lang, flush],
+  )
+
   const chooseVault = useCallback(async () => {
     const dir = await api.chooseVaultFolder()
-    if (!dir) return
-    try {
-      await flush()
-      const info = await api.openVault(dir)
-      setVaultRoot(info.root)
-      setSelected(null)
-      setView('note')
-      setVault(info)
-      setIndexing(true)
-      await Promise.all([refreshNotes(), refreshConfig()])
-      setError(null)
-    } catch (e) {
-      setError(tr('error.vaultOpen', { msg: errorText(lang, e) }))
-    }
-  }, [refreshNotes, refreshConfig, tr, lang, flush])
+    if (dir) await switchVault(() => api.openVault(dir), 'error.vaultOpen')
+  }, [switchVault])
+
+  /** Otro equipo: clona el vault de GitHub (u otro remoto) en una carpeta elegida. */
+  const cloneVault = useCallback(
+    async (url: string, token: string) => {
+      const parent = await api.chooseVaultFolder()
+      if (!parent) return
+      await switchVault(async () => {
+        if (token.trim()) await api.githubSetToken(token)
+        return api.cloneVault(url, parent)
+      }, 'error.vaultClone')
+    },
+    [switchVault],
+  )
 
   const newNote = useCallback(
     async (title?: string, dir = '', content?: string) => {
@@ -689,6 +715,8 @@ export function App() {
     { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => (l === 'es' ? 'en' : 'es')) },
     { id: 'settings', label: tr('cmd.settings'), run: () => setShowSettings(true) },
     { id: 'vault', label: tr('cmd.changeVault'), run: () => void chooseVault() },
+    { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
+    { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     ...(selected && view === 'note'
       ? [
           { id: 'insertTemplate', label: tr('cmd.insertTemplate'), run: later(() => setPalette('templates-insert')) },
@@ -716,7 +744,7 @@ export function App() {
 
   if (vault === undefined) return <div className="boot" aria-busy="true" />
 
-  if (!vault) return <Welcome onChoose={chooseVault} error={error} tr={tr} />
+  if (!vault) return <Welcome onChoose={chooseVault} onClone={cloneVault} error={error} tr={tr} />
 
   const main = () => {
     if (view === 'tasks') {
@@ -840,6 +868,8 @@ export function App() {
           onLang={setLang}
           onSettings={() => setShowSettings(true)}
           error={error}
+          sync={sync}
+          onSync={() => setShowSync(true)}
           tr={tr}
         />
       </div>
@@ -856,10 +886,36 @@ export function App() {
           onSaveCallouts={(list) => void saveCallouts(list)}
           vaultRoot={vault.root}
           onChangeVault={chooseVault}
+          onOpenSync={() => {
+            setShowSettings(false)
+            setShowSync(true)
+          }}
           onClose={() => setShowSettings(false)}
           config={config}
           templates={templates}
           onSaveVault={saveVaultSettings}
+          tr={tr}
+        />
+      ) : null}
+
+      {showSync ? (
+        <SyncPanel
+          sync={sync}
+          vaultName={vault.root.split(/[\\/]/).filter(Boolean).pop() ?? 'notas'}
+          lang={lang}
+          onClose={() => setShowSync(false)}
+          tr={tr}
+        />
+      ) : null}
+
+      {sync.conflicts ? (
+        <ConflictDialog
+          key={sync.conflicts.map((c) => c.path).join('|')}
+          conflicts={sync.conflicts}
+          busy={sync.busy}
+          onResolve={(r) => void sync.resolve(r)}
+          onAbort={() => void sync.abort()}
+          onClose={sync.closeConflicts}
           tr={tr}
         />
       ) : null}

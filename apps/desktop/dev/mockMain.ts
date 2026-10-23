@@ -250,6 +250,48 @@ function applyMoves(moves: [string, string][]) {
   return { path: moves[0][1], updated: [], moved: moves.map(([from, to]) => ({ from, to })) }
 }
 
+// sync simulado: un remoto cuya URL contiene "conflicto" devuelve conflictos
+const sync = {
+  enabled: false,
+  remote: null as string | null,
+  changes: 2,
+  merging: false,
+  account: null as null | { login: string; name: string; email: null; avatar_url: null },
+  settings: { autosync: false, interval: 10 },
+}
+const syncStatus = () => ({
+  enabled: sync.enabled,
+  branch: 'main',
+  remote: sync.remote,
+  changes: sync.enabled ? sync.changes : 0,
+  ahead: 0,
+  behind: 0,
+  last_commit: sync.enabled ? Date.now() - 3_600_000 : null,
+  merging: sync.merging,
+})
+const syncInfo = () => ({ status: syncStatus(), account: sync.account, device_flow: false, settings: sync.settings })
+const sampleConflicts = () => [
+  {
+    path: 'Otra nota.md',
+    kind: 'text',
+    deleted_by: null,
+    chunks: [
+      { kind: 'same', text: '# Otra nota\n\n', ours: '', theirs: '', base: '' },
+      {
+        kind: 'conflict',
+        text: '',
+        ours: 'Enlazada desde aquí, editada en el portátil.\n',
+        theirs: 'Enlazada desde el móvil con otro texto.\n',
+        base: 'Enlazada desde [[obsidian-completa]].\n',
+      },
+      { kind: 'same', text: '\nUna frase clave para citar. ^clave\n', ours: '', theirs: '', base: '' },
+    ],
+  },
+  { path: '_onyx/assets/images/foto.png', kind: 'binary', deleted_by: null, chunks: [] },
+  { path: 'Carpeta/Sub nota.md', kind: 'deleted', deleted_by: 'theirs', chunks: [] },
+]
+;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
+
 mockWindows('main')
 mockConvertFileSrc('linux')
 mockIPC(
@@ -457,6 +499,51 @@ mockIPC(
         }
         case 'list_snapshots':
           return []
+        case 'sync_info':
+          return syncInfo()
+        case 'sync_init':
+          sync.enabled = true
+          return syncInfo()
+        case 'sync_set_remote':
+          sync.remote = a.url
+          return syncInfo()
+        case 'sync_save_settings':
+          sync.settings = a.settings
+          return syncInfo()
+        case 'sync_now': {
+          if (!sync.enabled) return err('sync_not_repo', 'no es un repositorio')
+          if (sync.remote?.includes('conflicto')) {
+            sync.merging = true
+            return { outcome: 'conflicts', changed: [], conflicts: sampleConflicts(), status: syncStatus() }
+          }
+          sync.changes = 0
+          return { outcome: sync.remote ? 'pushed' : 'committed', changed: [], conflicts: [], status: syncStatus() }
+        }
+        case 'sync_resolve':
+          ;(window as unknown as { __onyxResolutions: unknown }).__onyxResolutions = a.resolutions
+          sync.merging = false
+          sync.changes = 0
+          return { outcome: 'merged', changed: [], conflicts: [], status: syncStatus() }
+        case 'sync_abort':
+          sync.merging = false
+          return syncInfo()
+        case 'github_set_token':
+          if (!String(a.token).startsWith('gh')) return err('sync_auth', 'token no válido')
+          sync.account = { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null }
+          return sync.account
+        case 'github_logout':
+          sync.account = null
+          return null
+        case 'github_repos':
+          return [
+            { full_name: 'demo-onyx/notas', clone_url: 'https://github.com/demo-onyx/notas.git', private: true, default_branch: 'main', updated_at: null },
+            { full_name: 'demo-onyx/conflicto', clone_url: 'https://github.com/demo-onyx/conflicto.git', private: true, default_branch: 'main', updated_at: null },
+            { full_name: 'demo-onyx/web', clone_url: 'https://github.com/demo-onyx/web.git', private: false, default_branch: 'main', updated_at: null },
+          ]
+        case 'github_create_repo':
+          return { full_name: `demo-onyx/${a.name}`, clone_url: `https://github.com/demo-onyx/${a.name}.git`, private: true, default_branch: null, updated_at: null }
+        case 'clone_vault':
+          return { root: '/vault-simulado' }
         default:
           if (cmd.startsWith('plugin:')) return null
           console.warn('[mock] comando sin simular', cmd, a)

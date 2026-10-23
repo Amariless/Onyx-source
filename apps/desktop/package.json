@@ -16,6 +16,7 @@
     "@onyx/i18n": "workspace:*",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-opener": "^2.7.2",
     "@tiptap/core": "^3.31.4",
     "@tiptap/extension-bubble-menu": "3.31.4",
     "@tiptap/extension-code": "3.31.4",
