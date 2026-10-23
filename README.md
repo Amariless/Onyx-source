@@ -66,6 +66,7 @@ pnpm dev                # app de escritorio en desarrollo (tauri dev)
 pnpm web:dev            # UI en el navegador: abrir /dev/mock.html (backend simulado)
 pnpm build              # binarios: AppImage/deb y NSIS/MSI
 pnpm check              # todo: tests + fmt + clippy
+scripts/build-local.sh  # build release instalada: ~/Applications/Onyx.AppImage + lanzador
 ```
 
 ## Estructura
