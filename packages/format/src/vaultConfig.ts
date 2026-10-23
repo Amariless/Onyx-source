@@ -45,6 +45,8 @@ export interface ResolvedConfig {
   templates: TemplatesConfig
   templatesSource: ConfigSource
   sidebar: SidebarConfig
+  /** Páginas favoritas (sección «Favoritos» de la barra lateral), en su orden */
+  favorites: string[]
 }
 
 type Json = Record<string, unknown> | null | undefined
@@ -107,7 +109,9 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
     graph: flag(side, 'graph', true),
     tags: flag(side, 'tags', true),
   }
-  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar }
+  const favs = cfg?.onyx?.favorites
+  const favorites = Array.isArray(favs) ? [...new Set(favs.filter((f): f is string => typeof f === 'string' && f.length > 0))] : []
+  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar, favorites }
 }
 
 /** Ruta de la nota diaria de `date` (p. ej. `Diario/2026-10-22.md`). */

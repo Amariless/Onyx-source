@@ -21,11 +21,13 @@ import {
   Settings,
   Smile,
   SquarePen,
+  Star,
+  StarOff,
   Table2,
   Trash2,
   Waypoints,
 } from 'lucide-react'
-import { ancestorsOf, childFolderOf, type PageNode, type SidebarConfig, type TagCount } from '@onyx/format'
+import { ancestorsOf, childFolderOf, findNode, type PageNode, type SidebarConfig, type TagCount } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 import { PageGlyph, type PageIconData } from '../icons'
 import type { SyncController } from '../useSync'
@@ -52,6 +54,11 @@ interface Props {
   /** Cambiar el icono de una página (abre el selector) */
   onPickIcon: (path: string, anchor: DOMRect) => void
   onCopyLink: (path: string) => void
+  /** Páginas favoritas (sección propia arriba) */
+  favorites: string[]
+  onToggleFavorite: (path: string) => void
+  /** Abre la papelera */
+  onTrash: () => void
   /** Rutas con cambios sin guardar (para el circulito) */
   dirtyPaths: Set<string>
   vaultRoot: string
@@ -107,7 +114,7 @@ function defaultIcon(node: PageNode, open: boolean) {
 export function Sidebar(props: Props) {
   const { projectName, project, tree, icons, selected, view, onSelect, onNew, onDelete, onRename, onHistory, onMovePage } = props
   const { onPickIcon, onCopyLink, dirtyPaths, vaultRoot, sidebar, onSearch, onHome, onJournal, onTasks, onGraph, calendar } = props
-  const { tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
+  const { tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, favorites, onToggleFavorite, onTrash, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
   const sectionsKey = `onyx.sections:${vaultRoot}`
   const [expanded, setExpanded] = useState<Set<string>>(() => load(treeKey, []))
@@ -314,6 +321,11 @@ export function Sidebar(props: Props) {
   }
 
   const tagRows = useMemo(() => tags.slice().sort((a, b) => a.tag.localeCompare(b.tag)), [tags])
+  // las favoritas que existen (una borrada vuelve a aparecer si se restaura)
+  const favoriteNodes = useMemo(
+    () => favorites.map((p) => findNode(tree, p)).filter((n): n is PageNode => n !== null && n.path !== null),
+    [favorites, tree],
+  )
 
   const navItem = (icon: ReactNode, label: string, onClick: () => void, active = false, extra?: ReactNode) => (
     <button type="button" className={`sb-item ${active ? 'is-active' : ''}`} onClick={onClick}>
@@ -417,6 +429,16 @@ export function Sidebar(props: Props) {
       </nav>
 
       <div className="sb-scroll">
+        {favoriteNodes.length > 0 ? (
+          <>
+            {sectionHeader('favorites', 'sidebar.favorites')}
+            {!collapsedSections.has('favorites') ? (
+              <div className="tree" role="tree" onKeyDown={onTreeKey}>
+                {favoriteNodes.map((n) => renderNode(n, 0))}
+              </div>
+            ) : null}
+          </>
+        ) : null}
         {sectionHeader(
           'pages',
           'sidebar.pages',
@@ -464,6 +486,7 @@ export function Sidebar(props: Props) {
 
       <footer className="sb-bottom">
         <SyncRow sync={sync} onOpen={onSync} tr={tr} />
+        {navItem(<Trash2 size={16} />, tr('trash.title'), onTrash)}
         {navItem(<Settings size={16} />, tr('settings.title'), onSettings)}
       </footer>
 
@@ -486,6 +509,10 @@ export function Sidebar(props: Props) {
                   <Smile size={15} /> {tr('icon.change')}
                 </button>
               ) : null}
+              <button role="menuitem" onClick={() => onToggleFavorite(menuNode.path!)}>
+                {favorites.includes(menuNode.path) ? <StarOff size={15} /> : <Star size={15} />}
+                {tr(favorites.includes(menuNode.path) ? 'favorites.remove' : 'favorites.add')}
+              </button>
               <button role="menuitem" onClick={() => onCopyLink(menuNode.path!)}>
                 <Copy size={15} /> {tr('menu.copyLink')}
               </button>

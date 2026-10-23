@@ -11,7 +11,7 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-/** Importar desde Notion («Exportar → Markdown y CSV», .zip o carpeta). */
+/** Importar desde Notion («Markdown y CSV» o «HTML»; .zip, .rar o carpeta). */
 export function ImportDialog({ lang, onDone, onClose, tr }: Props) {
   const [folder, setFolder] = useState('Notion')
   const [busy, setBusy] = useState(false)
@@ -50,7 +50,7 @@ export function ImportDialog({ lang, onDone, onClose, tr }: Props) {
               <input value={folder} onChange={(e) => setFolder(e.target.value)} disabled={busy} />
             </label>
             <div className="import-actions">
-              <button className="btn-primary" disabled={busy} onClick={() => void run(api.chooseZip)}>
+              <button className="btn-primary" disabled={busy} onClick={() => void run(api.chooseArchive)}>
                 {busy ? tr('import.busy') : tr('import.zip')}
               </button>
               <button className="btn-ghost" disabled={busy} onClick={() => void run(api.chooseVaultFolder)}>

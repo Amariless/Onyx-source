@@ -37,15 +37,25 @@ import {
   type VaultInfo,
   type VaultEntry,
   type PageIcon,
+  type TrashEntry,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 
-export type { VaultInfo, VaultEntry, PageIcon }
+export type { VaultInfo, VaultEntry, PageIcon, TrashEntry }
+
+/** Lo que se sabe de una página web enlazada (ver `link_preview.rs`). */
+export interface LinkPreview {
+  title: string | null
+  description: string | null
+}
 
 /** Raíz del vault activo, para resolver rutas de assets (se actualiza al abrir). */
 let vaultRoot = ''
 
 /** Registra la raíz del vault (llamar al abrir/cambiar de vault). */
+/** Raíz del vault abierto (para claves por proyecto, p. ej. en localStorage). */
+export const currentVaultRoot = () => vaultRoot
+
 export function setVaultRoot(root: string) {
   vaultRoot = root.replaceAll('\\', '/').replace(/\/$/, '')
 }
@@ -132,7 +142,7 @@ export const api = {
   searchNotes: (query: string, limit = 50) => invoke<SearchHit[]>('search_notes', { query, limit }),
 
   /** Mueve una nota a la papelera del vault (`.trash/`). Devuelve la ruta destino. */
-  deleteNote: (path: string) => invoke<string>('delete_note', { path }),
+  deleteNote: (path: string, group?: string) => invoke<string>('delete_note', { path, group: group ?? null }),
 
   /** Cambia el título (= nombre de archivo) y reescribe los enlaces que apuntan a la nota. */
   renameNote: (path: string, newTitle: string) => invoke<MoveOutcome>('rename_note', { path, newTitle }),
@@ -146,7 +156,14 @@ export const api = {
   /** Varias notas a la vez (de → a), con los enlaces reescritos y sin dejar carpetas vacías */
   relocateNotes: (moves: [string, string][]) => invoke<MoveOutcome>('relocate_notes', { moves }),
   /** Mueve a la papelera cualquier archivo o carpeta. */
-  trashPath: (path: string) => invoke<string>('trash_path', { path }),
+  trashPath: (path: string, group?: string) => invoke<string>('trash_path', { path, group: group ?? null }),
+  /** Papelera del vault: listar, restaurar (a su ruta original) y borrar para siempre. */
+  listTrash: () => invoke<TrashEntry[]>('list_trash'),
+  restoreTrash: (names: string[]) => invoke<string[]>('restore_trash', { names }),
+  /** `names` vacío = vaciar la papelera */
+  purgeTrash: (names: string[]) => invoke<void>('purge_trash', { names }),
+  /** Título y descripción de una página web (para los marcadores) */
+  linkPreview: (url: string) => invoke<LinkPreview>('link_preview', { url }),
 
   backlinks: (path: string) => invoke<Backlink[]>('backlinks', { path }),
   unlinkedMentions: (path: string) => invoke<MentionHit[]>('unlinked_mentions', { path }),
@@ -209,10 +226,10 @@ export const api = {
   pluginData: (id: string) => invoke<unknown>('plugin_data', { id }),
   savePluginData: (id: string, data: unknown) => invoke<void>('save_plugin_data', { id, data }),
 
-  /** Importa un export de Notion (.zip o carpeta) en una carpeta nueva del vault. */
+  /** Importa un export de Notion (.zip, .rar o carpeta) en una carpeta nueva del vault. */
   importNotion: (source: string, folder: string) => invoke<ImportReport>('import_notion', { source, folder }),
-  chooseZip: async (): Promise<string | null> => {
-    const sel = await open({ multiple: false, filters: [{ name: 'Notion (.zip)', extensions: ['zip'] }] })
+  chooseArchive: async (): Promise<string | null> => {
+    const sel = await open({ multiple: false, filters: [{ name: 'Notion (.zip, .rar)', extensions: ['zip', 'rar'] }] })
     return typeof sel === 'string' ? sel : null
   },
 

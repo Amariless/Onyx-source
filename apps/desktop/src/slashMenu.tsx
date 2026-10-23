@@ -12,6 +12,7 @@ import {
   Image,
   List,
   ListChecks,
+  ListCollapse,
   ListOrdered,
   ListTodo,
   type LucideIcon,
@@ -32,6 +33,7 @@ import {
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
 import { editorActions } from './editorActions'
+import { toggleFocus } from './extensions'
 import { PageGlyph } from './icons'
 
 export interface SlashEntry {
@@ -153,6 +155,18 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       apply: (ed, f, to) => {
         del(ed, f, to)
         ed.chain().focus().toggleBlockquote().run()
+      },
+    },
+    {
+      id: 'toggle',
+      icon: ListCollapse,
+      label: 'slash.toggle',
+      desc: 'slash.toggleDesc',
+      keywords: 'desplegable toggle plegable acordeon details resumen',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        toggleFocus.next = true
+        ed.chain().focus().insertCallout({ variant: 'toggle', fold: '+' }).run()
       },
     },
     {

@@ -4,6 +4,7 @@ import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { splitOfm, type OfmHtml } from './ofm'
+import { parseColorStyle } from './colors'
 import { sortMarks, type DocNode, type Mark, type OnyxBlockAttrs, type OnyxDoc } from './types'
 
 /**
@@ -265,7 +266,8 @@ function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocN
   const out: DocNode[] = []
   for (const item of collapseHtml(splitOfm(children))) {
     if ('onyxGroup' in item) {
-      out.push(...inline(ctx, item.children as PhrasingContent[], pushMark(marks, { type: item.markType })))
+      const mark = item.attrs ? { type: item.markType, attrs: item.attrs } : { type: item.markType }
+      out.push(...inline(ctx, item.children as PhrasingContent[], pushMark(marks, mark)))
       continue
     }
     const child = item as PhrasingContent | OfmInline
@@ -378,14 +380,17 @@ export type OfmInline =
 
 /**
  * HTML inline para lo que Markdown no expresa: `<u>` → underline,
- * `<mark>` (y `==…==`, que ofm.ts traduce a estos marcadores) → highlight.
+ * `<mark>` (y `==…==`, que ofm.ts traduce a estos marcadores) → highlight,
+ * `<span style="color/background-color">` → textColor.
  * Colapsa pares apertura/cierre (hermanos en mdast) en grupos anidados;
  * aperturas sin cierre u otro HTML se conservan como fuente literal.
  */
 interface HtmlGroup {
   readonly onyxGroup: true
   readonly tag: string
-  readonly markType: 'underline' | 'highlight'
+  readonly markType: 'underline' | 'highlight' | 'textColor'
+  /** Color/fondo de un `<span style>` (con su etiqueta original, para reescribirla igual) */
+  readonly attrs?: Record<string, unknown>
   readonly opener: PhrasingContent
   readonly children: Collapsed[]
 }
@@ -408,7 +413,14 @@ function collapseHtml(children: (PhrasingContent | OfmInline)[]): Collapsed[] {
       stack.push({ onyxGroup: true, tag, markType: tag === 'u' ? 'underline' : 'highlight', opener: child, children: [] })
       continue
     }
-    const close = /^<\/(u|mark)\s*>$/i.exec(v)
+    const span = /^<span\s+style\s*=\s*"([^"]*)"\s*>$/i.exec(v)
+    const color = span ? parseColorStyle(span[1]) : null
+    if (color) {
+      const attrs = { ...color, source: child.value }
+      stack.push({ onyxGroup: true, tag: 'span', markType: 'textColor', attrs, opener: child, children: [] })
+      continue
+    }
+    const close = /^<\/(u|mark|span)\s*>$/i.exec(v)
     if (close) {
       const closeTag = close[1].toLowerCase()
       let grp: HtmlGroup | undefined

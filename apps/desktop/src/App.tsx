@@ -12,6 +12,8 @@ import {
   Paperclip,
   Pencil,
   Smile,
+  Star,
+  StarOff,
   Table2,
   Trash2,
   Waypoints,
@@ -75,6 +77,7 @@ import { editorActions } from './editorActions'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
+import { TrashDialog } from './components/TrashDialog'
 import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
@@ -140,7 +143,10 @@ export function App() {
   const [view, setView] = useState<MainView>('home')
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  /** Aviso breve abajo; con `action`, un botón (p. ej. «Deshacer») */
+  const [toast, setToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
+  const toastTimer = useRef<number | undefined>(undefined)
+  const [showTrash, setShowTrash] = useState(false)
   const [editorStatus, setEditorStatus] = useState<EditorStatus>('saved')
   const [reloadSeq, setReloadSeq] = useState(0)
   const [indexing, setIndexing] = useState(false)
@@ -188,9 +194,10 @@ export function App() {
     document.documentElement.lang = lang
   }, [lang])
 
-  const flash = useCallback((text: string) => {
-    setToast(text)
-    window.setTimeout(() => setToast(null), 3500)
+  const flash = useCallback((text: string, action?: { label: string; run: () => void }) => {
+    setToast({ text, action })
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), action ? 7000 : 3500)
   }, [])
 
   const refreshNotes = useCallback(async () => {
@@ -537,10 +544,31 @@ export function App() {
     [flush],
   )
 
+  /** Favoritas (en la configuración del proyecto: viajan con la sincronización). */
+  const saveFavorites = useCallback(
+    async (next: string[]) => {
+      try {
+        await api.writeVaultConfig('onyx', { favorites: next })
+        await refreshConfig()
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [refreshConfig, showError],
+  )
+  const toggleFavorite = useCallback(
+    (path: string) => {
+      const favs = config.favorites
+      void saveFavorites(favs.includes(path) ? favs.filter((p) => p !== path) : [...favs, path])
+    },
+    [config.favorites, saveFavorites],
+  )
+
   /** Tras mover/renombrar: la nota abierta sigue abierta en su ruta nueva. */
   const followMove = useCallback(
     (out: MoveOutcome) => {
       const fix = (p: string | null) => (p ? (out.moved.find((m) => m.from === p)?.to ?? p) : p)
+      if (config.favorites.some((f) => out.moved.some((m) => m.from === f))) void saveFavorites(config.favorites.map((f) => fix(f) ?? f))
       setNav((n) => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) }))
       setRecent((prev) => {
         const next = prev.map((p) => fix(p) ?? p)
@@ -553,10 +581,26 @@ export function App() {
       if (moved) setSelected(moved.to)
       else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
     },
-    [recentKey],
+    [recentKey, config.favorites, saveFavorites],
   )
 
-  /** Borra una página (y sus subpáginas) moviéndolas a la papelera. */
+  /** Devuelve cosas de la papelera a su sitio (Deshacer, vista de la papelera). */
+  const restoreTrash = useCallback(
+    async (names: string[]) => {
+      try {
+        const paths = await api.restoreTrash(names)
+        await refreshNotes()
+        flash(tr('trash.restored', { n: paths.length }))
+        return paths
+      } catch (e) {
+        showError(e)
+        return []
+      }
+    },
+    [refreshNotes, flash, tr, showError],
+  )
+
+  /** Borra una página (y sus subpáginas) moviéndolas a la papelera; se puede deshacer. */
   const deletePage = useCallback(
     async (node: PageNode) => {
       try {
@@ -565,15 +609,25 @@ export function App() {
         const inside = node.path && node.folder === dirOf(node.path)
         const gone = (p: string) => p === node.path || (!!node.folder && p.startsWith(`${node.folder}/`))
         if (current && gone(current)) await go({ view: 'home', path: null, tag: null })
-        if (node.path && !inside) await api.deleteNote(node.path)
-        if (node.folder) await api.trashPath(node.folder)
+        // la página y su carpeta van juntas: se restauran juntas
+        const group = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        const trashed: string[] = []
+        if (node.path && !inside) trashed.push(await api.deleteNote(node.path, group))
+        if (node.folder) trashed.push(await api.trashPath(node.folder, group))
         await refreshNotes()
-        flash(tr('tree.trashed', { name: node.name }))
+        const names = trashed.map((t) => t.replace(/^\.trash\//, ''))
+        flash(tr('tree.trashed', { name: node.name }), {
+          label: tr('trash.undo'),
+          run: () =>
+            void restoreTrash(names).then((paths) => {
+              if (current && gone(current) && paths.length) void selectNote(current)
+            }),
+        })
       } catch (e) {
         showError(e)
       }
     },
-    [refreshNotes, showError, flush, go, flash, tr],
+    [refreshNotes, showError, flush, go, flash, tr, restoreTrash, selectNote],
   )
 
   /** Pide confirmación antes de mandar a la papelera (Supr, menú, comando). */
@@ -1056,6 +1110,7 @@ export function App() {
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
+    { id: 'trash', label: tr('trash.title'), run: () => setShowTrash(true) },
     { id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) },
     ...plugins.commands.map((c) => ({
       id: `plugin:${c.pluginId}:${c.id}`,
@@ -1286,6 +1341,9 @@ export function App() {
           onMovePage={(path, toDir) => void movePage(path, toDir)}
           onPickIcon={(path, anchor) => setIconPick({ path, anchor })}
           onCopyLink={copyLink}
+          favorites={config.favorites}
+          onToggleFavorite={toggleFavorite}
+          onTrash={() => setShowTrash(true)}
           dirtyPaths={dirtyPaths}
           vaultRoot={vault.root}
           sidebar={config.sidebar}
@@ -1366,7 +1424,37 @@ export function App() {
         ) : null}
       </main>
 
-      {toast ? <div className="toast">{toast}</div> : null}
+      {toast ? (
+        <div className={`toast ${toast.action ? 'has-action' : ''}`} role="status">
+          <span>{toast.text}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                const run = toast.action!.run
+                setToast(null)
+                run()
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showTrash ? (
+        <TrashDialog
+          lang={lang}
+          onRestored={(paths) => {
+            void refreshNotes()
+            flash(tr('trash.restored', { n: paths.length }))
+          }}
+          confirm={setConfirmReq}
+          onClose={() => setShowTrash(false)}
+          tr={tr}
+        />
+      ) : null}
 
       {pageMenu && selected ? (
         <PageMenu
@@ -1377,6 +1465,9 @@ export function App() {
             ...(isNote
               ? [{ icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ path: selected, anchor: pageMenu }) }]
               : []),
+            config.favorites.includes(selected)
+              ? { icon: <StarOff size={15} />, label: tr('favorites.remove'), run: () => toggleFavorite(selected) }
+              : { icon: <Star size={15} />, label: tr('favorites.add'), run: () => toggleFavorite(selected) },
             { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
             { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
             ...(isNote ? [{ icon: <Link2 size={15} />, label: tr('refs.mentions'), run: () => setMentionsSeq((s) => s + 1) }] : []),

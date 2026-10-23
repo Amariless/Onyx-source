@@ -166,13 +166,61 @@ fn importa_un_zip_con_zips_dentro_sin_pisar_nada() {
 }
 
 #[test]
-fn sin_markdown_avisa_del_formato() {
+fn sin_paginas_avisa_del_formato() {
     let tmp = TempDir::new().unwrap();
-    fs::write(tmp.path().join("pagina.html"), "<html>").unwrap();
+    fs::write(tmp.path().join("foto.png"), [1, 2]).unwrap();
     let vault = tmp.path().join("v");
     fs::create_dir_all(&vault).unwrap();
     let err = import_notion(tmp.path(), &vault, "Notion").unwrap_err();
-    assert!(err.to_string().contains("Markdown"));
+    assert!(err.to_string().contains("HTML"), "{err}");
+}
+
+/// `tests-data/notion-export.rar` (hecho con `rar a -r`): dos páginas Markdown
+/// y un chat exportado en HTML que enlaza a una de ellas.
+#[test]
+fn importa_un_rar_con_paginas_html() {
+    let tmp = TempDir::new().unwrap();
+    let rar = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-data/notion-export.rar");
+    let vault = tmp.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+
+    let r = import_notion(&rar, &vault, "Notion").unwrap();
+    assert_eq!(r.notes, 3);
+    let n = vault.join("Notion");
+    assert_eq!(read(&n.join("Proyecto.md")), "Ver [[Idea]] y el [[Chat|chat]].\n");
+    let chat = read(&n.join("Chat.md"));
+    assert!(chat.contains("**Tú:** ¿Qué es la [[Idea]]?"), "{chat}");
+    assert!(chat.contains("**Notion AI:** Una página de ejemplo."), "{chat}");
+    assert!(chat.contains("uno") && !chat.contains("color:red"), "{chat}");
+    assert!(!n.join("Chat.html").exists());
+}
+
+#[test]
+fn una_carpeta_con_html_no_se_modifica() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("export");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("Chat.html"), "<p>Hola <em>mundo</em></p>").unwrap();
+    let vault = tmp.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+
+    import_notion(&src, &vault, "Notion").unwrap();
+    assert_eq!(read(&vault.join("Notion/Chat.md")).trim(), "Hola *mundo*");
+    assert!(src.join("Chat.html").exists() && !src.join("Chat.md").exists());
+}
+
+#[test]
+fn enlaces_html_a_md() {
+    assert_eq!(
+        html_links_to_md(
+            "[a](P%20x.html#t) [b](https://x.com/y.html) [c](f.png) [d](adjunto.html)",
+            |p| p == "P%20x.html"
+        ),
+        "[a](P%20x.md#t) [b](https://x.com/y.html) [c](f.png) [d](adjunto.html)"
+    );
+    assert_eq!(enclosed(Path::new("a/../b")), None);
+    assert_eq!(enclosed(Path::new("/etc/x")), None);
+    assert_eq!(enclosed(Path::new("./a/b")), Some(PathBuf::from("a/b")));
 }
 
 #[test]

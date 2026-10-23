@@ -126,7 +126,7 @@ crates/onyx-core    Vault: fs, frontmatter, enlaces, historial
 crates/onyx-assets  Adjuntos: ingest con dedup, renombrado en contexto
 crates/onyx-search  Índice FTS5 (caché por vault)
 crates/onyx-sync    Sync Git (fusión en memoria, diff3), GitHub y llavero
-crates/onyx-import  Importar desde Notion (zip/carpeta → notas, Bases)
+crates/onyx-import  Importar desde Notion (zip/rar/carpeta, Markdown o HTML → notas, Bases)
 themes/         Temas por defecto (sistema de capas)
 ```
 

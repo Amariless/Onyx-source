@@ -1,5 +1,7 @@
-//! Importar desde Notion («Exportar → Markdown y CSV», en .zip o carpeta).
+//! Importar desde Notion («Exportar → Markdown y CSV» o «HTML», en .zip, .rar
+//! o carpeta; con zips/rars dentro).
 //!
+//! - Las páginas HTML (export «HTML», chats exportados…) pasan antes a Markdown.
 //! - Los nombres pierden el id de Notion (`Idea 1a2b…f.md` → `Idea.md`); una
 //!   página con subpáginas queda como `Página.md` + `Página/` (subpáginas de Onyx).
 //! - Los enlaces internos pasan a `[[wikilinks]]`; las imágenes y adjuntos se
@@ -31,14 +33,14 @@ pub struct ImportReport {
     pub warnings: Vec<String>,
 }
 
-/// Importa un export de Notion (`.zip` o carpeta) dentro de `vault/<folder>`
+/// Importa un export de Notion (`.zip`, `.rar` o carpeta) dentro de `vault/<folder>`
 /// (o `<folder> 1`… si ya existe).
 pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<ImportReport> {
     let src = Source::open(source)?;
     let files = list_files(&src.root)?;
     if !files.iter().any(|f| f.ends_with(".md")) {
         return Err(anyhow!(
-            "no hay páginas Markdown: exporta desde Notion como «Markdown y CSV»"
+            "no hay páginas: exporta desde Notion como «Markdown y CSV» o «HTML»"
         ));
     }
     let folder = sanitize_name(folder).unwrap_or_else(|| "Notion".into());
@@ -75,17 +77,44 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
     Ok(report)
 }
 
-// ── origen: carpeta o zip (con zips dentro) ────────────────────────────────
+// ── origen: carpeta, zip o rar (con comprimidos dentro) ─────────────────────
 
 struct Source {
     root: PathBuf,
-    /// Carpeta temporal a borrar al terminar (si era un zip)
+    /// Carpeta temporal a borrar al terminar (si hubo que extraer o convertir)
     temp: Option<PathBuf>,
+}
+
+#[derive(PartialEq)]
+enum Archive {
+    Zip,
+    Rar,
+}
+
+/// Tipo de comprimido por su firma (no por la extensión: Notion y los
+/// navegadores a veces renombran).
+fn archive_kind(path: &Path) -> Option<Archive> {
+    let mut head = [0u8; 7];
+    let n = fs::File::open(path).and_then(|mut f| f.read(&mut head)).ok()?;
+    match &head[..n] {
+        [b'P', b'K', ..] => Some(Archive::Zip),
+        [b'R', b'a', b'r', b'!', 0x1a, 0x07, ..] => Some(Archive::Rar),
+        _ => None,
+    }
+}
+
+fn extract(path: &Path, dest: &Path) -> Result<()> {
+    match archive_kind(path) {
+        Some(Archive::Zip) => unzip(path, dest),
+        Some(Archive::Rar) => unrar(path, dest),
+        None => Err(anyhow!("el archivo no es un .zip ni un .rar válido")),
+    }
 }
 
 impl Source {
     fn open(path: &Path) -> Result<Source> {
-        if path.is_dir() {
+        let has_html = path.is_dir() && find_files(path, &["html", "htm"]).next().is_some();
+        if path.is_dir() && !has_html {
             return Ok(Source {
                 root: path.to_path_buf(),
                 temp: None,
@@ -100,24 +129,26 @@ impl Source {
             root: temp.clone(),
             temp: Some(temp.clone()),
         };
-        unzip(path, &temp)?;
+        if path.is_dir() {
+            // Carpeta con HTML: se convierte sobre una copia, nunca en el original
+            copy_tree(path, &temp)?;
+        } else {
+            extract(path, &temp)?;
+        }
         // Notion parte los exports grandes en zips dentro del zip
-        for _ in 0..2 {
-            let nested: Vec<PathBuf> = walkdir::WalkDir::new(&temp)
-                .into_iter()
-                .filter_map(|e| e.ok())
-                .filter(|e| e.file_type().is_file())
-                .map(|e| e.into_path())
-                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")))
+        for _ in 0..3 {
+            let nested: Vec<PathBuf> = find_files(&temp, &["zip", "rar"])
+                .filter(|p| archive_kind(p).is_some())
                 .collect();
             if nested.is_empty() {
                 break;
             }
             for z in nested {
-                unzip(&z, z.parent().unwrap_or(&temp))?;
+                extract(&z, z.parent().unwrap_or(&temp))?;
                 fs::remove_file(&z)?;
             }
         }
+        html_to_markdown(&temp)?;
         Ok(source)
     }
 }
@@ -128,6 +159,49 @@ impl Drop for Source {
             let _ = fs::remove_dir_all(t);
         }
     }
+}
+
+/// Archivos bajo `root` con alguna de esas extensiones (sin distinguir mayúsculas).
+fn find_files<'a>(root: &Path, exts: &'a [&'a str]) -> impl Iterator<Item = PathBuf> + 'a {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(move |p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
+        })
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(from).into_iter().filter_map(|e| e.ok()) {
+        let Ok(rel) = entry.path().strip_prefix(from) else {
+            continue;
+        };
+        let out = to.join(rel);
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&out)?;
+        } else if entry.file_type().is_file() {
+            fs::copy(entry.path(), &out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Ruta interna de un comprimido, solo si queda dentro de la carpeta destino.
+fn enclosed(rel: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in rel.components() {
+        match c {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!out.as_os_str().is_empty()).then_some(out)
 }
 
 fn unzip(zip_path: &Path, dest: &Path) -> Result<()> {
@@ -153,6 +227,108 @@ fn unzip(zip_path: &Path, dest: &Path) -> Result<()> {
         fs::write(&out, bytes)?;
     }
     Ok(())
+}
+
+fn unrar(rar_path: &Path, dest: &Path) -> Result<()> {
+    let mut archive = unrar::Archive::new(rar_path)
+        .open_for_processing()
+        .map_err(|e| anyhow!("el archivo no es un .rar válido: {e}"))?;
+    while let Some(header) = archive
+        .read_header()
+        .map_err(|e| anyhow!("leyendo el .rar: {e}"))?
+    {
+        let entry = header.entry();
+        if entry.is_encrypted() {
+            return Err(anyhow!("el .rar tiene contraseña: descomprímelo y elige la carpeta"));
+        }
+        // Igual que en el zip: nada de rutas absolutas ni con `..`
+        let out = enclosed(&entry.filename).map(|rel| dest.join(rel));
+        archive = match out {
+            Some(out) if entry.is_file() => {
+                if let Some(dir) = out.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                header.extract_to(&out)
+            }
+            Some(out) => {
+                fs::create_dir_all(&out)?;
+                header.skip()
+            }
+            None => header.skip(),
+        }
+        .map_err(|e| anyhow!("extrayendo del .rar: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Convierte las páginas `.html` en `.md` (mismo nombre) y los enlaces a
+/// páginas `.html` en enlaces `.md`, para que el resto del importador las trate igual
+/// que un export «Markdown y CSV».
+fn html_to_markdown(root: &Path) -> Result<()> {
+    let converter = htmd::HtmlToMarkdown::builder()
+        .skip_tags(vec!["head", "script", "style"])
+        .build();
+    let rel = |p: &Path| p.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let mut converted = 0;
+    for html in find_files(root, &["html", "htm"]).collect::<Vec<_>>() {
+        let md = html.with_extension("md");
+        if md.exists() {
+            continue; // export mixto: manda el Markdown
+        }
+        let text = String::from_utf8_lossy(&fs::read(&html)?).to_string();
+        let markdown = converter
+            .convert(&text)
+            .map_err(|e| anyhow!("convirtiendo {}: {e}", html.display()))?;
+        fs::write(&md, markdown)?;
+        fs::remove_file(&html)?;
+        converted += 1;
+    }
+    if converted == 0 {
+        return Ok(());
+    }
+    for md in find_files(root, &["md"]).collect::<Vec<_>>() {
+        let dir = rel(&md).map(|r| parent_of(&r)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&fs::read(&md)?).to_string();
+        let fixed = html_links_to_md(&text, |target| {
+            let joined = if dir.is_empty() {
+                percent_decode(target)
+            } else {
+                format!("{dir}/{}", percent_decode(target))
+            };
+            // página convertida o, en exports mixtos, ya en Markdown
+            normalize(&joined).is_some_and(|p| root.join(p).with_extension("md").is_file())
+        });
+        if fixed != text {
+            fs::write(&md, fixed)?;
+        }
+    }
+    Ok(())
+}
+
+/// `[x](Pagina%20id.html#a)` → `[x](Pagina%20id.md#a)` cuando `is_page` dice
+/// que ese `.html` era una página convertida (no una URL ni un adjunto).
+fn html_links_to_md(text: &str, is_page: impl Fn(&str) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("](") {
+        out.push_str(&rest[..i + 2]);
+        rest = &rest[i + 2..];
+        let end = rest.find([')', ' ']).unwrap_or(rest.len());
+        let target = &rest[..end];
+        let (path, frag) = target.split_at(target.find('#').unwrap_or(target.len()));
+        let lower = path.to_ascii_lowercase();
+        let is_html = lower.ends_with(".html") || lower.ends_with(".htm");
+        if is_html && !lower.contains("://") && is_page(path) {
+            out.push_str(&path[..path.rfind('.').unwrap_or(path.len())]);
+            out.push_str(".md");
+            out.push_str(frag);
+        } else {
+            out.push_str(target);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Archivos del export (rutas relativas con `/`), sin basura del sistema.

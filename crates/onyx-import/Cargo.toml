@@ -11,6 +11,8 @@ serde = { workspace = true }
 serde_yaml = { workspace = true }
 ts-rs = { workspace = true }
 walkdir = { workspace = true }
+htmd = "0.5"
+unrar = "0.5"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

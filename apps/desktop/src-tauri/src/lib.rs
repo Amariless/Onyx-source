@@ -7,6 +7,7 @@
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
 mod ai;
+mod link_preview;
 mod plugins;
 mod sync;
 
@@ -802,12 +803,17 @@ async fn create_note(
     .await
 }
 
-/// Mueve una nota a la papelera del vault (`.trash/`).
+/// Mueve una nota a la papelera del vault (`.trash/`). `group` une lo que se
+/// borra a la vez (la página y su carpeta), para restaurarlo junto.
 #[tauri::command]
-async fn delete_note(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+async fn delete_note(
+    state: State<'_, AppState>,
+    path: String,
+    group: Option<String>,
+) -> CmdResult<String> {
     let s = state.current()?;
     blocking(move || {
-        let dest = s.vault.delete_note(&path)?;
+        let dest = s.vault.delete_note_grouped(&path, group.as_deref())?;
         s.refresh_files();
         s.unindex(&path);
         Ok(dest)
@@ -971,7 +977,11 @@ async fn relocate_notes(
 
 /// Mueve a `.trash/` un archivo cualquiera o una carpeta entera.
 #[tauri::command]
-async fn trash_path(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+async fn trash_path(
+    state: State<'_, AppState>,
+    path: String,
+    group: Option<String>,
+) -> CmdResult<String> {
     let s = state.current()?;
     blocking(move || {
         let notes: Vec<String> = s
@@ -979,12 +989,67 @@ async fn trash_path(state: State<'_, AppState>, path: String) -> CmdResult<Strin
             .into_iter()
             .filter(|f| f == &path || f.starts_with(&format!("{path}/")))
             .collect();
-        let dest = s.vault.trash(&path)?;
+        let dest = s.vault.trash_grouped(&path, group.as_deref())?;
         s.refresh_files();
         for n in notes {
             s.unindex(&n);
         }
         Ok(dest)
+    })
+    .await
+}
+
+/// Lo que hay en la papelera del vault.
+#[tauri::command]
+async fn list_trash(state: State<'_, AppState>) -> CmdResult<Vec<onyx_core::TrashEntry>> {
+    let s = state.current()?;
+    blocking(move || Ok(s.vault.list_trash()?)).await
+}
+
+/// Restaura de la papelera (a su ruta original) y devuelve las rutas nuevas.
+#[tauri::command]
+async fn restore_trash(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    names: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    let s = state.current()?;
+    blocking(move || {
+        let mut restored = Vec::new();
+        for name in &names {
+            restored.push(s.vault.restore_trash(name)?);
+        }
+        s.refresh_files();
+        let added: Vec<String> = s
+            .files()
+            .into_iter()
+            .filter(|f| {
+                restored
+                    .iter()
+                    .any(|r| f == r || f.starts_with(&format!("{r}/")))
+            })
+            .collect();
+        for rel in added.iter().filter(|r| is_note(std::path::Path::new(r))) {
+            s.index_note(rel);
+        }
+        let _ = app.emit("vault-changed", ChangedNotes { paths: added });
+        Ok(restored)
+    })
+    .await
+}
+
+/// Borra para siempre de la papelera (`names` vacío = vaciarla entera).
+#[tauri::command]
+async fn purge_trash(state: State<'_, AppState>, names: Vec<String>) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        if names.is_empty() {
+            s.vault.empty_trash()?;
+        }
+        for name in &names {
+            s.vault.purge_trash(name)?;
+        }
+        Ok(())
     })
     .await
 }
@@ -1427,6 +1492,10 @@ pub fn run() {
             move_page,
             relocate_notes,
             trash_path,
+            list_trash,
+            restore_trash,
+            purge_trash,
+            link_preview::link_preview,
             backlinks,
             unlinked_mentions,
             link_mention,

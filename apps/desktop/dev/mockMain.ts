@@ -294,6 +294,9 @@ const sampleConflicts = () => [
 ]
 ;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
 
+// papelera: lo borrado guarda sus archivos para poder restaurarlos
+const trash = new Map<string, { original: string; deleted: string; group: string | null; files: Map<string, string>; dir: boolean }>()
+
 // plugin de ejemplo (docs/ejemplo-plugin), activado
 const plugins = { enabled: new Set(['contador']), data: null as unknown }
 const pluginList = () => [
@@ -375,9 +378,48 @@ mockIPC(
         }
         case 'delete_note':
         case 'trash_path': {
-          for (const f of [...files.keys()]) if (f === a.path || f.startsWith(`${a.path}/`)) files.delete(f)
-          return `.trash/${a.path}`
+          const base = String(a.path).split('/').pop()!
+          let name = base
+          for (let n = 1; trash.has(name); n++) name = base.replace(/(\.\w+)?$/, (ext) => ` ${n}${ext}`)
+          const moved = new Map<string, string>()
+          for (const f of [...files.keys()]) {
+            if (f === a.path || f.startsWith(`${a.path}/`)) {
+              moved.set(f.slice(String(a.path).length), files.get(f)!)
+              files.delete(f)
+            }
+          }
+          trash.set(name, { original: a.path, deleted: new Date().toISOString(), group: a.group ?? null, files: moved, dir: cmd === 'trash_path' && !String(a.path).match(/\.(md|base)$/) })
+          return `.trash/${name}`
         }
+        case 'list_trash':
+          return [...trash.entries()]
+            .map(([name, t]) => ({
+              name,
+              original: t.original,
+              deleted: t.deleted,
+              is_dir: t.dir,
+              group: t.group,
+              notes: [...t.files.keys()].filter((k) => k.endsWith('.md') || (k === '' && name.endsWith('.md'))).length,
+            }))
+            .sort((x, y) => y.deleted.localeCompare(x.deleted))
+        case 'restore_trash':
+          return (a.names as string[]).map((name) => {
+            const t = trash.get(name)
+            if (!t) throw new Error(name)
+            let target = t.original
+            for (let n = 1; files.has(target) || [...files.keys()].some((f) => f.startsWith(`${target}/`)); n++) {
+              target = t.original.replace(/(\.\w+)?$/, (ext: string) => ` ${n}${ext}`)
+            }
+            for (const [rest, text] of t.files) files.set(`${target}${rest}`, text)
+            trash.delete(name)
+            return target
+          })
+        case 'purge_trash':
+          if ((a.names as string[]).length === 0) trash.clear()
+          for (const name of a.names as string[]) trash.delete(name)
+          return null
+        case 'link_preview':
+          return { title: 'Ejemplo de página web', description: 'Descripción de la página, leída de sus metadatos.' }
         case 'rename_note': {
           const ext = a.path.endsWith('.base') ? 'base' : 'md'
           const next = `${dirOf(a.path) ? `${dirOf(a.path)}/` : ''}${a.newTitle}.${ext}`

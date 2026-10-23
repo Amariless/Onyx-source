@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Code, Highlighter, Link, Sparkles } from 'lucide-react'
+import { Baseline, ChevronDown, Code, Highlighter, Link, Sparkles } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
 import { editorActions } from '../editorActions'
+import { applyColor, ColorPalette, colorsAt } from '../textColor'
 
 interface Props {
   editor: Editor
@@ -11,11 +12,12 @@ interface Props {
 }
 
 /**
- * Menú flotante al seleccionar texto (como Notion): formato inline, enlace
- * web y "enlazar a nota" (convierte la selección en `[[wikilink]]`).
+ * Menú flotante al seleccionar texto (como Notion): formato inline, color,
+ * enlace web y "enlazar a nota" (convierte la selección en `[[wikilink]]`).
  */
 export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
+  const [palette, setPalette] = useState(false)
 
   const mark = (name: string, label: I18nKey, glyph: ReactNode, toggle: () => void, className = '') => (
     <button
@@ -58,7 +60,7 @@ export function FormatMenu({ editor, tr }: Props) {
         // solo con texto seleccionado (no imágenes ni chips sueltos)
         return state.doc.textBetween(from, to).trim().length > 0
       }}
-      options={{ placement: 'top', offset: 8 }}
+      options={{ placement: 'top', offset: 8, onHide: () => setPalette(false) }}
     >
       {linking !== null ? (
         <input
@@ -87,6 +89,31 @@ export function FormatMenu({ editor, tr }: Props) {
           {mark('strike', 'toolbar.strike', 'S', () => editor.chain().focus().toggleStrike().run(), 'is-strike')}
           {mark('code', 'toolbar.code', <Code size={15} />, () => editor.chain().focus().toggleCode().run())}
           {mark('highlight', 'toolbar.highlight', <Highlighter size={15} />, () => editor.chain().focus().toggleHighlight().run(), 'is-highlight')}
+          <span className="format-color">
+            <button
+              type="button"
+              className={`format-btn format-color-btn ${palette ? 'is-active' : ''}`}
+              title={tr('color.title')}
+              aria-expanded={palette}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setPalette((p) => !p)}
+            >
+              <Baseline size={15} />
+              <ChevronDown size={12} />
+            </button>
+            {palette ? (
+              <span className="format-color-pop">
+                <ColorPalette
+                  current={colorsAt(editor)}
+                  onPick={(kind, name) => {
+                    const { from, to } = editor.state.selection
+                    applyColor(editor, from, to, kind, name)
+                  }}
+                  tr={tr}
+                />
+              </span>
+            ) : null}
+          </span>
           <span className="format-sep" />
           {mark('link', 'bubble.link', <Link size={15} />, () =>
             setLinking((editor.getAttributes('link').href as string | undefined) ?? ''),

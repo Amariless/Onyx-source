@@ -9,7 +9,7 @@ import { DOMSerializer } from '@tiptap/pm/model'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
 import { common, createLowlight } from 'lowlight'
-import { useState, type JSX } from 'react'
+import { useEffect, useRef, useState, type JSX } from 'react'
 import { BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
 import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
@@ -19,11 +19,12 @@ import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from '
 import { usePlugins } from './plugins/host'
 import { PageGlyph } from './icons'
 import { PluginBlockView } from './plugins/PluginBlock'
+import { webEmbedOf } from './webEmbed'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     callout: {
-      insertCallout: (attrs: { variant: string; title?: string | null }) => ReturnType
+      insertCallout: (attrs: { variant: string; title?: string | null; fold?: '+' | '-' | null }) => ReturnType
     }
   }
 }
@@ -133,7 +134,7 @@ export const Callout = Node.create({
         ({ commands }) =>
           commands.insertContent({
             type: this.name,
-            attrs: { variant: attrs.variant, title: attrs.title ?? null },
+            attrs: { variant: attrs.variant, title: attrs.title ?? null, fold: attrs.fold ?? null },
             content: [{ type: 'paragraph' }],
           }),
     }
@@ -203,8 +204,28 @@ function removeColumn(editor: NodeViewProps['editor'], pos: number) {
   editor.view.dispatch(tr)
 }
 
+/** El próximo desplegable que se cree (`/desplegable`) empieza con el cursor en su título. */
+export const toggleFocus = { next: false }
+
 function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
   const { tr, callouts } = useEditorEnv()
+  const isToggle = String(node.attrs.variant ?? '').toLowerCase() === 'toggle'
+  const titleRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (isToggle && toggleFocus.next) {
+      toggleFocus.next = false
+      titleRef.current?.focus()
+    }
+    // solo al montar
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  /** Intro en el título: a escribir dentro del desplegable (abierto). */
+  const enterBody = () => {
+    const at = typeof getPos === 'function' ? getPos() : undefined
+    if (typeof at !== 'number') return
+    if (fold === '-') updateAttributes({ fold: '+' })
+    editor.chain().focus().setTextSelection(at + 2).run()
+  }
   const pos = typeof getPos === 'function' ? getPos() : undefined
   const inColumns = typeof pos === 'number' && pos > 0 && isColumns(editor.state.doc.resolve(pos).parent.attrs.variant)
   const blank = String(node.attrs.variant ?? '').toLowerCase() === 'blank'
@@ -218,6 +239,39 @@ function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeV
     setPicking(false)
     const upper = variant === variant.toUpperCase() && /[A-Z]/.test(variant)
     updateAttributes({ variant: upper ? id.toUpperCase() : id })
+  }
+  if (isToggle) {
+    return (
+      <NodeViewWrapper data-callout="toggle" className={`toggle-block ${selected ? 'is-selected' : ''} ${fold === '-' ? 'is-folded' : ''}`}>
+        <div className="callout-header toggle-header" contentEditable={false}>
+          <button
+            type="button"
+            className="toggle-chevron"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => updateAttributes({ fold: fold === '-' ? '+' : '-' })}
+            aria-expanded={fold !== '-'}
+            title={tr(fold === '-' ? 'toggle.open' : 'toggle.close')}
+          >
+            <ChevronRight size={16} />
+          </button>
+          <input
+            ref={titleRef}
+            className="callout-title toggle-title"
+            type="text"
+            placeholder={tr('toggle.placeholder')}
+            value={(node.attrs.title as string | null) ?? ''}
+            onChange={(e) => updateAttributes({ title: e.target.value || null })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                enterBody()
+              }
+            }}
+          />
+        </div>
+        <NodeViewContent className="callout-body toggle-body" />
+      </NodeViewWrapper>
+    )
   }
   return (
     <NodeViewWrapper
@@ -331,11 +385,26 @@ export const OnyxImage = Image.extend({
 function MediaView({ node, selected }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const src = String(node.attrs.src ?? '')
+  const web = /^https?:/i.test(src) ? webEmbedOf(src) : null
+  if (web?.kind === 'frame') {
+    return (
+      <NodeViewWrapper as="span" className={`media media-frame ${selected ? 'is-selected' : ''}`}>
+        <iframe
+          src={web.src}
+          title={String(node.attrs.alt || web.provider)}
+          allow="encrypted-media; picture-in-picture; fullscreen"
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+          loading="lazy"
+        />
+      </NodeViewWrapper>
+    )
+  }
   const rel = resolveFrom(env.notePath, src)
   const url = assetUrl(src, env.notePath, env.fileSet)
   return (
     <NodeViewWrapper as="span" className={`media ${selected ? 'is-selected' : ''}`}>
-      <Media kind={fileKind(rel ?? src)} url={url} name={String(node.attrs.alt || baseName(rel ?? src))} />
+      <Media kind={web?.kind ?? fileKind(rel ?? src)} url={url} name={String(node.attrs.alt || baseName(rel ?? src))} />
     </NodeViewWrapper>
   )
 }
@@ -475,7 +544,10 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
     <NodeViewWrapper
       as="span"
       className={`wikilink ${resolved ? '' : 'is-missing'} ${selected ? 'is-selected' : ''}`}
-      title={resolved ? (resolved === env.notePath ? target : noteName(resolved)) : env.tr('link.create', { name: file })}
+      // las notas enlazadas se previsualizan al pasar el ratón (NoteEditor)
+      data-preview={resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? resolved : undefined}
+      data-section={target.includes('#') ? target.slice(target.indexOf('#')) : undefined}
+      title={resolved ? undefined : env.tr('link.create', { name: file })}
       onClick={(e: React.MouseEvent) => {
         e.preventDefault()
         env.openLink(target)

@@ -35,7 +35,7 @@ export interface OnyxBlockAttrs {
  * Orden canónico de las marcas (de fuera hacia dentro). El parser lo aplica y
  * el serializador anida en este orden, así parse(serialize(doc)) es estable.
  */
-export const MARK_ORDER = ['link', 'highlight', 'underline', 'strike', 'bold', 'italic', 'code']
+export const MARK_ORDER = ['link', 'textColor', 'highlight', 'underline', 'strike', 'bold', 'italic', 'code']
 
 export function sortMarks(marks: Mark[]): Mark[] {
   return [...marks].sort((a, b) => MARK_ORDER.indexOf(a.type) - MARK_ORDER.indexOf(b.type))

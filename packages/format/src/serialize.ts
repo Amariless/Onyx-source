@@ -2,6 +2,7 @@ import type { BlockContent, List, ListItem, PhrasingContent, Root, RootContent, 
 import { unified } from 'unified'
 import remarkStringify from 'remark-stringify'
 import remarkGfm from 'remark-gfm'
+import { colorSpan, parseColorStyle, type ColorStyle } from './colors'
 import { parseWithBlocks } from './parse'
 import { MARK_ORDER, type DocNode, type Mark, type OnyxDoc } from './types'
 
@@ -502,6 +503,7 @@ function leafOf(node: DocNode): PhrasingContent | null {
 
 function sameMark(a: Mark, b: Mark): boolean {
   if (a.type !== b.type) return false
+  if (a.type === 'textColor') return (a.attrs?.color ?? null) === (b.attrs?.color ?? null) && (a.attrs?.bg ?? null) === (b.attrs?.bg ?? null)
   if (a.type !== 'link') return true
   return a.attrs?.href === b.attrs?.href && (a.attrs?.title ?? null) === (b.attrs?.title ?? null)
 }
@@ -532,6 +534,15 @@ function wrap(mark: Mark, children: PhrasingContent[]): PhrasingContent[] {
       return [raw('=='), ...children, raw('==')]
     case 'underline':
       return [raw('<u>'), ...children, raw('</u>')]
+    case 'textColor': {
+      const style: ColorStyle = { color: (mark.attrs?.color as string | null) ?? null, bg: (mark.attrs?.bg as string | null) ?? null }
+      if (!style.color && !style.bg) return children
+      // la etiqueta leída del archivo se reescribe igual si el color no cambió
+      const source = mark.attrs?.source as string | null | undefined
+      const parsed = source ? parseColorStyle(/style\s*=\s*"([^"]*)"/i.exec(source)?.[1] ?? '') : null
+      const same = parsed && parsed.color === style.color && parsed.bg === style.bg
+      return [raw(same ? source! : colorSpan(style)), ...children, raw('</span>')]
+    }
     default:
       return children
   }

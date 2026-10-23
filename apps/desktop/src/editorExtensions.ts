@@ -22,6 +22,9 @@ import {
   Wikilink,
 } from './extensions'
 import { BlockShortcuts } from './blocks'
+import { BlockBackground, TextColor } from './textColor'
+import { HeadingFold } from './fold'
+import { Bookmarks } from './bookmarks'
 import { ClickActions } from './editorActions'
 import { TasksFormat } from './taskExt'
 import { LinkSuggest } from './linkSuggest'
@@ -40,6 +43,8 @@ export function editorExtensions(lang: Lang): Extensions {
     OnyxCode,
     OnyxHardBreak,
     Highlight,
+    TextColor,
+    BlockBackground,
     OnyxImage,
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -57,6 +62,8 @@ export function editorExtensions(lang: Lang): Extensions {
     RawInline,
     RawBlock,
     BlockShortcuts,
+    HeadingFold.configure({ labels: { fold: t(lang, 'fold.fold'), unfold: t(lang, 'fold.unfold') } }),
+    Bookmarks,
     TasksFormat,
     ClickActions,
     LinkSuggest,

@@ -53,7 +53,7 @@ export function Transclusion({ path, subpath, label }: { path: string; subpath: 
   )
 }
 
-function EmbeddedNote({ md, path }: { md: string; path: string }): JSX.Element {
+export function EmbeddedNote({ md, path }: { md: string; path: string }): JSX.Element {
   const env = useEditorEnv()
   const doc = useMemo(() => parseMarkdown(md), [md])
   const editor = useEditor(

@@ -12,9 +12,11 @@ pub mod history;
 pub mod links;
 pub mod names;
 pub mod text;
+mod trash;
 
 pub use error::VaultError;
 pub use names::{sanitize_name, unique_name};
+pub use trash::{TrashEntry, TRASH_INDEX};
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
@@ -306,31 +308,17 @@ impl Vault {
         self.trash(rel)
     }
 
-    /// Mueve un archivo o una carpeta entera a `.trash/` (con nombre único).
-    pub fn trash(&self, rel: &str) -> Result<String> {
-        let path = self.resolve(rel)?;
-        if !path.exists() {
+    /// Como [`Vault::delete_note`], marcando lo que se borra a la vez.
+    pub fn delete_note_grouped(&self, rel: &str, group: Option<&str>) -> Result<String> {
+        if !self.resolve(rel)?.is_file() {
             bail!(VaultError::NotFound(rel.to_string()));
         }
-        if is_hidden_rel(rel) {
-            bail!(VaultError::InvalidPath(rel.to_string()));
-        }
-        let trash = self.root.join(TRASH_DIR);
-        fs::create_dir_all(&trash)?;
-        let name = links::base_name(rel);
-        let dest_name = if path.is_dir() {
-            unique_name(name, "", |n| trash.join(n).exists())
-        } else {
-            let (stem, ext) = match name.rfind('.') {
-                Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
-                _ => (name, ""),
-            };
-            unique_name(stem, ext, |n| trash.join(n).exists())
-        };
-        fs::rename(&path, trash.join(&dest_name))
-            .with_context(|| format!("no se pudo mover {rel} a la papelera"))?;
-        self.remove_empty_dirs(dir_of(rel));
-        Ok(format!("{TRASH_DIR}/{dest_name}"))
+        self.trash_grouped(rel, group)
+    }
+
+    /// Mueve un archivo o una carpeta entera a `.trash/` (con nombre único).
+    pub fn trash(&self, rel: &str) -> Result<String> {
+        self.trash_grouped(rel, None)
     }
 
     /// Carpeta de subpáginas de una nota ("folder note"), si existe:
@@ -1192,6 +1180,49 @@ mod tests {
             err.downcast_ref::<VaultError>().map(VaultError::code),
             Some("not_found")
         );
+    }
+
+    #[test]
+    fn la_papelera_restaura_donde_estaba() {
+        let (_t, v) = vault();
+        put(&v, "Proyecto/Idea.md", "idea");
+        put(&v, "Proyecto/Idea/Sub.md", "sub");
+        put(&v, "Otra.md", "x");
+        let a = v.delete_note_grouped("Proyecto/Idea.md", Some("g1")).unwrap();
+        let b = v.trash_grouped("Proyecto/Idea", Some("g1")).unwrap();
+        assert_eq!((a.as_str(), b.as_str()), (".trash/Idea.md", ".trash/Idea"));
+        v.delete_note("Otra.md").unwrap();
+        // una nota mandada a la papelera por otra app (Obsidian): sin índice
+        fs::write(v.root().join(".trash/Suelta.md"), "s").unwrap();
+
+        let list = v.list_trash().unwrap();
+        let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names.len(), 4, "{names:?}");
+        let idea = list.iter().find(|e| e.name == "Idea").unwrap();
+        assert!(idea.is_dir && idea.notes == 1 && idea.group.as_deref() == Some("g1"));
+        assert_eq!(idea.original.as_deref(), Some("Proyecto/Idea"));
+        let suelta = list.iter().find(|e| e.name == "Suelta.md").unwrap();
+        assert!(suelta.original.is_none() && suelta.deleted.is_none());
+        assert_eq!(list.last().unwrap().name, "Suelta.md");
+
+        // vuelve a su carpeta (que se había borrado al quedar vacía)
+        assert_eq!(v.restore_trash("Idea.md").unwrap(), "Proyecto/Idea.md");
+        assert_eq!(v.restore_trash("Idea").unwrap(), "Proyecto/Idea");
+        assert_eq!(fs::read_to_string(v.root().join("Proyecto/Idea/Sub.md")).unwrap(), "sub");
+        // si el sitio está ocupado, con otro nombre
+        put(&v, "Otra.md", "nueva");
+        assert_eq!(v.restore_trash("Otra.md").unwrap(), "Otra 1.md");
+        assert_eq!(v.restore_trash("Suelta.md").unwrap(), "Suelta.md");
+        assert!(v.list_trash().unwrap().is_empty());
+
+        v.delete_note("Otra 1.md").unwrap();
+        v.purge_trash("Otra 1.md").unwrap();
+        v.delete_note("Suelta.md").unwrap();
+        v.empty_trash().unwrap();
+        assert!(v.list_trash().unwrap().is_empty());
+        for bad in ["../x", ".onyx-trash.json", "a/b", "no-existe"] {
+            assert!(v.restore_trash(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

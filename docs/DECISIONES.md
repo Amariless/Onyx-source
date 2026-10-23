@@ -190,6 +190,11 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   se repite o ya existía), cada base de datos → `.base` con sus columnas, y las
   propiedades de cada fila → frontmatter tipado (casillas, números, fechas,
   relaciones como enlaces, etiquetas como lista).
+  También acepta **.rar** (crate `unrar`, que compila el UnRAR de rarlab: solo
+  extrae; rutas con `..` o absolutas se descartan como en el zip) y páginas
+  **HTML** (export «HTML» o chats exportados): se pasan a Markdown con `htmd`
+  antes de nada y sus enlaces `.html` se reescriben a `.md`. El tipo de
+  comprimido se detecta por la firma, no por la extensión.
 - **Actualizaciones**: `tauri-plugin-updater` con firma. La clave privada vive
   fuera del repo (`~/.tauri/onyx-updater.key`; en CI, secreto
   `TAURI_SIGNING_PRIVATE_KEY`) y la pública en `tauri.conf.json`. El canal

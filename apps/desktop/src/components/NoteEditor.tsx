@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { EditorEvents } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import { LayoutGrid, ListPlus, Smile, TextQuote } from 'lucide-react'
 import {
@@ -17,13 +18,14 @@ import {
   type PropType,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
-import { api, errorText } from '../api'
+import { api, currentVaultRoot, errorText } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
 import { editorActions } from '../editorActions'
+import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
 import type { CalloutType } from '../callouts'
 import type { AiBridge } from '../ai'
 import type { QueryActions } from '../queryData'
@@ -33,6 +35,9 @@ import { IconPicker } from './IconPicker'
 import { FormatMenu } from './FormatMenu'
 import { KanbanView } from './KanbanView'
 import { LinkedRefs } from './LinkedRefs'
+import { LinkHoverPreview } from './LinkPreview'
+import { PageOutline } from './PageOutline'
+import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
 import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
 
 /** Documento ProseMirror (inmutable). */
@@ -94,6 +99,28 @@ export type InsertTemplate = (body: string, frontmatter: Record<string, unknown>
 export const CURSOR_MARK = '\uE002'
 
 const readNoteBody = (path: string) => api.readNote(path).then((n) => n.body)
+
+/** Una URL web sola (lo que se pega para enlazar, marcar o incrustar). */
+const WEB_URL = /^https?:\/\/[^\s<>"]+$/i
+
+/** Títulos plegados de cada nota (estado de la vista, en este equipo). */
+const foldKeyOf = (path: string) => `onyx.fold:${currentVaultRoot()}:${path}`
+function loadFolds(path: string): number[] {
+  try {
+    const raw = localStorage.getItem(foldKeyOf(path))
+    return raw ? (JSON.parse(raw) as number[]) : []
+  } catch {
+    return []
+  }
+}
+function saveFolds(path: string, folds: number[]) {
+  try {
+    if (folds.length) localStorage.setItem(foldKeyOf(path), JSON.stringify(folds))
+    else localStorage.removeItem(foldKeyOf(path))
+  } catch {
+    // sin almacenamiento: el plegado dura lo que la sesión
+  }
+}
 
 /** Nombres genéricos del portapapeles ("image.png") → nombre con fecha. */
 function pastedName(file: File, prefix: string): string {
@@ -185,6 +212,9 @@ export function NoteEditor(props: Props) {
 
   const editorRef = useRef<Editor | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  /** URL recién pegada en una línea vacía: menú enlace / marcador / incrustar */
+  const [pastedLink, setPastedLink] = useState<PastedLink | null>(null)
+  const closePastedLink = useCallback(() => setPastedLink(null), [])
 
   // ── guardado ───────────────────────────────────────────────────────────
 
@@ -369,8 +399,26 @@ export function NoteEditor(props: Props) {
           for (const file of Array.from(data.files)) void insertAssetFile(ed, file)
           return true
         }
-        // Markdown pegado (de Obsidian, VS Code, un .md…) → bloques con formato real
         const text = data.getData('text/plain')
+        const url = text.trim()
+        if (WEB_URL.test(url) && !view.state.selection.$from.parent.type.spec.code) {
+          const { selection } = view.state
+          // con texto seleccionado: ese texto pasa a ser el enlace
+          if (!selection.empty) {
+            ed.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
+            return true
+          }
+          const $from = selection.$from
+          const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0 && $from.depth >= 1
+          const pos = emptyLine ? $from.before() : -1
+          ed.chain().focus().insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run()
+          if (emptyLine) {
+            const coords = view.coordsAtPos(view.state.selection.from)
+            setPastedLink({ url, pos, x: coords.left, y: coords.bottom + 6 })
+          }
+          return true
+        }
+        // Markdown pegado (de Obsidian, VS Code, un .md…) → bloques con formato real
         const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
         if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
           ed.chain().focus().insertContent(parseMarkdown(text).content).run()
@@ -430,6 +478,8 @@ export function NoteEditor(props: Props) {
       .then(() => {
         onStatus('saved')
         setReady(true)
+        const folds = loadFolds(path)
+        if (folds.length) setFoldedIndexes(editor.view, folds)
       })
       .catch((e) => console.error('onyx: error leyendo nota', e))
   }, [editor, loadFromDisk, onStatus])
@@ -454,6 +504,24 @@ export function NoteEditor(props: Props) {
       window.setTimeout(() => onStatus('saved'), 2000)
     })().catch((e) => console.error('onyx: error recargando nota', e))
   }, [reloadSeq, editor, path, onStatus, loadFromDisk])
+
+  // Los títulos plegados se recuerdan (por su orden en la nota)
+  useEffect(() => {
+    if (!editor) return
+    let last = JSON.stringify(foldedIndexes(editor.state))
+    const onTx = ({ transaction }: EditorEvents['transaction']) => {
+      if (!transaction.getMeta(foldKey) || !ready) return
+      const now = foldedIndexes(editor.state)
+      const text = JSON.stringify(now)
+      if (text === last) return
+      last = text
+      saveFolds(path, now)
+    }
+    editor.on('transaction', onTx)
+    return () => {
+      editor.off('transaction', onTx)
+    }
+  }, [editor, path, ready])
 
   // Autoguardado con debounce.
   useEffect(() => {
@@ -786,6 +854,11 @@ export function NoteEditor(props: Props) {
           )}
         </div>
         {kanban ? null : <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />}
+        {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
+        <LinkHoverPreview wrapRef={wrapRef} />
+        {pastedLink && editor ? (
+          <PasteLinkMenu editor={editor} link={pastedLink} onClose={closePastedLink} tr={tr} />
+        ) : null}
         {slash && editor ? (
           <SlashMenuView
             x={slash.x}

@@ -2,7 +2,19 @@
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseMarkdown, serializeMarkdown, type OnyxDoc } from '@onyx/format'
-import { blockAt, deleteBlock, duplicateBlock, moveBlock, turnInto } from './blocks'
+import {
+  blockAt,
+  BlockSelection,
+  deleteBlock,
+  duplicateBlock,
+  duplicateBlocks,
+  moveBlock,
+  moveBlocks,
+  selectBlocks,
+  selectedBlocks,
+  turnInto,
+  turnIntoBlocks,
+} from './blocks'
 import { editorExtensions } from './editorExtensions'
 
 let editor: Editor | null = null
@@ -65,5 +77,48 @@ describe('bloques', () => {
     const ed = open('- a\n- b\n- c\n')
     moveBlock(ed, blockAt(ed.state, posOf(ed, 'c'))!, -1)
     expect(md(ed)).toBe('- a\n- c\n- b\n')
+  })
+
+  it('selección de varios bloques: duplicar, mover, convertir, copiar y borrar', () => {
+    const ed = open('uno\n\ndos\n\ntres\n\ncuatro\n')
+    const start = (t: string) => blockAt(ed.state, posOf(ed, t))!.pos
+    expect(selectBlocks(ed, start('dos'), start('tres'))).toBe(true)
+    expect(ed.state.selection).toBeInstanceOf(BlockSelection)
+    expect(selectedBlocks(ed.state).map((b) => b.node.textContent)).toEqual(['dos', 'tres'])
+    // copiar: el contenido de la selección son los bloques enteros
+    const copied = ed.state.selection.content().content
+    expect(copied.childCount).toBe(2)
+
+    duplicateBlocks(ed, selectedBlocks(ed.state))
+    expect(md(ed)).toBe('uno\n\ndos\n\ntres\n\ndos\n\ntres\n\ncuatro\n')
+    // la copia queda seleccionada
+    const sel = ed.state.selection as BlockSelection
+    expect(sel.blocks().map((b) => b.pos)).toEqual([sel.from, sel.from + sel.blocks()[0].node.nodeSize])
+    expect(sel.from).toBeGreaterThan(start('tres'))
+
+    moveBlocks(ed, selectedBlocks(ed.state), 1)
+    expect(md(ed)).toBe('uno\n\ndos\n\ntres\n\ncuatro\n\ndos\n\ntres\n')
+    expect(ed.state.selection).toBeInstanceOf(BlockSelection)
+    expect(moveBlocks(ed, selectedBlocks(ed.state), 1)).toBe(false)
+
+    turnIntoBlocks(ed, selectedBlocks(ed.state), 'bullet')
+    expect(md(ed)).toBe('uno\n\ndos\n\ntres\n\ncuatro\n\n- dos\n- tres\n')
+
+    selectBlocks(ed, start('uno'), start('tres'))
+    ed.view.dispatch(ed.state.tr.deleteSelection())
+    expect(md(ed)).toBe('cuatro\n\n- dos\n- tres\n')
+  })
+
+  it('solo se seleccionan bloques hermanos', () => {
+    const ed = open('a\n\n- b\n- c\n')
+    const item = blockAt(ed.state, posOf(ed, 'b'))!.pos
+    expect(BlockSelection.create(ed.state.doc, 0, item)).toBeNull()
+    expect(BlockSelection.create(ed.state.doc, item, blockAt(ed.state, posOf(ed, 'c'))!.pos)).not.toBeNull()
+  })
+
+  it('convertir en desplegable', () => {
+    const ed = open('hola\n')
+    turnInto(ed, blockAt(ed.state, posOf(ed, 'hola'))!, 'toggle')
+    expect(md(ed)).toBe('> [!toggle]+\n> hola\n')
   })
 })
