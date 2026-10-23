@@ -1,8 +1,11 @@
-//! Índice de búsqueda de Onyx: SQLite FTS5 sobre las notas del vault.
+//! Índice de Onyx: SQLite FTS5 sobre las notas del vault, más los hechos de
+//! cada nota (enlaces, etiquetas, tareas) para backlinks, el panel de
+//! etiquetas, la vista de tareas y la biblioteca de adjuntos.
 //! Es SOLO CACHÉ (vive en los datos de la app, uno por vault, nunca junto a
 //! las notas): borrarlo y reconstruirlo nunca pierde información.
 
 use anyhow::{Context, Result};
+use onyx_core::facts::{NoteFacts, TaskInfo};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -10,7 +13,7 @@ use std::path::Path;
 use ts_rs::TS;
 
 /// Versión del esquema: si cambia, el índice se reconstruye desde cero.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Marcadores del fragmento coincidente en los snippets. Son caracteres de
 /// uso privado de Unicode: la UI los convierte en <mark> sin interpretar
@@ -51,7 +54,10 @@ impl SearchIndex {
         conn.pragma_update(None, "journal_mode", "WAL").ok();
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA_VERSION {
-            conn.execute_batch("DROP TABLE IF EXISTS notes_fts; DROP TABLE IF EXISTS notes_meta;")?;
+            conn.execute_batch(
+                "DROP TABLE IF EXISTS notes_fts; DROP TABLE IF EXISTS notes_meta;
+                 DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS tasks;",
+            )?;
         }
         conn.execute_batch(
             "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -64,7 +70,35 @@ impl SearchIndex {
                 path TEXT PRIMARY KEY,
                 mtime INTEGER NOT NULL,
                 size INTEGER NOT NULL
-            );",
+            );
+            CREATE TABLE IF NOT EXISTS links (
+                src TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                target TEXT NOT NULL,
+                key TEXT NOT NULL,
+                line INTEGER NOT NULL,
+                context TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS links_key ON links(key);
+            CREATE INDEX IF NOT EXISTS links_src ON links(src);
+            CREATE TABLE IF NOT EXISTS tags (
+                path TEXT NOT NULL,
+                tag TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS tags_path ON tags(path);
+            CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag COLLATE NOCASE);
+            CREATE TABLE IF NOT EXISTS tasks (
+                path TEXT NOT NULL,
+                line INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                done INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                raw TEXT NOT NULL,
+                due TEXT, scheduled TEXT, start TEXT, created TEXT,
+                done_date TEXT, cancelled_date TEXT,
+                priority TEXT, recurrence TEXT
+            );
+            CREATE INDEX IF NOT EXISTS tasks_path ON tasks(path);",
         )
         .context("no se pudo crear el esquema del índice")?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -77,14 +111,11 @@ impl SearchIndex {
         path: &str,
         title: &str,
         body: &str,
+        facts: &NoteFacts,
         stamp: Option<FileStamp>,
     ) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM notes_fts WHERE path = ?1", params![path])?;
-        tx.execute(
-            "INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)",
-            params![path, title, body],
-        )?;
+        write_note(&tx, path, title, body, facts)?;
         match stamp {
             Some(s) => tx.execute(
                 "INSERT OR REPLACE INTO notes_meta (path, mtime, size) VALUES (?1, ?2, ?3)",
@@ -98,20 +129,19 @@ impl SearchIndex {
 
     /// Elimina una nota del índice.
     pub fn remove_note(&self, path: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM notes_fts WHERE path = ?1", params![path])?;
-        self.conn
-            .execute("DELETE FROM notes_meta WHERE path = ?1", params![path])?;
+        let tx = self.conn.unchecked_transaction()?;
+        delete_note(&tx, path)?;
+        tx.commit()?;
         Ok(())
     }
 
     /// Sincroniza el índice con el estado del disco: borra lo que ya no existe
-    /// y (re)indexa solo lo nuevo o modificado. `load` devuelve (título, texto).
+    /// y (re)indexa solo lo nuevo o modificado. `load` devuelve (título, texto, hechos).
     /// Devuelve cuántas notas se (re)indexaron.
     pub fn sync(
         &self,
         on_disk: &[(String, FileStamp)],
-        mut load: impl FnMut(&str) -> Option<(String, String)>,
+        mut load: impl FnMut(&str) -> Option<(String, String, NoteFacts)>,
     ) -> Result<usize> {
         let known: HashMap<String, FileStamp> = {
             let mut stmt = self
@@ -132,22 +162,17 @@ impl SearchIndex {
             on_disk.iter().map(|(p, _)| p.as_str()).collect();
         let tx = self.conn.unchecked_transaction()?;
         for path in known.keys().filter(|p| !present.contains(p.as_str())) {
-            tx.execute("DELETE FROM notes_fts WHERE path = ?1", params![path])?;
-            tx.execute("DELETE FROM notes_meta WHERE path = ?1", params![path])?;
+            delete_note(&tx, path)?;
         }
         let mut changed = 0;
         for (path, stamp) in on_disk {
             if known.get(path) == Some(stamp) {
                 continue;
             }
-            let Some((title, body)) = load(path) else {
+            let Some((title, body, facts)) = load(path) else {
                 continue;
             };
-            tx.execute("DELETE FROM notes_fts WHERE path = ?1", params![path])?;
-            tx.execute(
-                "INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)",
-                params![path, title, body],
-            )?;
+            write_note(&tx, path, &title, &body, &facts)?;
             tx.execute(
                 "INSERT OR REPLACE INTO notes_meta (path, mtime, size) VALUES (?1, ?2, ?3)",
                 params![path, stamp.mtime, stamp.size],
@@ -204,6 +229,132 @@ impl SearchIndex {
         Ok(hits)
     }
 
+    /// Enlaces (de cualquier nota) cuyo destino tiene esta clave
+    /// (`onyx_core::facts::path_key`). Quien llama resuelve cada uno.
+    pub fn links_with_key(&self, key: &str) -> Result<Vec<LinkRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT src, kind, target, line, context FROM links WHERE key = ?1 ORDER BY src, line",
+        )?;
+        let rows = stmt.query_map(params![key], |r| {
+            Ok(LinkRow {
+                src: r.get(0)?,
+                kind: r.get(1)?,
+                target: r.get(2)?,
+                line: r.get(3)?,
+                context: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Enlaces que salen de una nota.
+    pub fn links_from(&self, src: &str) -> Result<Vec<LinkRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT src, kind, target, line, context FROM links WHERE src = ?1 ORDER BY line",
+        )?;
+        let rows = stmt.query_map(params![src], |r| {
+            Ok(LinkRow {
+                src: r.get(0)?,
+                kind: r.get(1)?,
+                target: r.get(2)?,
+                line: r.get(3)?,
+                context: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Todas las etiquetas con cuántas notas las usan. Sin distinguir
+    /// mayúsculas (como Obsidian); se muestra la forma más frecuente.
+    pub fn tags(&self) -> Result<Vec<TagCount>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT tag, COUNT(DISTINCT path) FROM tags GROUP BY tag ORDER BY lower(tag)",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out: Vec<TagCount> = Vec::new();
+        let mut best: Vec<i64> = Vec::new();
+        for (tag, n) in rows {
+            match out.last_mut() {
+                Some(last) if last.tag.to_lowercase() == tag.to_lowercase() => {
+                    let i = out.len() - 1;
+                    if n > best[i] {
+                        best[i] = n;
+                        out[i].tag = tag;
+                    }
+                    out[i].count += n;
+                }
+                _ => {
+                    best.push(n);
+                    out.push(TagCount { tag, count: n });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Notas con la etiqueta `tag` o alguna anidada (`tag/…`).
+    pub fn notes_with_tag(&self, tag: &str) -> Result<Vec<String>> {
+        let tag = tag.trim_start_matches('#');
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT path FROM tags
+             WHERE lower(tag) = lower(?1) OR lower(tag) LIKE lower(?2) ESCAPE '\\'
+             ORDER BY path",
+        )?;
+        let like = format!(
+            "{}/%",
+            tag.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let rows = stmt.query_map(params![tag, like], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Todas las tareas del vault.
+    pub fn tasks(&self) -> Result<Vec<TaskInfo>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT path, line, status, done, text, raw, due, scheduled, start, created,
+                    done_date, cancelled_date, priority, recurrence
+             FROM tasks ORDER BY path, line",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(TaskInfo {
+                path: r.get(0)?,
+                line: r.get(1)?,
+                status: r.get(2)?,
+                done: r.get::<_, i64>(3)? != 0,
+                text: r.get(4)?,
+                raw: r.get(5)?,
+                due: r.get(6)?,
+                scheduled: r.get(7)?,
+                start: r.get(8)?,
+                created: r.get(9)?,
+                done_date: r.get(10)?,
+                cancelled_date: r.get(11)?,
+                priority: r.get(12)?,
+                recurrence: r.get(13)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Notas que contienen la frase exacta (para "menciones sin enlazar").
+    pub fn phrase(&self, text: &str, limit: usize) -> Result<Vec<String>> {
+        let phrase = text.replace('"', "");
+        if phrase.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path FROM notes_fts WHERE notes_fts MATCH ?1 LIMIT ?2")?;
+        let rows = stmt.query_map(params![format!("body : \"{phrase}\""), limit as i64], |r| {
+            r.get(0)
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Sello guardado de una nota (para tests y diagnósticos).
     pub fn stamp_of(&self, path: &str) -> Result<Option<FileStamp>> {
         Ok(self
@@ -220,6 +371,94 @@ impl SearchIndex {
             )
             .optional()?)
     }
+}
+
+/// Un enlace guardado en el índice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkRow {
+    pub src: String,
+    pub kind: String,
+    pub target: String,
+    pub line: u32,
+    pub context: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, TS)]
+#[ts(export, export_to = "../../../packages/format/src/generated/")]
+pub struct TagCount {
+    pub tag: String,
+    /// Notas que la usan
+    #[ts(type = "number")]
+    pub count: i64,
+}
+
+fn delete_note(tx: &rusqlite::Transaction, path: &str) -> Result<()> {
+    for table in ["notes_fts", "notes_meta", "tags", "tasks"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE path = ?1"),
+            params![path],
+        )?;
+    }
+    tx.execute("DELETE FROM links WHERE src = ?1", params![path])?;
+    Ok(())
+}
+
+fn write_note(
+    tx: &rusqlite::Transaction,
+    path: &str,
+    title: &str,
+    body: &str,
+    facts: &NoteFacts,
+) -> Result<()> {
+    for table in ["notes_fts", "tags", "tasks"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE path = ?1"),
+            params![path],
+        )?;
+    }
+    tx.execute("DELETE FROM links WHERE src = ?1", params![path])?;
+    tx.execute(
+        "INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)",
+        params![path, title, body],
+    )?;
+    {
+        let mut ins = tx.prepare_cached(
+            "INSERT INTO links (src, kind, target, key, line, context) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for l in &facts.links {
+            ins.execute(params![path, l.kind, l.target, l.key, l.line, l.context])?;
+        }
+    }
+    {
+        let mut ins = tx.prepare_cached("INSERT INTO tags (path, tag) VALUES (?1, ?2)")?;
+        for t in &facts.tags {
+            ins.execute(params![path, t])?;
+        }
+    }
+    let mut ins = tx.prepare_cached(
+        "INSERT INTO tasks (path, line, status, done, text, raw, due, scheduled, start, created,
+                            done_date, cancelled_date, priority, recurrence)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+    )?;
+    for t in &facts.tasks {
+        ins.execute(params![
+            path,
+            t.line,
+            t.status,
+            t.done as i64,
+            t.text,
+            t.raw,
+            t.due,
+            t.scheduled,
+            t.start,
+            t.created,
+            t.done_date,
+            t.cancelled_date,
+            t.priority,
+            t.recurrence
+        ])?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -240,16 +479,26 @@ mod tests {
     }
 
     const S: Option<FileStamp> = None;
+    const F: NoteFacts = NoteFacts {
+        links: Vec::new(),
+        tags: Vec::new(),
+        tasks: Vec::new(),
+    };
 
     #[test]
     fn busca_por_relevancia_y_marca_snippet() -> Result<()> {
         let t = index()?;
+        t.idx.update_note(
+            "a.md",
+            "Rust y Onyx",
+            "Onyx guarda notas en texto plano",
+            &F,
+            S,
+        )?;
         t.idx
-            .update_note("a.md", "Rust y Onyx", "Onyx guarda notas en texto plano", S)?;
+            .update_note("b.md", "Receta", "Un pastel de chocolate con nueces", &F, S)?;
         t.idx
-            .update_note("b.md", "Receta", "Un pastel de chocolate con nueces", S)?;
-        t.idx
-            .update_note("c.md", "Notas", "rust rust y más rust en el editor", S)?;
+            .update_note("c.md", "Notas", "rust rust y más rust en el editor", &F, S)?;
 
         let hits = t.idx.search("rust", 10)?;
         assert_eq!(hits.len(), 2, "coinciden a.md y c.md");
@@ -265,7 +514,7 @@ mod tests {
     fn busca_por_prefijo_mientras_se_escribe() -> Result<()> {
         let t = index()?;
         t.idx
-            .update_note("a.md", "Editor", "Rust en el editor", S)?;
+            .update_note("a.md", "Editor", "Rust en el editor", &F, S)?;
         assert_eq!(t.idx.search("rus edi", 10)?.len(), 1);
         assert_eq!(t.idx.search("rusa", 10)?.len(), 0);
         Ok(())
@@ -274,8 +523,13 @@ mod tests {
     #[test]
     fn insensible_a_acentos_y_mayusculas() -> Result<()> {
         let t = index()?;
-        t.idx
-            .update_note("a.md", "Diseño del editor", "El diseño es importante", S)?;
+        t.idx.update_note(
+            "a.md",
+            "Diseño del editor",
+            "El diseño es importante",
+            &F,
+            S,
+        )?;
         assert_eq!(t.idx.search("DISEÑO", 10)?.len(), 1);
         assert_eq!(
             t.idx.search("diseno", 10)?.len(),
@@ -292,6 +546,7 @@ mod tests {
             "a.md",
             "Notas",
             "contenido con (paréntesis) y \"comillas\"",
+            &F,
             S,
         )?;
         for q in [
@@ -313,8 +568,13 @@ mod tests {
     #[test]
     fn el_snippet_no_contiene_html() -> Result<()> {
         let t = index()?;
-        t.idx
-            .update_note("a.md", "x", "hola <img src=x onerror=alert(1)> mundo", S)?;
+        t.idx.update_note(
+            "a.md",
+            "x",
+            "hola <img src=x onerror=alert(1)> mundo",
+            &F,
+            S,
+        )?;
         let hit = &t.idx.search("hola", 10)?[0];
         assert!(!hit.snippet.contains("<mark>"));
         Ok(())
@@ -329,7 +589,7 @@ mod tests {
             .idx
             .sync(&[("a.md".into(), st(1)), ("b.md".into(), st(1))], |p| {
                 loads += 1;
-                Some((p.into(), format!("texto {p}")))
+                Some((p.into(), format!("texto {p}"), NoteFacts::default()))
             })?;
         assert_eq!((n, loads), (2, 2));
 
@@ -339,7 +599,7 @@ mod tests {
             .idx
             .sync(&[("b.md".into(), st(2)), ("c.md".into(), st(1))], |p| {
                 loaded.push(p.to_string());
-                Some((p.into(), "nuevo".into()))
+                Some((p.into(), "nuevo".into(), NoteFacts::default()))
             })?;
         assert_eq!(n, 2);
         assert_eq!(loaded, vec!["b.md", "c.md"]);
@@ -349,8 +609,75 @@ mod tests {
     }
 
     #[test]
+    fn hechos_enlaces_etiquetas_y_tareas() -> Result<()> {
+        let t = index()?;
+        let a = onyx_core::facts::extract(
+            "Ver [[Destino]] #Proyecto/onyx\n- [ ] tarea 📅 2026-10-30\n",
+            &serde_json::json!({}),
+        );
+        let b =
+            onyx_core::facts::extract("[[destino|alias]] #proyecto #otra", &serde_json::json!({}));
+        t.idx.update_note("a.md", "a", "x", &a, S)?;
+        t.idx.update_note("b.md", "b", "x", &b, S)?;
+        let links = t.idx.links_with_key("destino")?;
+        assert_eq!(
+            links.iter().map(|l| l.src.as_str()).collect::<Vec<_>>(),
+            vec!["a.md", "b.md"]
+        );
+        assert_eq!(links[0].context, "Ver Destino #Proyecto/onyx");
+        let tags = t.idx.tags()?;
+        assert_eq!(
+            tags,
+            vec![
+                TagCount {
+                    tag: "otra".into(),
+                    count: 1
+                },
+                TagCount {
+                    tag: "proyecto".into(),
+                    count: 1
+                },
+                TagCount {
+                    tag: "Proyecto/onyx".into(),
+                    count: 1
+                },
+            ]
+        );
+        assert_eq!(t.idx.notes_with_tag("#PROYECTO")?, vec!["a.md", "b.md"]);
+        assert_eq!(t.idx.notes_with_tag("proyecto/onyx")?, vec!["a.md"]);
+        assert_eq!(t.idx.notes_with_tag("proy")?, Vec::<String>::new());
+        let tasks = t.idx.tasks()?;
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(
+            (tasks[0].path.as_str(), tasks[0].due.as_deref()),
+            ("a.md", Some("2026-10-30"))
+        );
+
+        // reindexar reemplaza los hechos; borrar los quita
+        t.idx.update_note("a.md", "a", "x", &F, S)?;
+        assert!(t.idx.tasks()?.is_empty());
+        t.idx.remove_note("b.md")?;
+        assert!(t.idx.links_with_key("destino")?.is_empty());
+        assert!(t.idx.tags()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn frase_exacta() -> Result<()> {
+        let t = index()?;
+        t.idx
+            .update_note("a.md", "a", "hablo de Plan de viaje aquí", &F, S)?;
+        t.idx
+            .update_note("b.md", "b", "plan y viaje sueltos", &F, S)?;
+        assert_eq!(t.idx.phrase("plan de viaje", 10)?, vec!["a.md"]);
+        assert!(t.idx.phrase("\"", 10)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn exportar_bindings_ts() -> Result<()> {
         SearchHit::export_all()?;
+        TagCount::export_all()?;
         Ok(())
     }
 }

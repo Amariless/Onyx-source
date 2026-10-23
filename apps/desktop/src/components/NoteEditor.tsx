@@ -20,8 +20,10 @@ import { editorExtensions } from '../editorExtensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
+import { editorActions } from '../editorActions'
 import { BlockHandle } from './BlockHandle'
 import { FormatMenu } from './FormatMenu'
+import { LinkedRefs } from './LinkedRefs'
 
 /** Documento ProseMirror (inmutable). */
 type PMNode = Editor['state']['doc']
@@ -45,7 +47,21 @@ interface Props {
   onOpenLink: (target: string) => void
   /** Tras renombrar un adjunto: notas cuyas referencias se reescribieron. */
   onAssetRenamed: (updated: string[]) => void
+  /** Cambia cuando el vault cambió: el panel de referencias se actualiza. */
+  refsSeq: number
+  onOpenNote: (path: string) => void
+  onOpenTag: (tag: string) => void
+  /** Otra nota cambió desde aquí (p. ej. al enlazar una mención). */
+  onVaultTouched: () => void
+  /** Registra la inserción de plantillas en la nota abierta. */
+  registerInsert?: (fn: InsertTemplate) => void
 }
+
+/** Inserta Markdown en el cursor y añade las propiedades que falten. */
+export type InsertTemplate = (body: string, frontmatter: Record<string, unknown>) => void
+
+/** Marca de `tp.file.cursor()` dentro del Markdown insertado (uso privado de Unicode). */
+export const CURSOR_MARK = '\uE002'
 
 /** Nombres genéricos del portapapeles ("image.png") → nombre con fecha. */
 function pastedName(file: File, prefix: string): string {
@@ -65,6 +81,7 @@ function pastedName(file: File, prefix: string): string {
  */
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
+  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert } = props
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -80,6 +97,8 @@ export function NoteEditor(props: Props) {
   /** Último documento ProseMirror (inmutable): permite guardar aunque el editor ya no exista. */
   const latestDoc = useRef<PMNode | null>(null)
   const saving = useRef<Promise<void>>(Promise.resolve())
+  /** Las propiedades cambiaron (plantilla insertada) aunque el cuerpo no. */
+  const fmDirty = useRef(false)
 
   const [titleInput, setTitleInput] = useState(noteName(path))
   useEffect(() => setTitleInput(noteName(path)), [path])
@@ -120,12 +139,13 @@ export function NoteEditor(props: Props) {
   const writeDoc = useCallback(
     async (doc: PMNode) => {
       const md = serializeMarkdown(doc.toJSON() as OnyxDoc, disk.current.source ?? undefined)
-      if (md === disk.current.md) {
+      if (md === disk.current.md && !fmDirty.current) {
         dirty.current = false
         onStatus('saved')
         return
       }
       onStatus('saving')
+      fmDirty.current = false
       await api.writeNote(path, disk.current.frontmatter, md)
       // la próxima comparación se hace contra lo recién escrito
       disk.current.md = md
@@ -441,6 +461,35 @@ export function NoteEditor(props: Props) {
     }
   }, [titleInput, path, onRenameTitle, tr])
 
+  // plantillas: Markdown en el cursor y propiedades nuevas (sin pisar las que hay)
+  useEffect(() => {
+    if (!editor) return
+    registerInsert?.((body, frontmatter) => {
+      const current = (disk.current.frontmatter ?? {}) as Record<string, unknown>
+      const added = Object.keys(frontmatter).filter((k) => !(k in current))
+      if (added.length > 0) {
+        disk.current.frontmatter = { ...current, ...Object.fromEntries(added.map((k) => [k, frontmatter[k]])) }
+        fmDirty.current = true
+      }
+      const doc = parseMarkdown(body)
+      if (doc.content.length > 0) editor.chain().focus().insertContent(doc.content).run()
+      // tp.file.cursor(): el cursor va donde estaba la marca
+      let mark: number | null = null
+      editor.state.doc.descendants((node, pos) => {
+        if (mark !== null) return false
+        const at = node.isText ? (node.text ?? '').indexOf(CURSOR_MARK) : -1
+        if (at !== -1) mark = pos + at
+        return true
+      })
+      if (mark !== null) {
+        editor.chain().deleteRange({ from: mark, to: mark + 1 }).setTextSelection(mark).focus().run()
+      }
+      if (fmDirty.current) scheduleSave()
+    })
+  }, [editor, registerInsert, scheduleSave])
+
+  editorActions.openTag = onOpenTag
+
   // fuente del autocompletado de [[ (una sola nota abierta a la vez)
   linkSource.files = files
   linkSource.notePath = path
@@ -473,6 +522,7 @@ export function NoteEditor(props: Props) {
             aria-label={tr('note.untitled')}
           />
           {titleError ? <p className="note-duplicate">{titleError}</p> : null}
+          <LinkedRefs path={path} seq={refsSeq} onOpen={onOpenNote} onChanged={onVaultTouched} tr={tr} />
           <EditorContent editor={editor} />
           {editor ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>

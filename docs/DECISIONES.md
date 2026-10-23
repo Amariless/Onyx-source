@@ -69,16 +69,16 @@ usados y detecta sus formatos** para aplicarlos directamente al abrir notas:
 |---|---|---|---|
 | Dataview | ` ```dataview `, campos `clave:: valor`, frontmatter | Consultas y vistas sobre propiedades (bases de datos) | 3 |
 | Bases (core) | archivos `.base` (YAML) | Bases de datos tipo Notion: filas = notas | 3 |
-| Tasks | `- [ ] … 📅 2026-10-30 ⏫ 🔁` | Tareas con fecha, prioridad, recurrencia y consultas | 2–3 |
+| Tasks | `- [ ] … 📅 2026-10-30 ⏫ 🔁` | Tareas con fecha, prioridad, recurrencia (2 ✓) y bloques de consulta ` ```tasks ` (3) | 2–3 |
 | Kanban | frontmatter `kanban-plugin: basic` | Vista kanban de la nota (mismo archivo) | 3 |
-| Templater / Templates | carpeta de plantillas, `{{date}}`, `<% … %>` básicos | Plantillas nativas con variables | 2 |
-| Daily notes / Calendar / Periodic | config `.obsidian/daily-notes.json` | Diario y calendario | 2 |
+| Templater / Templates | carpeta de plantillas, `{{date}}`, `<% tp.date.now(…) %>`, `tp.file.*` | Plantillas nativas con variables (sin ejecutar JS) | 2 ✓ |
+| Daily notes / Calendar / Periodic | config `.obsidian/daily-notes.json` | Diario y calendario | 2 ✓ |
 | Music ABC (abcjs) | ` ```music-abc ` | Bloque partitura con reproducción | 4 |
 | Mermaid / Math (core) | ` ```mermaid `, `$$…$$` | Render nativo (KaTeX) | 4 |
 | Excalidraw | `*.excalidraw.md` | Vista de pizarra (lectura primero) | 6+ |
 | Obsidian Git | `.git` | Sync Git integrado | 5 |
 | Style Settings | CSS de temas | Editor visual de temas | 6 |
-| Folder notes | `Carpeta/Carpeta.md` | Subpáginas tipo Notion | 2 |
+| Folder notes | `Carpeta.md` + `Carpeta/` o `Carpeta/Carpeta.md` | Subpáginas tipo Notion | 2 ✓ |
 
 Mientras una función no esté implementada, su sintaxis **se conserva intacta**
 (regla 1) y se muestra de forma legible. Además, Onyx tendrá su propia API de
@@ -91,13 +91,22 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 0 | Fundaciones: monorepo, Tauri 2, CI dual, vault, watcher, i18n ✓ |
 | 1 | Editor WYSIWYG MVP + adjuntos ✓ |
 | 0.5 | Endurecimiento: formato sin pérdidas con diff mínimo, Markdown de Obsidian nativo, nombre = título, enlaces transaccionales, watcher e índice incremental, historial, seguridad (CSP, XSS, scope) ✓ |
-| **1.5** | **Sensación Notion** ← *actual*: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
-| 2 | Conocimiento: árbol de páginas (folder notes), backlinks, etiquetas, diario, plantillas, Tasks, biblioteca de adjuntos |
+| 1.5 | Sensación Notion: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
+| **2** | **Conocimiento** ← *actual*: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
 | 3 | Bases de datos sobre propiedades (`.base`, Dataview, Kanban) + callouts personalizados + temas capa 1 |
 | 4 | Bloques especiales (ABC, Mermaid, KaTeX), transclusión `![[nota#sección]]`, columnas |
 | 5 | Git/GitHub integrado con resolvedor de conflictos |
 | 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
 | 7 | Móvil + API de plugins + IA |
+
+## Configuración del vault (2026-10-22)
+
+La configuración que viaja con el vault vive en archivos del propio vault:
+si existe la de Obsidian (`.obsidian/daily-notes.json`, `.obsidian/templates.json`,
+Templater) Onyx la usa **y la edita** (las dos apps crean las mismas notas en
+el mismo sitio); si no, la de Onyx en `_onyx/config.json`. La primera vez
+que se usa el diario se fijan los valores por defecto (`Diario/`,
+`YYYY-MM-DD`) para que cambiar el idioma de la app no los mueva.
 
 ## Reglas del repositorio
 

@@ -2354,8 +2354,10 @@ name = "onyx-search"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "onyx-core",
  "rusqlite",
  "serde",
+ "serde_json",
  "tempfile",
  "ts-rs",
 ]

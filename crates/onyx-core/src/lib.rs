@@ -7,6 +7,7 @@
 //! transaccional (si algo falla, se deshace).
 
 mod error;
+pub mod facts;
 pub mod history;
 pub mod links;
 pub mod names;
@@ -21,7 +22,7 @@ use links::{
     apply_edits, dir_of, markdown_dest, resolve_markdown, resolve_wiki, scan_links, wiki_target,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use ts_rs::TS;
@@ -48,6 +49,7 @@ pub struct NoteSummary {
 pub struct NoteContent {
     pub path: String,
     /// Frontmatter YAML como objeto libre (vacío si la nota no tiene)
+    #[ts(type = "Record<string, unknown>")]
     pub frontmatter: serde_json::Value,
     /// Cuerpo Markdown sin frontmatter
     pub body: String,
@@ -65,6 +67,15 @@ pub struct ChangedNotes {
 pub struct MoveOutcome {
     pub path: String,
     pub updated: Vec<String>,
+    /// Todos los archivos que cambiaron de ruta (una página arrastra su carpeta)
+    pub moved: Vec<MovedPath>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../packages/format/src/generated/")]
+pub struct MovedPath {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Clone)]
@@ -199,6 +210,17 @@ impl Vault {
     /// Crea una nota vacía en `dir` (relativa, '' = raíz). El nombre es el
     /// título; si existe, se añade " 1", " 2"… Devuelve la ruta relativa.
     pub fn create_note(&self, dir: &str, title: &str, fallback: &str) -> Result<String> {
+        self.create_note_with(dir, title, fallback, "")
+    }
+
+    /// Como `create_note`, con contenido inicial (plantillas, notas diarias).
+    pub fn create_note_with(
+        &self,
+        dir: &str,
+        title: &str,
+        fallback: &str,
+        content: &str,
+    ) -> Result<String> {
         let base = sanitize_name(title)
             .or_else(|| sanitize_name(fallback))
             .unwrap_or_else(|| "Untitled".into());
@@ -206,173 +228,375 @@ impl Vault {
         fs::create_dir_all(&dir_path)?;
         let name = unique_name(&base, "md", |n| dir_path.join(n).exists());
         let rel = join_rel(dir, &name);
-        atomic_write(&self.root.join(&rel), "")?;
+        atomic_write(&self.root.join(&rel), content)?;
         Ok(rel)
     }
 
     /// Mueve una nota a la papelera del vault (`.trash/`, como Obsidian).
     /// Devuelve la ruta destino relativa. Nada se borra de verdad.
     pub fn delete_note(&self, rel: &str) -> Result<String> {
-        let path = self.resolve(rel)?;
-        if !path.is_file() {
+        if !self.resolve(rel)?.is_file() {
             bail!(VaultError::NotFound(rel.to_string()));
+        }
+        self.trash(rel)
+    }
+
+    /// Mueve un archivo o una carpeta entera a `.trash/` (con nombre único).
+    pub fn trash(&self, rel: &str) -> Result<String> {
+        let path = self.resolve(rel)?;
+        if !path.exists() {
+            bail!(VaultError::NotFound(rel.to_string()));
+        }
+        if is_hidden_rel(rel) {
+            bail!(VaultError::InvalidPath(rel.to_string()));
         }
         let trash = self.root.join(TRASH_DIR);
         fs::create_dir_all(&trash)?;
         let name = links::base_name(rel);
-        let stem = name.strip_suffix(".md").unwrap_or(name);
-        let dest_name = unique_name(stem, "md", |n| trash.join(n).exists());
+        let dest_name = if path.is_dir() {
+            unique_name(name, "", |n| trash.join(n).exists())
+        } else {
+            let (stem, ext) = match name.rfind('.') {
+                Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
+                _ => (name, ""),
+            };
+            unique_name(stem, ext, |n| trash.join(n).exists())
+        };
         fs::rename(&path, trash.join(&dest_name))
             .with_context(|| format!("no se pudo mover {rel} a la papelera"))?;
+        self.remove_empty_dirs(dir_of(rel));
         Ok(format!("{TRASH_DIR}/{dest_name}"))
     }
 
+    /// Carpeta de subpáginas de una nota ("folder note"), si existe:
+    /// `Página.md` + `Página/` al lado (como Notion y el plugin Folder notes)
+    /// o `Página/Página.md` dentro de su carpeta.
+    pub fn page_folder(&self, rel: &str) -> Option<String> {
+        let stem = note_title(rel);
+        let outside = join_rel(dir_of(rel), &stem);
+        if self.root.join(&outside).is_dir() {
+            return Some(outside);
+        }
+        let dir = dir_of(rel);
+        (!dir.is_empty() && links::base_name(dir) == stem).then(|| dir.to_string())
+    }
+
     /// Renombra una nota (mismo directorio) y actualiza todos los enlaces que
-    /// apuntan a ella. Falla con `AlreadyExists` si el nombre está ocupado.
+    /// apuntan a ella. Si es una página con subpáginas, su carpeta se renombra
+    /// con ella. Falla con `AlreadyExists` si el nombre está ocupado.
     pub fn rename_note(&self, rel: &str, new_title: &str) -> Result<MoveOutcome> {
         let Some(name) = sanitize_name(new_title) else {
             bail!(VaultError::InvalidPath(new_title.to_string()));
         };
         let new_rel = join_rel(dir_of(rel), &format!("{name}.md"));
-        self.move_file(rel, &new_rel)
+        let mut moves = vec![(rel.to_string(), new_rel.clone())];
+        if let Some(folder) = self.page_folder(rel) {
+            let inside = folder == dir_of(rel);
+            let new_folder = join_rel(dir_of(&folder), &name);
+            if inside {
+                // Página/Página.md: la carpeta entera cambia de nombre
+                let new_rel = join_rel(&new_folder, &format!("{name}.md"));
+                moves = self.folder_moves(&folder, &new_folder)?;
+                for m in &mut moves {
+                    if m.0 == rel {
+                        m.1 = new_rel.clone();
+                    }
+                }
+            } else {
+                moves.extend(self.folder_moves(&folder, &new_folder)?);
+            }
+        }
+        self.relocate(&moves)
+    }
+
+    /// Mueve una página (y su carpeta de subpáginas) dentro de `to_dir`.
+    pub fn move_page(&self, rel: &str, to_dir: &str) -> Result<MoveOutcome> {
+        let name = links::base_name(rel).to_string();
+        let mut moves = Vec::new();
+        match self.page_folder(rel) {
+            Some(folder) if folder == dir_of(rel) => {
+                let target = join_rel(to_dir, links::base_name(&folder));
+                if to_dir == folder || to_dir.starts_with(&format!("{folder}/")) {
+                    bail!(VaultError::InvalidPath(to_dir.to_string()));
+                }
+                moves = self.folder_moves(&folder, &target)?;
+            }
+            Some(folder) => {
+                if to_dir == folder || to_dir.starts_with(&format!("{folder}/")) {
+                    bail!(VaultError::InvalidPath(to_dir.to_string()));
+                }
+                moves.push((rel.to_string(), join_rel(to_dir, &name)));
+                moves.extend(
+                    self.folder_moves(&folder, &join_rel(to_dir, links::base_name(&folder)))?,
+                );
+            }
+            None => moves.push((rel.to_string(), join_rel(to_dir, &name))),
+        }
+        self.relocate(&moves)
+    }
+
+    /// (origen, destino) de cada archivo de una carpeta al moverla.
+    fn folder_moves(&self, from: &str, to: &str) -> Result<Vec<(String, String)>> {
+        let prefix = format!("{from}/");
+        Ok(self
+            .all_files()?
+            .into_iter()
+            .filter(|f| f.starts_with(&prefix))
+            .map(|f| {
+                let dest = format!("{to}/{}", &f[prefix.len()..]);
+                (f, dest)
+            })
+            .collect())
     }
 
     /// Mueve/renombra cualquier archivo del vault reescribiendo, de forma
     /// transaccional, todas las referencias (`[[wikilinks]]`, `![[embeds]]`,
     /// enlaces e imágenes Markdown) en todas las notas.
     pub fn move_file(&self, old_rel: &str, new_rel: &str) -> Result<MoveOutcome> {
-        let old_path = self.resolve(old_rel)?;
-        let new_path = self.resolve(new_rel)?;
-        if !old_path.is_file() {
-            bail!(VaultError::NotFound(old_rel.to_string()));
-        }
-        if old_rel == new_rel {
+        self.relocate(&[(old_rel.to_string(), new_rel.to_string())])
+    }
+
+    /// Mueve varios archivos a la vez, de forma transaccional. Invariante: todo
+    /// enlace que antes llevaba a un archivo sigue llevando al mismo archivo
+    /// (en su ruta nueva). Se reescriben solo los enlaces que lo necesitan,
+    /// conservando su estilo (nombre corto si sigue siendo inequívoco).
+    pub fn relocate(&self, moves: &[(String, String)]) -> Result<MoveOutcome> {
+        let first = moves.first().map(|(_, n)| n.clone()).unwrap_or_default();
+        let moves: Vec<&(String, String)> = moves.iter().filter(|(o, n)| o != n).collect();
+        if moves.is_empty() {
             return Ok(MoveOutcome {
-                path: new_rel.to_string(),
+                path: first,
                 updated: vec![],
+                moved: vec![],
             });
         }
-        let case_only = old_rel.to_lowercase() == new_rel.to_lowercase();
-        if new_path.exists() && !case_only {
-            bail!(VaultError::AlreadyExists(new_rel.to_string()));
+        let map: HashMap<&str, &str> = moves
+            .iter()
+            .map(|(o, n)| (o.as_str(), n.as_str()))
+            .collect();
+        let leaving: HashSet<String> = moves.iter().map(|(o, _)| o.to_lowercase()).collect();
+        for (old, new) in &moves {
+            if !self.resolve(old)?.is_file() {
+                bail!(VaultError::NotFound(old.clone()));
+            }
+            let new_path = self.resolve(new)?;
+            if is_hidden_rel(new) {
+                bail!(VaultError::InvalidPath(new.clone()));
+            }
+            // ocupado, salvo que sea uno de los que se van (o un cambio de mayúsculas)
+            if new_path.exists() && !leaving.contains(&new.to_lowercase()) {
+                bail!(VaultError::AlreadyExists(new.clone()));
+            }
         }
 
         let files = self.all_files()?;
         let exists: HashSet<&str> = files.iter().map(String::as_str).collect();
-        let moved_dir_changed = dir_of(old_rel) != dir_of(new_rel);
         let after_move: Vec<String> = files
             .iter()
             .map(|f| {
-                if f == old_rel {
-                    new_rel.to_string()
-                } else {
-                    f.clone()
-                }
+                map.get(f.as_str())
+                    .map_or_else(|| f.clone(), |n| n.to_string())
             })
+            .collect();
+        let exists_after: HashSet<&str> = after_move.iter().map(String::as_str).collect();
+        // solo los enlaces con el nombre de un archivo movido pueden cambiar
+        // de destino (salvo los de las notas que se mueven: se revisan todos)
+        let keys: HashSet<String> = moves
+            .iter()
+            .flat_map(|(o, n)| [facts::path_key(o), facts::path_key(n)])
             .collect();
 
         // 1. Calcular el contenido nuevo de cada nota afectada (sin escribir nada)
-        let mut plan: Vec<(String, String, String)> = Vec::new(); // (ruta final, original, nuevo)
+        struct Change {
+            current: String,
+            location: String,
+            original: String,
+            updated: String,
+        }
+        let mut plan: Vec<Change> = Vec::new();
         for note in files.iter().filter(|f| is_note(Path::new(f))) {
             let Ok(content) = fs::read_to_string(self.root.join(note)) else {
                 continue;
             };
-            let is_self = note == old_rel;
-            let location = if is_self { new_rel } else { note.as_str() };
+            let location = map.get(note.as_str()).copied().unwrap_or(note.as_str());
+            let moved = location != note;
             let mut edits = Vec::new();
             for link in scan_links(&content) {
-                let resolved = if link.kind.is_wiki() {
+                let wiki = link.kind.is_wiki();
+                if !moved && !keys.contains(&facts::link_key(&link.target, wiki)) {
+                    continue;
+                }
+                let before = if wiki {
                     resolve_wiki(note, &link.target, &files)
                 } else {
                     resolve_markdown(note, &link.target, |p| exists.contains(p))
+                        .filter(|p| exists.contains(p.as_str()))
                 };
-                let Some(resolved) = resolved else { continue };
-                if resolved == old_rel {
-                    let text = if link.kind.is_wiki() {
-                        // nombre corto si sigue siendo inequívoco; si no, ruta completa
-                        let short = wiki_target(new_rel, &link);
-                        if resolve_wiki(location, &short, &after_move).as_deref() == Some(new_rel) {
-                            short
-                        } else {
-                            new_rel.strip_suffix(".md").unwrap_or(new_rel).to_string()
-                        }
+                let Some(before) = before else { continue };
+                let target_moved = map.contains_key(before.as_str());
+                let expected = map.get(before.as_str()).copied().unwrap_or(before.as_str());
+                if !target_moved {
+                    // el destino no se movió: solo se toca si ahora llevaría a otro sitio
+                    let after = if wiki {
+                        resolve_wiki(location, &link.target, &after_move)
+                    } else if moved {
+                        // la nota cambió de carpeta: ruta relativa correcta (sin el
+                        // atajo de rutas antiguas desde la raíz)
+                        links::join_normalized(
+                            dir_of(location),
+                            &links::percent_decode(
+                                link.target.split(['#', '?']).next().unwrap_or(""),
+                            ),
+                        )
+                        .filter(|p| exists_after.contains(p.as_str()))
                     } else {
-                        markdown_dest(location, new_rel, &link)
+                        resolve_markdown(location, &link.target, |p| exists_after.contains(p))
+                            .filter(|p| exists_after.contains(p.as_str()))
                     };
-                    edits.push((link.start, link.end, text));
-                } else if is_self
-                    && moved_dir_changed
-                    && !link.kind.is_wiki()
-                    && exists.contains(resolved.as_str())
-                {
-                    // la propia nota cambió de carpeta: sus rutas relativas también
-                    edits.push((
-                        link.start,
-                        link.end,
-                        markdown_dest(new_rel, &resolved, &link),
-                    ));
+                    if after.as_deref() == Some(expected) {
+                        continue;
+                    }
                 }
+                let text = if wiki {
+                    let short = wiki_target(expected, &link);
+                    let full = expected.strip_suffix(".md").unwrap_or(expected).to_string();
+                    if resolve_wiki(location, &short, &after_move).as_deref() == Some(expected) {
+                        short
+                    } else if resolve_wiki(location, &full, &after_move).as_deref()
+                        == Some(expected)
+                    {
+                        full
+                    } else {
+                        format!("/{full}")
+                    }
+                } else {
+                    markdown_dest(location, expected, &link)
+                };
+                // mismo archivo en otra carpeta y el enlace sigue valiendo tal cual
+                if text.to_lowercase() == link.target.to_lowercase()
+                    && links::base_name(&before) == links::base_name(expected)
+                {
+                    continue;
+                }
+                edits.push((link.start, link.end, text));
             }
             if !edits.is_empty() {
                 let updated = apply_edits(&content, edits);
                 if updated != content {
-                    plan.push((location.to_string(), content, updated));
+                    plan.push(Change {
+                        current: note.clone(),
+                        location: location.to_string(),
+                        original: content,
+                        updated,
+                    });
                 }
             }
         }
 
         // 2. Escribir temporales junto a cada nota (antes de tocar nada visible)
-        let tmp_of = |rel: &str| -> PathBuf {
-            let current = if rel == new_rel { old_rel } else { rel };
-            tmp_path(&self.root.join(current))
+        let tmp_of = |c: &Change| tmp_path(&self.root.join(&c.current));
+        let clean_tmps = || {
+            for c in &plan {
+                let _ = fs::remove_file(tmp_of(c));
+            }
         };
-        for (rel, _, updated) in &plan {
-            if let Err(e) = fs::write(tmp_of(rel), updated) {
-                for (r, _, _) in &plan {
-                    let _ = fs::remove_file(tmp_of(r));
-                }
+        for c in &plan {
+            if let Err(e) = fs::write(tmp_of(c), &c.updated) {
+                clean_tmps();
                 return Err(e).context("no se pudieron preparar los cambios");
             }
         }
 
-        // 3. Mover el archivo
-        if let Some(parent) = new_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        if let Err(e) = fs::rename(&old_path, &new_path) {
-            for (r, _, _) in &plan {
-                let _ = fs::remove_file(tmp_of(r));
+        // 3. Mover los archivos (si uno falla, se devuelven los ya movidos)
+        let mut moved_done: Vec<&(String, String)> = Vec::new();
+        let undo_moves = |done: &[&(String, String)]| {
+            for (old, new) in done.iter().rev() {
+                let _ = fs::rename(self.root.join(new), self.root.join(old));
             }
-            return Err(e).with_context(|| format!("no se pudo mover {old_rel}"));
+        };
+        for m in &moves {
+            let (old, new) = (&m.0, &m.1);
+            let new_path = self.root.join(new);
+            let result = new_path
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|_| fs::rename(self.root.join(old), &new_path));
+            if let Err(e) = result {
+                undo_moves(&moved_done);
+                clean_tmps();
+                return Err(e).with_context(|| format!("no se pudo mover {old}"));
+            }
+            moved_done.push(m);
         }
 
         // 4. Confirmar cada nota; si algo falla, deshacer todo lo hecho
-        let mut done: Vec<&(String, String, String)> = Vec::new();
-        for item in &plan {
-            let tmp = if item.0 == new_rel {
-                // el temporal de la nota movida quedó junto a su ubicación antigua
-                tmp_path(&old_path)
-            } else {
-                tmp_of(&item.0)
-            };
-            if let Err(e) = fs::rename(&tmp, self.root.join(&item.0)) {
-                for (rel, original, _) in done {
-                    let _ = atomic_write(&self.root.join(rel), original);
+        let mut done: Vec<&Change> = Vec::new();
+        for c in &plan {
+            if let Err(e) = fs::rename(tmp_of(c), self.root.join(&c.location)) {
+                for d in &done {
+                    let _ = atomic_write(&self.root.join(&d.location), &d.original);
                 }
-                let _ = fs::rename(&new_path, &old_path);
-                for (r, _, _) in &plan {
-                    let _ = fs::remove_file(tmp_of(r));
-                }
-                let _ = fs::remove_file(tmp_path(&old_path));
+                undo_moves(&moved_done);
+                clean_tmps();
                 return Err(e).context("no se pudieron aplicar los cambios; se deshizo todo");
             }
-            done.push(item);
+            done.push(c);
+        }
+
+        // 5. Las carpetas que quedaron vacías desaparecen (como al mover en Obsidian)
+        for (old, _) in &moves {
+            self.remove_empty_dirs(dir_of(old));
         }
 
         Ok(MoveOutcome {
-            path: new_rel.to_string(),
-            updated: plan.into_iter().map(|(rel, _, _)| rel).collect(),
+            path: first,
+            updated: plan.into_iter().map(|c| c.location).collect(),
+            moved: moves
+                .iter()
+                .map(|(o, n)| MovedPath {
+                    from: o.clone(),
+                    to: n.clone(),
+                })
+                .collect(),
         })
+    }
+
+    /// Borra `dir` y sus padres mientras estén vacíos (nunca la raíz).
+    fn remove_empty_dirs(&self, dir: &str) {
+        let mut dir = dir.to_string();
+        while !dir.is_empty() {
+            if fs::remove_dir(self.root.join(&dir)).is_err() {
+                break;
+            }
+            dir = dir_of(&dir).to_string();
+        }
+    }
+
+    /// Lee un archivo JSON de configuración del vault (`None` si no existe o
+    /// no es JSON válido). Sirve para leer la configuración de Obsidian.
+    pub fn read_json(&self, rel: &str) -> Option<serde_json::Value> {
+        let raw = fs::read_to_string(self.resolve(rel).ok()?).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
+    /// Escribe claves en un JSON de configuración conservando las demás.
+    pub fn merge_json(&self, rel: &str, patch: &serde_json::Value) -> Result<()> {
+        let path = self.resolve(rel)?;
+        let mut current = self
+            .read_json(rel)
+            .filter(serde_json::Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let (Some(obj), Some(patch)) = (current.as_object_mut(), patch.as_object()) {
+            for (k, v) in patch {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut text = serde_json::to_string_pretty(&current)?;
+        text.push('\n');
+        atomic_write(&path, &text)
     }
 
     /// Resuelve un enlace escrito en `from` (wikilink o Markdown) a una ruta
@@ -791,11 +1015,112 @@ mod tests {
     }
 
     #[test]
+    fn renombrar_pagina_arrastra_su_carpeta_de_subpaginas() {
+        let (_t, v) = vault();
+        put(&v, "Proyecto.md", "[[Tarea]] ![](Proyecto/img.png)");
+        put(
+            &v,
+            "Proyecto/Tarea.md",
+            "vuelve a [[Proyecto]] y [arriba](../Proyecto.md)",
+        );
+        put(&v, "Proyecto/img.png", "x");
+        put(&v, "n.md", "[[Proyecto/Tarea]] y [[Proyecto]]");
+        let out = v.rename_note("Proyecto.md", "Plan").unwrap();
+        assert_eq!(out.path, "Plan.md");
+        assert_eq!(out.moved.len(), 3);
+        assert!(
+            !v.root.join("Proyecto").exists(),
+            "la carpeta vieja desaparece"
+        );
+        assert_eq!(get(&v, "Plan.md"), "[[Tarea]] ![](Plan/img.png)");
+        assert_eq!(
+            get(&v, "Plan/Tarea.md"),
+            "vuelve a [[Plan]] y [arriba](../Plan.md)"
+        );
+        assert_eq!(get(&v, "n.md"), "[[Plan/Tarea]] y [[Plan]]");
+    }
+
+    #[test]
+    fn renombrar_folder_note_interna() {
+        let (_t, v) = vault();
+        put(&v, "A/A.md", "[[Hija]]");
+        put(&v, "A/Hija.md", "[[A]]");
+        let out = v.rename_note("A/A.md", "B").unwrap();
+        assert_eq!(out.path, "B/B.md");
+        assert_eq!(get(&v, "B/Hija.md"), "[[B]]");
+        assert_eq!(get(&v, "B/B.md"), "[[Hija]]");
+    }
+
+    #[test]
+    fn mover_pagina_dentro_de_otra() {
+        let (_t, v) = vault();
+        put(&v, "Hija.md", "x");
+        put(&v, "Hija/Nieta.md", "y");
+        put(&v, "Madre.md", "[[Hija]] [h](Hija.md)");
+        let out = v.move_page("Hija.md", "Madre").unwrap();
+        assert_eq!(out.path, "Madre/Hija.md");
+        assert!(v.root.join("Madre/Hija/Nieta.md").exists());
+        assert_eq!(get(&v, "Madre.md"), "[[Hija]] [h](Madre/Hija.md)");
+        // no se puede mover una página dentro de sí misma
+        assert!(v.move_page("Madre/Hija.md", "Madre/Hija").is_err());
+    }
+
+    #[test]
+    fn mover_no_roba_enlaces_de_otras_notas() {
+        let (_t, v) = vault();
+        put(&v, "X.md", "raíz");
+        put(&v, "b/X.md", "otra");
+        put(&v, "a/n.md", "[[X]]");
+        // al llegar a a/, b/X.md "robaría" el [[X]] de a/n.md (misma carpeta)
+        v.move_file("b/X.md", "a/X.md").unwrap();
+        assert_eq!(get(&v, "a/n.md"), "[[/X]]");
+        let files = v.all_files().unwrap();
+        assert_eq!(
+            v.resolve_link("a/n.md", "/X", true, &files).as_deref(),
+            Some("X.md")
+        );
+    }
+
+    #[test]
+    fn papelera_acepta_carpetas_y_adjuntos() {
+        let (_t, v) = vault();
+        put(&v, "P/hija.md", "x");
+        put(&v, "f.png", "x");
+        assert_eq!(v.trash("P").unwrap(), ".trash/P");
+        assert_eq!(v.trash("f.png").unwrap(), ".trash/f.png");
+        put(&v, "f.png", "x");
+        assert_eq!(v.trash("f.png").unwrap(), ".trash/f 1.png");
+        assert!(v.trash(".obsidian").is_err());
+    }
+
+    #[test]
+    fn json_de_configuracion_conserva_otras_claves() {
+        let (_t, v) = vault();
+        put(
+            &v,
+            ".obsidian/daily-notes.json",
+            "{\"folder\":\"D\",\"autorun\":true}",
+        );
+        v.merge_json(
+            ".obsidian/daily-notes.json",
+            &serde_json::json!({ "format": "YYYY" }),
+        )
+        .unwrap();
+        let j = v.read_json(".obsidian/daily-notes.json").unwrap();
+        assert_eq!(
+            j,
+            serde_json::json!({ "folder": "D", "autorun": true, "format": "YYYY" })
+        );
+        assert!(v.read_json("no.json").is_none());
+    }
+
+    #[test]
     fn exportar_bindings_ts() {
         NoteSummary::export_all().unwrap();
         NoteContent::export_all().unwrap();
         ChangedNotes::export_all().unwrap();
         MoveOutcome::export_all().unwrap();
+        MovedPath::export_all().unwrap();
         history::Snapshot::export_all().unwrap();
     }
 }

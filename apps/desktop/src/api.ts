@@ -3,7 +3,13 @@ import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   resolveFrom,
+  type AssetUsage,
+  type Backlink,
   type ChangedNotes,
+  type MentionHit,
+  type TagCount,
+  type TaskInfo,
+  type VaultConfig,
   type CmdError,
   type IngestResult,
   type MoveOutcome,
@@ -70,9 +76,9 @@ export const api = {
   readNote: (path: string) => invoke<NoteContent>('read_note', { path }),
   writeNote: (path: string, frontmatter: unknown, body: string) =>
     invoke<void>('write_note', { path, frontmatter, body }),
-  /** Crea una nota vacía cuyo nombre de archivo es el título. */
-  createNote: (title: string, fallback: string, dir = '') =>
-    invoke<string>('create_note', { dir, title, fallback }),
+  /** Crea una nota (vacía o con `content`) cuyo nombre de archivo es el título. */
+  createNote: (title: string, fallback: string, dir = '', content?: string) =>
+    invoke<string>('create_note', { dir, title, fallback, content: content ?? null }),
 
   /** Ingresa un archivo al vault con deduplicación por contenido (bytes en crudo, sin base64). */
   ingestAsset: async (file: File, name = file.name): Promise<IngestResult> =>
@@ -96,6 +102,26 @@ export const api = {
   /** Resuelve un `[[wikilink]]` (wiki=true) o destino Markdown escrito en `from`. */
   resolveLink: (from: string, target: string, wiki: boolean) =>
     invoke<string | null>('resolve_link', { from, target, wiki }),
+
+  /** Mueve una página (y su carpeta de subpáginas) dentro de `toDir` ('' = raíz). */
+  movePage: (path: string, toDir: string) => invoke<MoveOutcome>('move_page', { path, toDir }),
+  /** Mueve a la papelera cualquier archivo o carpeta. */
+  trashPath: (path: string) => invoke<string>('trash_path', { path }),
+
+  backlinks: (path: string) => invoke<Backlink[]>('backlinks', { path }),
+  unlinkedMentions: (path: string) => invoke<MentionHit[]>('unlinked_mentions', { path }),
+  /** Convierte una mención en `[[enlace]]` a `target`. */
+  linkMention: (m: MentionHit, target: string) =>
+    invoke<void>('link_mention', { src: m.path, start: m.start, end: m.end, target }),
+  listTags: () => invoke<TagCount[]>('list_tags'),
+  notesWithTag: (tag: string) => invoke<string[]>('notes_with_tag', { tag }),
+  listTasks: () => invoke<TaskInfo[]>('list_tasks'),
+  assetLibrary: () => invoke<AssetUsage[]>('asset_library'),
+  readText: (path: string) => invoke<string>('read_text', { path }),
+  parseFrontmatter: (raw: string) => invoke<NoteContent>('parse_frontmatter', { raw }),
+  readVaultConfig: () => invoke<VaultConfig>('read_vault_config'),
+  writeVaultConfig: (kind: 'onyx' | 'daily_notes' | 'templates', patch: Record<string, unknown>) =>
+    invoke<void>('write_vault_config', { kind, patch }),
 
   listSnapshots: (path: string) => invoke<Snapshot[]>('list_snapshots', { path }),
   readSnapshot: (path: string, id: string) => invoke<string>('read_snapshot', { path, id }),

@@ -61,12 +61,14 @@ export function noteName(path: string): string {
  * luego la ruta más corta). Sin distinguir mayúsculas.
  */
 export function resolveWiki(from: string, target: string, files: readonly string[]): string | null {
+  const absolute = target.trim().startsWith('/')
   const clean = target.trim().replace(/^\/+/, '')
   const ext = /\.([^./]+)$/.exec(clean)?.[1]
   const wanted = ext ? clean : `${clean}.md`
   const lower = wanted.toLowerCase()
   const fromDir = dirOf(from)
-  if (fromDir) {
+  // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
+  if (fromDir && !absolute) {
     const local = `${fromDir.toLowerCase()}/${lower}`
     const hit = files.find((f) => f.toLowerCase() === local)
     if (hit) return hit

@@ -10,14 +10,16 @@ use anyhow::{anyhow, Result};
 use notify_debouncer_full::{
     new_debouncer, notify::RecommendedWatcher, Debouncer, RecommendedCache,
 };
+use onyx_core::facts::{self, NoteFacts, TaskInfo};
 use onyx_core::history::{History, Snapshot};
+use onyx_core::links::{resolve_markdown, resolve_wiki};
 use onyx_core::{
     is_hidden_rel, is_note, note_title, text::plain_text, ChangedNotes, MoveOutcome, NoteContent,
     NoteSummary, Vault, VaultError,
 };
-use onyx_search::{FileStamp, SearchHit, SearchIndex};
+use onyx_search::{FileStamp, LinkRow, SearchHit, SearchIndex, TagCount};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -29,6 +31,75 @@ use ts_rs::TS;
 #[ts(export, export_to = "../../../../packages/format/src/generated/")]
 pub struct VaultInfo {
     pub root: String,
+}
+
+/// Notas que enlazan a una nota, con las líneas donde lo hacen.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct Backlink {
+    pub path: String,
+    pub title: String,
+    pub lines: Vec<ContextLine>,
+}
+
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct ContextLine {
+    pub line: u32,
+    /// Texto legible de la línea
+    pub context: String,
+}
+
+/// El título de una nota escrito sin enlace en otra nota.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct MentionHit {
+    pub path: String,
+    pub title: String,
+    pub line: u32,
+    pub context: String,
+    /// Rango de bytes en el cuerpo (para "enlazar")
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Un adjunto del vault y las notas que lo usan.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct AssetUsage {
+    pub path: String,
+    pub name: String,
+    /// images | audio | video | docs | otros
+    pub kind: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub used_by: Vec<String>,
+}
+
+/// Configuración del vault leída de sus archivos: la propia de Onyx
+/// (`_onyx/config.json`) y la de Obsidian (diario, plantillas, Templater).
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct VaultConfig {
+    #[ts(type = "Record<string, unknown> | null")]
+    pub onyx: Option<serde_json::Value>,
+    #[ts(type = "Record<string, unknown> | null")]
+    pub daily_notes: Option<serde_json::Value>,
+    #[ts(type = "Record<string, unknown> | null")]
+    pub templates: Option<serde_json::Value>,
+    #[ts(type = "Record<string, unknown> | null")]
+    pub templater: Option<serde_json::Value>,
+}
+
+/// Archivo de configuración para cada clave de `VaultConfig`.
+fn config_file(kind: &str) -> Option<&'static str> {
+    match kind {
+        "onyx" => Some("_onyx/config.json"),
+        "daily_notes" => Some(".obsidian/daily-notes.json"),
+        "templates" => Some(".obsidian/templates.json"),
+        "templater" => Some(".obsidian/plugins/templater-obsidian/data.json"),
+        _ => None,
+    }
 }
 
 /// Error de un comando: `code` es estable y la UI lo traduce (i18n).
@@ -116,10 +187,12 @@ impl Session {
         let stamp = stamp_of(&path);
         match self.vault.read_note(rel) {
             Ok(note) => {
+                let facts = facts::extract(&note.body, &note.frontmatter);
                 let _ = self.index.lock().unwrap().update_note(
                     rel,
                     &note_title(rel),
                     &plain_text(&note.body),
+                    &facts,
                     stamp,
                 );
             }
@@ -134,17 +207,42 @@ impl Session {
     }
 
     /// Tras mover/renombrar: lista de archivos, índice y marcas de escritura propia.
-    fn after_move(&self, old: &str, outcome: &MoveOutcome) {
+    fn after_move(&self, outcome: &MoveOutcome) {
         self.refresh_files();
-        if is_note(std::path::Path::new(old)) {
-            self.unindex(old);
-            self.index_note(&outcome.path);
+        for m in &outcome.moved {
+            if is_note(std::path::Path::new(&m.from)) {
+                self.unindex(&m.from);
+                self.index_note(&m.to);
+            }
+            self.remember_write(&m.to);
         }
         for rel in &outcome.updated {
             self.remember_write(rel);
             self.index_note(rel);
         }
-        self.remember_write(&outcome.path);
+    }
+
+    /// ¿A qué archivo lleva este enlace guardado en el índice?
+    fn resolve_row(&self, row: &LinkRow, files: &[String], set: &HashSet<&str>) -> Option<String> {
+        if row.kind == "wiki" || row.kind == "embed" {
+            resolve_wiki(&row.src, &row.target, files)
+        } else {
+            resolve_markdown(&row.src, &row.target, |p| set.contains(p))
+                .filter(|p| set.contains(p.as_str()))
+        }
+    }
+
+    /// Notas (distintas de `path`) con enlaces que llevan a `path`.
+    fn linkers(&self, path: &str, files: &[String], set: &HashSet<&str>) -> Result<Vec<LinkRow>> {
+        let rows = self
+            .index
+            .lock()
+            .unwrap()
+            .links_with_key(&facts::path_key(path))?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| r.src != path && self.resolve_row(r, files, set).as_deref() == Some(path))
+            .collect())
     }
 }
 
@@ -327,7 +425,8 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
             .collect();
         let result = session.index.lock().unwrap().sync(&on_disk, |p| {
             let note = session.vault.read_note(p).ok()?;
-            Some((note_title(p), plain_text(&note.body)))
+            let facts: NoteFacts = facts::extract(&note.body, &note.frontmatter);
+            Some((note_title(p), plain_text(&note.body), facts))
         });
         if let Err(e) = result {
             eprintln!("onyx: error indexando: {e:#}");
@@ -427,10 +526,13 @@ async fn create_note(
     dir: String,
     title: String,
     fallback: String,
+    content: Option<String>,
 ) -> CmdResult<String> {
     let s = state.current()?;
     blocking(move || {
-        let rel = s.vault.create_note(&dir, &title, &fallback)?;
+        let rel =
+            s.vault
+                .create_note_with(&dir, &title, &fallback, content.as_deref().unwrap_or(""))?;
         s.remember_write(&rel);
         s.refresh_files();
         s.index_note(&rel);
@@ -462,7 +564,7 @@ async fn rename_note(
     let s = state.current()?;
     blocking(move || {
         let outcome = s.vault.rename_note(&path, &new_title)?;
-        s.after_move(&path, &outcome);
+        s.after_move(&outcome);
         Ok(outcome)
     })
     .await
@@ -517,13 +619,14 @@ async fn rename_asset(
     let s = state.current()?;
     blocking(move || {
         let res = onyx_assets::rename(&s.vault, &old_path, &new_name)?;
-        s.after_move(
-            &old_path,
-            &MoveOutcome {
-                path: res.asset.path.clone(),
-                updated: res.updated.clone(),
-            },
-        );
+        s.after_move(&MoveOutcome {
+            path: res.asset.path.clone(),
+            updated: res.updated.clone(),
+            moved: vec![onyx_core::MovedPath {
+                from: old_path.clone(),
+                to: res.asset.path.clone(),
+            }],
+        });
         Ok(res)
     })
     .await
@@ -546,6 +649,253 @@ async fn read_snapshot(state: State<'_, AppState>, path: String, id: String) -> 
     blocking(move || {
         s.vault.resolve(&path)?;
         s.history.read(&path, &id)
+    })
+    .await
+}
+
+/// Mueve una página (con su carpeta de subpáginas) dentro de `to_dir`.
+#[tauri::command]
+async fn move_page(
+    state: State<'_, AppState>,
+    path: String,
+    to_dir: String,
+) -> CmdResult<MoveOutcome> {
+    let s = state.current()?;
+    blocking(move || {
+        let outcome = s.vault.move_page(&path, &to_dir)?;
+        s.after_move(&outcome);
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Mueve a `.trash/` un archivo cualquiera o una carpeta entera.
+#[tauri::command]
+async fn trash_path(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    let s = state.current()?;
+    blocking(move || {
+        let notes: Vec<String> = s
+            .files()
+            .into_iter()
+            .filter(|f| f == &path || f.starts_with(&format!("{path}/")))
+            .collect();
+        let dest = s.vault.trash(&path)?;
+        s.refresh_files();
+        for n in notes {
+            s.unindex(&n);
+        }
+        Ok(dest)
+    })
+    .await
+}
+
+/// Notas que enlazan a `path`, agrupadas, con el contexto de cada enlace.
+#[tauri::command]
+async fn backlinks(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Backlink>> {
+    let s = state.current()?;
+    blocking(move || {
+        let files = s.files();
+        let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let mut out: Vec<Backlink> = Vec::new();
+        for row in s.linkers(&path, &files, &set)? {
+            let line = ContextLine {
+                line: row.line,
+                context: row.context,
+            };
+            match out.last_mut() {
+                Some(b) if b.path == row.src => {
+                    if b.lines.last().map(|l| l.line) != Some(line.line) {
+                        b.lines.push(line);
+                    }
+                }
+                _ => out.push(Backlink {
+                    title: note_title(&row.src),
+                    path: row.src,
+                    lines: vec![line],
+                }),
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Notas que escriben el título de `path` sin enlazarlo.
+#[tauri::command]
+async fn unlinked_mentions(state: State<'_, AppState>, path: String) -> CmdResult<Vec<MentionHit>> {
+    let s = state.current()?;
+    blocking(move || {
+        let title = note_title(&path);
+        if title.chars().count() < 3 {
+            return Ok(Vec::new());
+        }
+        let candidates = s.index.lock().unwrap().phrase(&title, 200)?;
+        let mut out = Vec::new();
+        for src in candidates.into_iter().filter(|p| p != &path) {
+            let Ok(note) = s.vault.read_note(&src) else {
+                continue;
+            };
+            for m in facts::find_mentions(&note.body, &title) {
+                out.push(MentionHit {
+                    path: src.clone(),
+                    title: note_title(&src),
+                    line: m.line,
+                    context: m.context,
+                    start: m.start as u32,
+                    end: m.end as u32,
+                });
+                if out.len() >= 100 {
+                    return Ok(out);
+                }
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Convierte una mención en `[[enlace]]` a `target` (si el texto no cambió).
+#[tauri::command]
+async fn link_mention(
+    state: State<'_, AppState>,
+    src: String,
+    start: u32,
+    end: u32,
+    target: String,
+) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        let note = s.vault.read_note(&src)?;
+        let (start, end) = (start as usize, end as usize);
+        let title = note_title(&target);
+        let Some(found) = note.body.get(start..end) else {
+            return Err(anyhow!(VaultError::NotFound(src.clone())));
+        };
+        if found.to_lowercase() != title.to_lowercase() {
+            return Err(anyhow!(VaultError::NotFound(src.clone())));
+        }
+        let files = s.files();
+        let name = if resolve_wiki(&src, &title, &files).as_deref() == Some(target.as_str()) {
+            title.clone()
+        } else {
+            format!("/{}", target.strip_suffix(".md").unwrap_or(&target))
+        };
+        let link = if found == name {
+            format!("[[{name}]]")
+        } else {
+            format!("[[{name}|{found}]]")
+        };
+        let body = format!("{}{link}{}", &note.body[..start], &note.body[end..]);
+        if let Some(previous) = s.vault.write_note(&src, &note.frontmatter, &body)? {
+            s.keep_previous(&src, &previous);
+            s.remember_write(&src);
+            s.index_note(&src);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_tags(state: State<'_, AppState>) -> CmdResult<Vec<TagCount>> {
+    let s = state.current()?;
+    blocking(move || s.index.lock().unwrap().tags()).await
+}
+
+#[tauri::command]
+async fn notes_with_tag(state: State<'_, AppState>, tag: String) -> CmdResult<Vec<String>> {
+    let s = state.current()?;
+    blocking(move || s.index.lock().unwrap().notes_with_tag(&tag)).await
+}
+
+#[tauri::command]
+async fn list_tasks(state: State<'_, AppState>) -> CmdResult<Vec<TaskInfo>> {
+    let s = state.current()?;
+    blocking(move || s.index.lock().unwrap().tasks()).await
+}
+
+/// Todos los adjuntos del vault con las notas que los usan (huérfanos = ninguna).
+#[tauri::command]
+async fn asset_library(state: State<'_, AppState>) -> CmdResult<Vec<AssetUsage>> {
+    let s = state.current()?;
+    blocking(move || {
+        let files = s.files();
+        let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let mut out = Vec::new();
+        let config = config_file("onyx").unwrap_or_default();
+        for path in files
+            .iter()
+            .filter(|f| !is_note(std::path::Path::new(f)) && f.as_str() != config)
+        {
+            let name = onyx_core::links::base_name(path).to_string();
+            let size = fs::metadata(s.vault.root().join(path)).map_or(0, |m| m.len());
+            let mut used_by: Vec<String> = s
+                .linkers(path, &files, &set)?
+                .into_iter()
+                .map(|r| r.src)
+                .collect();
+            used_by.dedup();
+            out.push(AssetUsage {
+                kind: onyx_assets::asset_kind(&name).to_string(),
+                path: path.clone(),
+                name,
+                size,
+                used_by,
+            });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Contenido completo de un archivo de texto del vault (plantillas).
+#[tauri::command]
+async fn read_text(state: State<'_, AppState>, path: String) -> CmdResult<String> {
+    let s = state.current()?;
+    blocking(move || s.vault.read_raw(&path)).await
+}
+
+/// Separa frontmatter y cuerpo de un texto (para insertar plantillas).
+#[tauri::command]
+fn parse_frontmatter(raw: String) -> NoteContent {
+    let (frontmatter, body) = onyx_core::split_frontmatter(&raw);
+    NoteContent {
+        path: String::new(),
+        frontmatter,
+        body,
+    }
+}
+
+#[tauri::command]
+async fn read_vault_config(state: State<'_, AppState>) -> CmdResult<VaultConfig> {
+    let s = state.current()?;
+    blocking(move || {
+        let read = |k| config_file(k).and_then(|f| s.vault.read_json(f));
+        Ok(VaultConfig {
+            onyx: read("onyx"),
+            daily_notes: read("daily_notes"),
+            templates: read("templates"),
+            templater: read("templater"),
+        })
+    })
+    .await
+}
+
+/// Escribe claves en un archivo de configuración (conserva las demás).
+#[tauri::command]
+async fn write_vault_config(
+    state: State<'_, AppState>,
+    kind: String,
+    patch: serde_json::Value,
+) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        let Some(file) = config_file(&kind).filter(|_| kind != "templater") else {
+            return Err(anyhow!(VaultError::InvalidPath(kind)));
+        };
+        s.vault.merge_json(file, &patch)?;
+        s.remember_write(file);
+        Ok(())
     })
     .await
 }
@@ -579,7 +929,20 @@ pub fn run() {
             rename_asset,
             list_snapshots,
             read_snapshot,
-            restore_snapshot
+            restore_snapshot,
+            move_page,
+            trash_path,
+            backlinks,
+            unlinked_mentions,
+            link_mention,
+            list_tags,
+            notes_with_tag,
+            list_tasks,
+            asset_library,
+            read_text,
+            parse_frontmatter,
+            read_vault_config,
+            write_vault_config
         ])
         .run(tauri::generate_context!())
         .expect("error ejecutando Onyx");
@@ -600,5 +963,9 @@ mod tests {
     fn exportar_bindings_ts() {
         VaultInfo::export_all().unwrap();
         CmdError::export_all().unwrap();
+        Backlink::export_all().unwrap();
+        MentionHit::export_all().unwrap();
+        AssetUsage::export_all().unwrap();
+        VaultConfig::export_all().unwrap();
     }
 }

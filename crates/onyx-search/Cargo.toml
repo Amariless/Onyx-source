@@ -5,10 +5,12 @@ edition = "2021"
 description = "Índice de búsqueda de Onyx: SQLite FTS5 sobre el vault (caché, nunca fuente)"
 
 [dependencies]
+onyx-core = { path = "../onyx-core" }
 anyhow = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 ts-rs = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 tempfile = "3"

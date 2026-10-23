@@ -209,6 +209,9 @@ function tryParseOnyxBlock(value: string): OnyxBlockAttrs | null {
 }
 
 function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocNode[] {
+  // los nodos atómicos (wikilinks, etiquetas, imágenes…) también llevan el
+  // formato que los rodea: `**[[Nota]]**` sigue en negrita al reescribirse
+  const marked = (node: DocNode): DocNode => (marks.length ? { ...node, marks: sortMarks(marks) } : node)
   const out: DocNode[] = []
   for (const item of collapseHtml(splitOfm(children))) {
     if ('onyxGroup' in item) {
@@ -221,7 +224,7 @@ function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocN
         // Un salto de línea simple dentro del párrafo es un salto visible en
         // Obsidian: se modela como hardBreak "suave" que se reescribe como '\n'.
         child.value.split(/\r?\n/).forEach((part, k) => {
-          if (k > 0) out.push({ type: 'hardBreak', attrs: { soft: true } })
+          if (k > 0) out.push(marked({ type: 'hardBreak', attrs: { soft: true } }))
           if (part) out.push({ type: 'text', text: part, marks: marks.length ? sortMarks(marks) : undefined })
         })
         break
@@ -249,46 +252,54 @@ function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocN
         )
         break
       case 'break':
-        out.push({ type: 'hardBreak', attrs: { soft: false } })
+        out.push(marked({ type: 'hardBreak', attrs: { soft: false } }))
         break
       case 'image':
-        out.push({
-          type: 'image',
-          attrs: { src: child.url, alt: child.alt ?? null, title: child.title ?? null },
-        })
+        out.push(
+          marked({
+            type: 'image',
+            attrs: { src: child.url, alt: child.alt ?? null, title: child.title ?? null },
+          }),
+        )
         break
       case 'ofmWikilink':
-        out.push({
-          type: child.embed ? 'wikiEmbed' : 'wikilink',
-          attrs: { target: child.target, alias: child.alias },
-        })
+        out.push(
+          marked({
+            type: child.embed ? 'wikiEmbed' : 'wikilink',
+            attrs: { target: child.target, alias: child.alias },
+          }),
+        )
         break
       case 'ofmTag':
-        out.push({ type: 'tag', attrs: { tag: child.tag } })
+        out.push(marked({ type: 'tag', attrs: { tag: child.tag } }))
         break
       case 'ofmComment':
-        out.push({ type: 'rawInline', attrs: { kind: 'comment', source: child.value, display: '' } })
+        out.push(marked({ type: 'rawInline', attrs: { kind: 'comment', source: child.value, display: '' } }))
         break
       case 'html': {
         // HTML inline que no es <u>/<mark> (o `==` sin pareja): literal, sin escapar
         const source = (child as OfmHtml).ofmSource ?? child.value
         if (source === '==') out.push({ type: 'text', text: source, marks: marks.length ? [...marks] : undefined })
-        else out.push({ type: 'rawInline', attrs: { kind: 'html', source, display: '' } })
+        else out.push(marked({ type: 'rawInline', attrs: { kind: 'html', source, display: '' } }))
         break
       }
       case 'inlineMath':
-        out.push({ type: 'rawInline', attrs: { kind: 'inlineMath', source: sliceOf(ctx, child), display: child.value } })
+        out.push(
+          marked({ type: 'rawInline', attrs: { kind: 'inlineMath', source: sliceOf(ctx, child), display: child.value } }),
+        )
         break
       case 'footnoteReference':
-        out.push({
-          type: 'rawInline',
-          attrs: { kind: 'footnoteReference', source: sliceOf(ctx, child), display: child.label ?? child.identifier },
-        })
+        out.push(
+          marked({
+            type: 'rawInline',
+            attrs: { kind: 'footnoteReference', source: sliceOf(ctx, child), display: child.label ?? child.identifier },
+          }),
+        )
         break
       default: {
         // linkReference, imageReference… → texto fuente exacto
         const source = sliceOf(ctx, child)
-        if (source) out.push({ type: 'rawInline', attrs: { kind: child.type, source, display: plainOf(child) } })
+        if (source) out.push(marked({ type: 'rawInline', attrs: { kind: child.type, source, display: plainOf(child) } }))
         break
       }
     }

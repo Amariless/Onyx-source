@@ -364,3 +364,16 @@ describe('comentarios de Obsidian', () => {
     expect(serializeMarkdown(doc, source)).toBe(md.replace('después', 'cambiado'))
   })
 })
+
+describe('formato alrededor de nodos atómicos', () => {
+  // sin `source`: se reescribe todo, como cuando se edita el bloque
+  it.each([
+    'Ver **[[Informe]]** hoy\n',
+    'Una *#etiqueta* y ==![[foto.png]]==\n',
+    '**negrita con\nsalto suave**\n',
+    '*cursiva con %%nota%% dentro*\n',
+    '~~tachado [^1] y $x$~~\n\n[^1]: nota\n',
+  ])('%j se reescribe idéntico', (md) => {
+    expect(serializeMarkdown(parseMarkdown(md))).toBe(md)
+  })
+})

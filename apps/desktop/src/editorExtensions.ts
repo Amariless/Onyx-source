@@ -22,6 +22,8 @@ import {
   Wikilink,
 } from './extensions'
 import { BlockShortcuts } from './blocks'
+import { ClickActions } from './editorActions'
+import { TasksFormat } from './taskExt'
 import { LinkSuggest } from './linkSuggest'
 import { OnyxBlockNode } from './onyxBlock'
 
@@ -55,6 +57,8 @@ export function editorExtensions(lang: Lang): Extensions {
     RawInline,
     RawBlock,
     BlockShortcuts,
+    TasksFormat,
+    ClickActions,
     LinkSuggest,
     Placeholder.configure({ placeholder: t(lang, 'editor.placeholder') }),
   ]

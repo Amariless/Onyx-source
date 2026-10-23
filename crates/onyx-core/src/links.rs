@@ -235,6 +235,8 @@ pub fn apply_edits(md: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 /// nombre de archivo (las notas sin `.md`), prefiriendo la misma carpeta y
 /// luego la ruta más corta.
 pub fn resolve_wiki(from: &str, target: &str, files: &[String]) -> Option<String> {
+    // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
+    let absolute = target.trim().starts_with('/');
     let target = target.trim().trim_start_matches('/');
     let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
     let wanted = if has_ext || target.to_ascii_lowercase().ends_with(".md") {
@@ -245,7 +247,7 @@ pub fn resolve_wiki(from: &str, target: &str, files: &[String]) -> Option<String
     let lower = wanted.to_lowercase();
     // 1. relativo a la carpeta de la nota, 2. desde la raíz, 3. por nombre
     let from_dir = dir_of(from);
-    if !from_dir.is_empty() {
+    if !from_dir.is_empty() && !absolute {
         let local = format!("{}/{lower}", from_dir.to_lowercase());
         if let Some(found) = files.iter().find(|f| f.to_lowercase() == local) {
             return Some(found.clone());

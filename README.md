@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 1.5 (sensación Notion)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 2 (conocimiento)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -16,6 +16,17 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   rápido de notas (Ctrl+O, Ctrl+N nueva nota)
 - Pegar Markdown (de Obsidian, VS Code…) lo convierte en formato; copiar
   desde Onyx deja Markdown en el portapapeles
+- Árbol de páginas con subpáginas sobre carpetas normales (`Página.md` +
+  `Página/`, como Notion y el plugin Folder notes): arrastrar para mover,
+  renombrar o borrar una página se lleva sus subpáginas
+- Enlaces entrantes bajo el título, con las menciones sin enlazar (un clic
+  las convierte en `[[enlace]]`); panel de `#etiquetas`
+- Diario con calendario (usa la configuración de Daily notes si existe) y
+  plantillas con variables de Templates y Templater (sin ejecutar JS)
+- Tareas con el formato del plugin Tasks (`📅`, `⏫`, `🔁 every week`): al
+  completar se añade `✅ fecha` y se crea la siguiente repetición; vista de
+  todas las tareas (vencidas, hoy, próximas…)
+- Biblioteca de adjuntos: dónde se usa cada archivo y cuáles sobran
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un

@@ -11,8 +11,11 @@ export interface PaletteCommand {
 }
 
 interface Props {
-  mode: 'notes' | 'commands'
+  mode: 'notes' | 'commands' | 'templates'
   notes: NoteSummary[]
+  /** Notas de la carpeta de plantillas (modo 'templates') */
+  templates?: NoteSummary[]
+  onPickTemplate?: (path: string) => void
   commands: PaletteCommand[]
   onOpenNote: (path: string) => void
   onCreateNote: (title: string) => void
@@ -49,7 +52,8 @@ function Highlighted({ text, positions }: { text: string; positions: number[] })
  * Selector rápido de notas (Ctrl+O) y paleta de comandos (Ctrl+P), con
  * búsqueda difusa. En el selector, si nada coincide, Enter crea la nota.
  */
-export function CommandPalette({ mode, notes, commands, onOpenNote, onCreateNote, onClose, tr }: Props) {
+export function CommandPalette(props: Props) {
+  const { mode, notes, commands, onOpenNote, onCreateNote, onClose, tr, templates = [], onPickTemplate } = props
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -64,6 +68,15 @@ export function CommandPalette({ mode, notes, commands, onOpenNote, onCreateNote
         run: item.run,
       }))
     }
+    if (mode === 'templates') {
+      return fuzzyFilter(query, templates, (n) => n.title, 60).map(({ item, positions }) => ({
+        key: item.path,
+        label: item.title,
+        detail: item.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) : undefined,
+        positions,
+        run: () => onPickTemplate?.(item.path),
+      }))
+    }
     const hits: Row[] = fuzzyFilter(query, notes, (n) => n.title, 60).map(({ item, positions }) => ({
       key: item.path,
       label: item.title,
@@ -76,7 +89,7 @@ export function CommandPalette({ mode, notes, commands, onOpenNote, onCreateNote
       hits.push({ key: '__create__', label: tr('palette.create', { name: q }), positions: [], run: () => onCreateNote(q) })
     }
     return hits
-  }, [mode, query, notes, commands, onOpenNote, onCreateNote, tr])
+  }, [mode, query, notes, commands, onOpenNote, onCreateNote, tr, templates, onPickTemplate])
 
   useEffect(() => setSelected(0), [query, mode])
 
@@ -96,7 +109,13 @@ export function CommandPalette({ mode, notes, commands, onOpenNote, onCreateNote
         <input
           autoFocus
           className="palette-input"
-          placeholder={tr(mode === 'notes' ? 'palette.notesPlaceholder' : 'palette.commandsPlaceholder')}
+          placeholder={tr(
+            mode === 'notes'
+              ? 'palette.notesPlaceholder'
+              : mode === 'templates'
+                ? 'palette.templatesPlaceholder'
+                : 'palette.commandsPlaceholder',
+          )}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -115,7 +134,9 @@ export function CommandPalette({ mode, notes, commands, onOpenNote, onCreateNote
           }}
         />
         <div className="palette-list" ref={listRef} role="listbox">
-          {rows.length === 0 ? <div className="palette-empty">{tr('palette.empty')}</div> : null}
+          {rows.length === 0 ? (
+            <div className="palette-empty">{tr(mode === 'templates' ? 'palette.noTemplates' : 'palette.empty')}</div>
+          ) : null}
           {rows.map((row, i) => (
             <button
               key={row.key}
