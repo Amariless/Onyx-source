@@ -215,6 +215,74 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
       },
     },
     {
+      id: 'math',
+      icon: '∑',
+      label: 'slash.math',
+      desc: 'slash.mathDesc',
+      keywords: 'formula ecuacion matematicas math latex katex',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertContent({ type: 'rawBlock', attrs: { kind: 'math', source: '$$\n\n$$' } }).run()
+      },
+    },
+    {
+      id: 'math-inline',
+      icon: '𝑥',
+      label: 'slash.mathInline',
+      desc: 'slash.mathInlineDesc',
+      keywords: 'formula linea inline ecuacion matematicas math latex',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertContent({ type: 'rawInline', attrs: { kind: 'inlineMath', source: '', display: '' } }).run()
+      },
+    },
+    {
+      id: 'mermaid',
+      icon: '◇',
+      label: 'slash.mermaid',
+      desc: 'slash.mermaidDesc',
+      keywords: 'diagrama mermaid flujo grafico esquema diagram flowchart',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        insertBlock(ed, 'mermaid', t(lang, 'slash.mermaidTemplate'))
+      },
+    },
+    {
+      id: 'abc',
+      icon: '♫',
+      label: 'slash.abc',
+      desc: 'slash.abcDesc',
+      keywords: 'partitura musica abc notas melodia music score',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        insertBlock(ed, 'music-abc', `X:1\nT:${t(lang, 'slash.abcTitle')}\nM:4/4\nL:1/8\nQ:1/4=110\nK:C\nCDEF GABc | c2B2 A2G2 | FEDC E2G2 | C8 |]`)
+      },
+    },
+    ...[2, 3].map(
+      (n): SlashEntry => ({
+        id: `columns-${n}`,
+        icon: n === 2 ? '▥' : '▦',
+        label: n === 2 ? 'slash.columns2' : 'slash.columns3',
+        desc: 'slash.columnsDesc',
+        keywords: `columnas columns ${n} lado layout multi`,
+        apply: (ed, f, to) => {
+          del(ed, f, to)
+          const col = { type: 'callout', attrs: { variant: 'blank' }, content: [{ type: 'paragraph' }] }
+          ed.chain()
+            .focus()
+            .insertContent({ type: 'callout', attrs: { variant: 'multi-column' }, content: Array.from({ length: n }, () => col) })
+            .run()
+          // el cursor va a la primera columna (no al bloque siguiente)
+          let target: number | null = null
+          ed.state.doc.nodesBetween(Math.max(0, f - 2), Math.min(ed.state.doc.content.size, f + 4), (node, pos) => {
+            if (target === null && node.type.name === 'callout' && node.attrs.variant === 'multi-column') target = pos + 3
+            return target === null
+          })
+          if (target !== null) ed.chain().setTextSelection(target).focus().run()
+        },
+      }),
+    ),
+    {
       id: 'divider',
       icon: '—',
       label: 'slash.divider',

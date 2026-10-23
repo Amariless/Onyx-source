@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { Extensions } from '@tiptap/core'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
 import { noQueryActions, type QueryActions } from './queryData'
@@ -20,6 +21,12 @@ export interface EditorEnv {
   query: QueryActions
   /** Tipos de callout propios (configuración y fragmentos CSS de Obsidian) */
   callouts: readonly CalloutType[]
+  /** Cuerpo Markdown de otra nota (transclusión `![[nota#sección]]`) */
+  readNote: (path: string) => Promise<string>
+  /** Notas incrustadas que contienen esta vista (evita bucles) */
+  embedChain: readonly string[]
+  /** Esquema del editor, para las notas incrustadas de solo lectura */
+  extensions: () => Extensions
 }
 
 export const EditorEnvContext = createContext<EditorEnv>({
@@ -31,6 +38,9 @@ export const EditorEnvContext = createContext<EditorEnv>({
   openLink: () => {},
   query: noQueryActions,
   callouts: [],
+  readNote: async () => '',
+  embedChain: [],
+  extensions: () => [],
 })
 
 export const useEditorEnv = () => useContext(EditorEnvContext)

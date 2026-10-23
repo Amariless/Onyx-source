@@ -20,7 +20,7 @@ const day = (n: number) => isoDate(addDays(new Date(), n))
 
 const files = new Map<string, string>()
 for (const [p, content] of Object.entries(fixtures)) files.set(p.split('/').pop()!, content)
-files.set('Otra nota.md', '# Otra nota\n\nEnlazada desde [[obsidian-completa]]. Hablando del Proyecto Onyx sin enlazarlo.\n')
+files.set('Otra nota.md', '# Otra nota\n\nEnlazada desde [[obsidian-completa]]. Hablando del Proyecto Onyx sin enlazarlo.\n\nUna frase clave para citar. ^clave\n')
 files.set('Carpeta/Sub nota.md', 'Una subnota.\n')
 files.set(
   'Proyecto Onyx.md',
@@ -87,6 +87,51 @@ files.set(
 files.set(
   'Tablero.md',
   '---\n\nkanban-plugin: basic\n\n---\n\n## Pendiente\n\n- [ ] Escribir el capítulo 2\n- [ ] Revisar [[Otra nota]]\n\n## En curso\n\n- [ ] Diseñar la portada #idea\n\n## Hecho\n\n**Complete**\n- [x] Capítulo 1\n\n\n%% kanban:settings\n```\n{"kanban-plugin":"basic"}\n```\n%%',
+)
+files.set(
+  'Bloques especiales.md',
+  [
+    '# Bloques especiales',
+    '',
+    'La energía es $E = mc^2$ y cuesta $5 o $10 (eso es texto). También $$\\sum_{i=1}^n i$$ en línea.',
+    '',
+    '$$',
+    '\\int_0^1 x^2\\,dx = \\frac{1}{3}',
+    '$$',
+    '',
+    '```mermaid',
+    'graph LR',
+    '  A[Idea] --> B{¿Vale?}',
+    '  B -->|Sí| C[Nota]',
+    '  B -->|No| D[Papelera]',
+    '```',
+    '',
+    '```music-abc',
+    'X:1',
+    'T:Escala',
+    'M:4/4',
+    'L:1/8',
+    'K:G',
+    'GABc defg | gfed cBAG |]',
+    '```',
+    '',
+    '> [!multi-column]',
+    '>',
+    '>> [!blank]',
+    '>> Columna izquierda con **texto**.',
+    '>',
+    '>> [!tip] Derecha',
+    '>> Una caja como columna.',
+    '',
+    '![[Otra nota]]',
+    '',
+    '![[Libros/Dune#Inexistente]]',
+    '',
+    '![[Bloques especiales#Bloques especiales]]',
+    '',
+    '![[Otra nota#^clave]]',
+    '',
+  ].join('\n'),
 )
 files.set('.obsidian/appearance.json', JSON.stringify({ enabledCssSnippets: ['callouts'] }))
 files.set('.obsidian/snippets/callouts.css', '.callout[data-callout="receta"] {\n  --callout-color: 232, 89, 12;\n  --callout-icon: lucide-chef-hat;\n}\n')

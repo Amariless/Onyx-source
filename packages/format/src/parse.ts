@@ -1,4 +1,4 @@
-import type { BlockContent, DefinitionContent, PhrasingContent, RootContent, Table } from 'mdast'
+import type { BlockContent, DefinitionContent, PhrasingContent, Root, RootContent, Table } from 'mdast'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -25,9 +25,7 @@ export interface SourceBlock {
 }
 
 export function parseWithBlocks(md: string): { doc: OnyxDoc; blocks: SourceBlock[] } {
-  // `$$…$$` como bloque/inline de fórmula; el `$` simple queda como texto
-  // (evita falsos positivos con precios: "cuesta $5 y $10").
-  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath, { singleDollarTextMath: false }).parse(md)
+  const tree = parseTree(md)
   const ctx: Ctx = { src: md }
   const blocks: SourceBlock[] = []
   const children = tree.children
@@ -46,6 +44,58 @@ export function parseWithBlocks(md: string): { doc: OnyxDoc; blocks: SourceBlock
     blocks.push({ node: blockToNode(ctx, child), start, end: child.position?.end.offset ?? 0 })
   }
   return { doc: { type: 'doc', content: blocks.map((b) => b.node) }, blocks }
+}
+
+const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
+
+/** Sustituto de un `$` que no abre fórmula (mismo largo: las posiciones no cambian). */
+const NOT_MATH = '\uE001'
+
+/**
+ * Fórmulas como Obsidian: `$$…$$` en bloque o en línea y `$…$` en línea con
+ * la regla de Pandoc (sin espacio tras el `$` de apertura ni antes del de
+ * cierre, y sin un dígito justo después), así "cuesta $5 y $10" es texto.
+ * Los `$` que remark empareja sin cumplirla se enmascaran y se vuelve a leer.
+ */
+function parseTree(md: string): Root {
+  let src = md
+  for (let round = 0; round < 8; round++) {
+    const tree = processor.parse(src)
+    const bad: number[] = []
+    walk(tree, (node) => {
+      if (node.type !== 'inlineMath') return
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start === undefined || end === undefined) return
+      const text = md.slice(start, end)
+      if (text.startsWith('$$')) return
+      const inner = text.slice(1, -1)
+      if (!inner || /^\s/.test(inner) || /\s$/.test(inner) || /^\d/.test(md[end] ?? '')) bad.push(start)
+    })
+    if (bad.length === 0) {
+      if (round > 0) walk(tree, unmask)
+      return tree
+    }
+    const chars = src.split('')
+    for (const at of bad) chars[at] = NOT_MATH
+    src = chars.join('')
+  }
+  const tree = unified().use(remarkParse).use(remarkGfm).use(remarkMath, { singleDollarTextMath: false }).parse(md)
+  return tree
+}
+
+type AnyNode = { type: string; children?: AnyNode[]; position?: RootContent['position'] } & Record<string, unknown>
+
+function walk(node: AnyNode | Root, fn: (node: AnyNode) => void): void {
+  fn(node as AnyNode)
+  for (const child of (node as AnyNode).children ?? []) walk(child, fn)
+}
+
+function unmask(node: AnyNode): void {
+  for (const key of ['value', 'alt', 'url', 'title'] as const) {
+    const v = node[key]
+    if (typeof v === 'string' && v.includes(NOT_MATH)) node[key] = v.replaceAll(NOT_MATH, '$')
+  }
 }
 
 /** Si `children[k]` abre un comentario `%%` que se cierra en otro bloque, índice del de cierre. */
@@ -273,6 +323,9 @@ function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocN
       case 'ofmTag':
         out.push(marked({ type: 'tag', attrs: { tag: child.tag } }))
         break
+      case 'ofmBlockId':
+        out.push({ type: 'rawInline', attrs: { kind: 'blockId', source: `^${child.id}`, display: '' } })
+        break
       case 'ofmComment':
         out.push(marked({ type: 'rawInline', attrs: { kind: 'comment', source: child.value, display: '' } }))
         break
@@ -321,6 +374,7 @@ export type OfmInline =
   | { type: 'ofmWikilink'; embed: boolean; target: string; alias: string | null }
   | { type: 'ofmTag'; tag: string }
   | { type: 'ofmComment'; value: string }
+  | { type: 'ofmBlockId'; id: string }
 
 /**
  * HTML inline para lo que Markdown no expresa: `<u>` → underline,

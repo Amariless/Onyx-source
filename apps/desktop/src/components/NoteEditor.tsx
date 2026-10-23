@@ -77,6 +77,8 @@ export type InsertTemplate = (body: string, frontmatter: Record<string, unknown>
 /** Marca de `tp.file.cursor()` dentro del Markdown insertado (uso privado de Unicode). */
 export const CURSOR_MARK = '\uE002'
 
+const readNoteBody = (path: string) => api.readNote(path).then((n) => n.body)
+
 /** Nombres genéricos del portapapeles ("image.png") → nombre con fecha. */
 function pastedName(file: File, prefix: string): string {
   const generic = !file.name || /^(image|blob|pasted|screenshot)(\.\w+)?$/i.test(file.name)
@@ -564,7 +566,19 @@ export function NoteEditor(props: Props) {
   linkSource.emptyLabel = tr('suggest.empty')
 
   const env = useMemo<EditorEnv>(
-    () => ({ notePath: path, files, fileSet: new Set(files), lang, tr, openLink: onOpenLink, query, callouts }),
+    () => ({
+      notePath: path,
+      files,
+      fileSet: new Set(files),
+      lang,
+      tr,
+      openLink: onOpenLink,
+      query,
+      callouts,
+      readNote: readNoteBody,
+      embedChain: [path],
+      extensions: () => editorExtensions(lang),
+    }),
     [path, files, lang, tr, onOpenLink, query, callouts],
   )
 

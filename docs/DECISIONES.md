@@ -74,8 +74,9 @@ usados y detecta sus formatos** para aplicarlos directamente al abrir notas:
 | Callouts de los temas | `.callout[data-callout="x"]` en `.obsidian/snippets/*.css` | Callouts propios con icono y color | 3 ✓ |
 | Templater / Templates | carpeta de plantillas, `{{date}}`, `<% tp.date.now(…) %>`, `tp.file.*` | Plantillas nativas con variables (sin ejecutar JS) | 2 ✓ |
 | Daily notes / Calendar / Periodic | config `.obsidian/daily-notes.json` | Diario y calendario | 2 ✓ |
-| Music ABC (abcjs) | ` ```music-abc ` | Bloque partitura con reproducción | 4 |
-| Mermaid / Math (core) | ` ```mermaid `, `$$…$$` | Render nativo (KaTeX) | 4 |
+| Music ABC (abcjs) | ` ```music-abc ` | Bloque partitura con reproducción | 4 ✓ |
+| Mermaid / Math (core) | ` ```mermaid `, `$…$`, `$$…$$` | Render nativo (Mermaid, KaTeX) | 4 ✓ |
+| Modular CSS Layout (columnas) | `> [!multi-column]` con callouts dentro | Columnas tipo Notion | 4 ✓ |
 | Excalidraw | `*.excalidraw.md` | Vista de pizarra (lectura primero) | 6+ |
 | Obsidian Git | `.git` | Sync Git integrado | 5 |
 | Style Settings | CSS de temas | Editor visual de temas | 6 |
@@ -94,8 +95,8 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 0.5 | Endurecimiento: formato sin pérdidas con diff mínimo, Markdown de Obsidian nativo, nombre = título, enlaces transaccionales, watcher e índice incremental, historial, seguridad (CSP, XSS, scope) ✓ |
 | 1.5 | Sensación Notion: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
 | 2 | Conocimiento: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
-| **3** | **Bases de datos** ← *actual*: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
-| 4 | Bloques especiales (ABC, Mermaid, KaTeX), transclusión `![[nota#sección]]`, columnas |
+| 3 | Bases de datos: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
+| **4** | **Bloques especiales** ← *actual*: fórmulas KaTeX (`$…$`, `$$…$$`) editables, diagramas Mermaid, partituras ABC con reproducción, transclusión `![[nota#sección]]`/`![[nota#^id]]`, columnas ✓ |
 | 5 | Git/GitHub integrado con resolvedor de conflictos |
 | 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
 | 7 | Móvil + API de plugins + IA |
@@ -131,6 +132,26 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Temas capa 1**: tokens `--onyx-*` (colores, acento, `--onyx-font-size`,
   `--onyx-font-editor`, `--onyx-page-width`). La apariencia es de la app
   (no del vault). Capa 2 (CSS libre) y temas de Obsidian: fase 6.
+
+## Bloques especiales (2026-10-22)
+
+- **Fórmulas**: `$…$` en línea con la regla de Pandoc que usa Obsidian (sin
+  espacio junto a los `$` ni dígito tras el de cierre: "cuesta $5 y $10" es
+  texto) y `$$…$$`. En el documento siguen siendo `rawInline`/`rawBlock` con su
+  fuente exacta; editarlas solo reescribe esa fórmula (mismos saltos de línea).
+- **Mermaid y ABC** son bloques de código (` ```mermaid `, ` ```music-abc `):
+  en pantalla el dibujo, el código al pulsar «Editar» o al entrar con el cursor.
+  Mermaid con `securityLevel: strict`. La partitura suena con un sintetizador
+  WebAudio propio (sin soundfonts de internet). KaTeX, Mermaid y abcjs se
+  cargan al primer uso (no engordan el arranque).
+- **Transclusión**: `![[Nota]]`, `![[Nota#Título#Subtítulo]]`, `![[Nota#^id]]`
+  y `![[#Sección]]` muestran ese trozo de la otra nota, de solo lectura y
+  actualizado al guardarse (`noteSection` en `packages/format`). Bucles y más
+  de 3 niveles se cortan. Los `^id` de bloque no se ven pero se conservan.
+- **Columnas** con el formato de *Modular CSS Layout* (el más usado en
+  Obsidian): `> [!multi-column]` cuyos callouts hijos son columnas
+  (`[!blank]` = columna sin caja). Sin el snippet se leen como callouts
+  apilados; en GitHub, como citas. Con una sola columna se deshacen.
 
 ## Reglas del repositorio
 

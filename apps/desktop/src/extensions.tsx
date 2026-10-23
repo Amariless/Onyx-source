@@ -4,6 +4,7 @@ import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { HardBreak } from '@tiptap/extension-hard-break'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { DOMSerializer } from '@tiptap/pm/model'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
 import { common, createLowlight } from 'lowlight'
@@ -11,7 +12,9 @@ import { useState, type JSX } from 'react'
 import { BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
 import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
+import { Transclusion } from './components/Transclusion'
 import { useEditorEnv } from './editorEnv'
+import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from './specialBlocks'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -58,10 +61,12 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
   },
 }).configure({ lowlight })
 
-/** Los bloques de consulta (Dataview, Tasks, Bases) muestran su resultado. */
+/** Consultas (Dataview, Tasks, Bases) muestran su resultado; Mermaid y ABC, su dibujo. */
 function CodeBlockView(props: NodeViewProps): JSX.Element {
   const lang = String(props.node.attrs.language ?? '').toLowerCase()
-  return QUERY_LANGS.has(lang) ? <QueryBlockView {...props} /> : <PlainCodeView {...props} />
+  if (QUERY_LANGS.has(lang)) return <QueryBlockView {...props} />
+  if (DIAGRAM_LANGS.has(lang)) return <DiagramBlockView {...props} />
+  return <PlainCodeView {...props} />
 }
 
 function PlainCodeView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
@@ -144,12 +149,74 @@ export const Callout = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(CalloutView)
+    return ReactNodeViewRenderer(CalloutSwitch)
   },
 })
 
-function CalloutView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+/** `> [!multi-column]` (Modular CSS Layout): sus callouts hijos son columnas. */
+const isColumns = (variant: unknown) => String(variant ?? '').toLowerCase() === 'multi-column'
+
+function CalloutSwitch(props: NodeViewProps): JSX.Element {
+  return isColumns(props.node.attrs.variant) ? <ColumnsView {...props} /> : <CalloutView {...props} />
+}
+
+/** Nueva columna vacía (`> [!blank]`, invisible como en MCL). */
+function blankColumn(editor: NodeViewProps['editor']) {
+  const { callout, paragraph } = editor.schema.nodes
+  return callout.create({ variant: 'blank' }, paragraph.create())
+}
+
+function ColumnsView({ node, editor, getPos, selected }: NodeViewProps): JSX.Element {
+  const { tr } = useEditorEnv()
+  const addColumn = () => {
+    const pos = typeof getPos === 'function' ? getPos() : null
+    if (typeof pos !== 'number') return
+    const at = pos + node.nodeSize - 1
+    editor.chain().command(({ tr: t }) => (t.insert(at, blankColumn(editor)), true)).setTextSelection(at + 2).focus().run()
+  }
+  return (
+    <NodeViewWrapper data-callout="multi-column" className={`columns ${selected ? 'is-selected' : ''}`}>
+      {editor.isEditable ? (
+        <div className="columns-tools" contentEditable={false}>
+          <button
+            type="button"
+            className="btn-ghost btn-small"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={addColumn}
+            title={tr('columns.add')}
+          >
+            + {tr('columns.add')}
+          </button>
+        </div>
+      ) : null}
+      <NodeViewContent className="callout-body columns-body" />
+    </NodeViewWrapper>
+  )
+}
+
+/**
+ * Quita una columna (con su contenido; Ctrl+Z la recupera). Si queda una sola,
+ * las columnas desaparecen y su contenido vuelve a ser bloques normales.
+ */
+function removeColumn(editor: NodeViewProps['editor'], pos: number) {
+  const $pos = editor.state.doc.resolve(pos)
+  const parent = $pos.parent
+  const parentPos = $pos.before()
+  const tr = editor.state.tr
+  if (parent.childCount <= 2) {
+    const other = parent.child($pos.index() === 0 ? 1 : 0)
+    tr.replaceWith(parentPos, parentPos + parent.nodeSize, other.attrs.variant === 'blank' ? other.content : other)
+  } else {
+    tr.delete(pos, pos + parent.child($pos.index()).nodeSize)
+  }
+  editor.view.dispatch(tr)
+}
+
+function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
   const { tr, callouts } = useEditorEnv()
+  const pos = typeof getPos === 'function' ? getPos() : undefined
+  const inColumns = typeof pos === 'number' && pos > 0 && isColumns(editor.state.doc.resolve(pos).parent.attrs.variant)
+  const blank = String(node.attrs.variant ?? '').toLowerCase() === 'blank'
   const [picking, setPicking] = useState(false)
   const variant = String(node.attrs.variant ?? 'note')
   const custom = callouts.find((c) => c.id === variant.toLowerCase())
@@ -163,11 +230,27 @@ function CalloutView({ node, updateAttributes, selected }: NodeViewProps): JSX.E
   }
   return (
     <NodeViewWrapper
-      data-callout={family}
-      className={`${selected ? 'is-selected' : ''} ${fold === '-' ? 'is-folded' : ''}`}
+      data-callout={blank ? 'blank' : family}
+      className={`${selected ? 'is-selected' : ''} ${fold === '-' ? 'is-folded' : ''} ${inColumns ? 'is-column' : ''}`}
       style={custom ? ({ '--callout-color': custom.color } as React.CSSProperties) : undefined}
     >
-      <div className="callout-header" contentEditable={false}>
+      {inColumns && editor.isEditable ? (
+        <button
+          type="button"
+          className="column-remove btn-ghost btn-small"
+          contentEditable={false}
+          title={tr('columns.remove')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            // la posición se lee al pulsar: la del render puede estar desfasada
+            const at = typeof getPos === 'function' ? getPos() : undefined
+            if (typeof at === 'number') removeColumn(editor, at)
+          }}
+        >
+          ✕
+        </button>
+      ) : null}
+      <div className={`callout-header ${blank && !node.attrs.title ? 'is-hidden' : ''}`} contentEditable={false}>
         <button type="button" className="callout-icon" title={tr('callout.changeType')} onClick={() => setPicking((x) => !x)}>
           {custom?.icon ?? CALLOUT_ICONS[family]}
         </button>
@@ -444,20 +527,18 @@ function WikiEmbedView({ node, selected }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const target = String(node.attrs.target ?? '')
   const alias = node.attrs.alias as string | null
-  const resolved = resolveWiki(env.notePath, target.split('#')[0], env.files)
+  const [file, ...rest] = target.split('#')
+  const subpath = rest.join('#')
+  // `![[#Sección]]`: sección de la propia nota
+  const resolved = file.trim() ? resolveWiki(env.notePath, file, env.files) : env.notePath
   const width = alias && /^\d+(x\d+)?$/.test(alias) ? Number(alias.split('x')[0]) : undefined
   let body: JSX.Element
   if (!resolved) {
     body = <span className="embed-missing">{env.tr('embed.missing', { name: target })}</span>
   } else if (/\.base$/i.test(resolved)) {
-    body = <EmbeddedBase path={resolved} view={target.split('#')[1]?.trim() || undefined} />
+    body = <EmbeddedBase path={resolved} view={subpath.trim() || undefined} />
   } else if (fileKind(resolved) === 'note') {
-    body = (
-      <span className="embed-card embed-note" onClick={() => env.openLink(target)}>
-        <span className="embed-icon">📄</span>
-        <span className="embed-name">{alias && !width ? alias : noteName(resolved)}</span>
-      </span>
-    )
+    body = <Transclusion path={resolved} subpath={subpath} label={alias && !width ? alias : null} />
   } else {
     body = (
       <Media
@@ -560,6 +641,10 @@ export const RawInline = Node.create({
     if (kind === 'inlineMath') {
       return ['span', { 'data-raw-inline': kind, class: 'raw-math', title: source }, String(node.attrs.display)]
     }
+    if (kind === 'blockId') {
+      // `^id` de Obsidian: destino de `[[nota#^id]]`, invisible en pantalla
+      return ['span', { 'data-raw-inline': kind, class: 'raw-blockid', title: source }, '']
+    }
     if (kind === 'html') {
       // la etiqueta sigue en el archivo; en pantalla solo una marca discreta
       return ['span', { 'data-raw-inline': kind, class: 'raw-html', title: source }, '']
@@ -567,7 +652,34 @@ export const RawInline = Node.create({
     const display = String(node.attrs.display || '') || source
     return ['span', { 'data-raw-inline': kind, class: `raw-inline raw-${kind}`, title: source }, display]
   },
+
+  addNodeView() {
+    const math = ReactNodeViewRenderer(InlineMathView)
+    return (props) => (props.node.attrs.kind === 'inlineMath' ? math(props) : staticView(props.node))
+  },
+
+  addInputRules() {
+    // `$x$` y `$$x$$` al teclear (regla de Pandoc/Obsidian: sin espacios junto a los `$`)
+    const make = (find: RegExp) =>
+      new InputRule({
+        find,
+        handler: ({ state, range, match }) => {
+          const start = range.from + match[0].length - match[1].length
+          state.tr.replaceWith(
+            start,
+            range.to,
+            this.type.create({ kind: 'inlineMath', source: match[1], display: match[2] }),
+          )
+        },
+      })
+    return [make(/(?:^|[^$\\\w])(\$([^\s$](?:[^$]*[^\s$])?)\$)$/), make(/(?:^|[^$\\])(\$\$([^$]+)\$\$)$/)]
+  },
 })
+
+/** Vista sin React para los nodos que solo se muestran (lo que da `renderHTML`). */
+function staticView(node: NodeViewProps['node']) {
+  return DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)) as { dom: HTMLElement }
+}
 
 /**
  * Bloque que Onyx aún no edita visualmente pero conserva byte a byte
@@ -611,6 +723,11 @@ export const RawBlock = Node.create({
       return ['div', { 'data-raw-block': kind, class: 'raw-math-block', title: source }, formula]
     }
     return ['pre', { 'data-raw-block': kind, class: `raw-block raw-${kind}` }, source]
+  },
+
+  addNodeView() {
+    const math = ReactNodeViewRenderer(MathBlockView)
+    return (props) => (props.node.attrs.kind === 'math' ? math(props) : staticView(props.node))
   },
 })
 

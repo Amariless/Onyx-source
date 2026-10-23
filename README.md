@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 3 (bases de datos)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 4 (bloques especiales)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -39,6 +39,11 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   tarjetas solo mueve sus líneas
 - Callouts propios (y los definidos en los fragmentos CSS de Obsidian) con
   selector de tipo
+- Fórmulas LaTeX (KaTeX) en línea `$x$` y en bloque `$$…$$`, editables con
+  vista previa; diagramas Mermaid; partituras ABC que se pueden escuchar
+- Transclusión: `![[Nota]]`, `![[Nota#Sección]]` o `![[Nota#^bloque]]` muestran
+  ese contenido dentro de la nota, siempre al día
+- Columnas tipo Notion (formato `> [!multi-column]` de Modular CSS Layout)
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un

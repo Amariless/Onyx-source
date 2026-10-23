@@ -7,6 +7,7 @@ export * from './templates'
 export * from './tasks'
 export * from './tree'
 export * from './vaultConfig'
+export * from './transclusion'
 // Tipos generados por ts-rs desde los crates Rust
 // (se exportan al ejecutar `cargo test --workspace`)
 export * from './generated/NoteSummary'

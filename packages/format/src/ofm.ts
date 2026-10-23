@@ -3,7 +3,7 @@ import type { OfmInline } from './parse'
 
 /**
  * Markdown de Obsidian (OFM) dentro del texto: `[[wikilinks]]`, `![[embeds]]`,
- * `#etiquetas`, `%%comentarios%%` y `==resaltado==`.
+ * `#etiquetas`, `%%comentarios%%`, `==resaltado==` e ids de bloque (`texto ^id`).
  *
  * remark no conoce esta sintaxis: llega como texto plano. Aquí se trocean los
  * nodos de texto y los `==` emparejados se traducen a marcadores `<mark>` que
@@ -23,7 +23,7 @@ interface Marker {
   canClose: boolean
 }
 
-const TOKEN = /(!?)\[\[([^[\]\n]+?)\]\]|%%[\s\S]*?%%|#([\p{L}\p{N}_/-]+)|==/gu
+const TOKEN = /(!?)\[\[([^[\]\n]+?)\]\]|%%[\s\S]*?%%|#([\p{L}\p{N}_/-]+)|\^([A-Za-z0-9-]+)(?=\r?\n|$)|==/gu
 
 export function splitOfm(children: PhrasingContent[]): (PhrasingContent | OfmInline)[] {
   const pieces: Piece[] = []
@@ -71,6 +71,14 @@ function tokenizeText(
       push(value.slice(last, at))
       out.push({ type: 'ofmComment', value: tok })
       last = at + tok.length
+    } else if (tok.startsWith('^')) {
+      // id de bloque de Obsidian: al final de la línea, tras un espacio
+      const atEnd = at + tok.length < value.length || !next
+      if (/[ \t]/.test(before) && atEnd) {
+        push(value.slice(last, at))
+        out.push({ type: 'ofmBlockId', id: m[4] })
+        last = at + tok.length
+      }
     } else if (tok.startsWith('#')) {
       // etiqueta: tras inicio/espacio/paréntesis y no puramente numérica
       const tag = m[3]

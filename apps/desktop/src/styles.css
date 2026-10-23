@@ -3386,3 +3386,235 @@ input[type='color'] {
   justify-content: space-between;
   display: flex;
 }
+
+/* ── Fase 4: fórmulas, diagramas, partituras, transclusión y columnas ── */
+
+/* Fórmulas (KaTeX) */
+.onyx-page .math-inline {
+  position: relative;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 1px;
+}
+.onyx-page .math-inline:hover,
+.onyx-page .math-inline.is-selected {
+  background: var(--onyx-accent-soft);
+}
+.onyx-page .math-inline.is-empty .math {
+  opacity: 0.5;
+}
+.onyx-page .math-pending {
+  font-family: var(--onyx-font-mono);
+  font-size: 0.9em;
+  color: var(--onyx-text-dim);
+}
+.math-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  display: flex;
+  padding: 4px;
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  background: var(--onyx-surface);
+  box-shadow: var(--onyx-shadow, 0 6px 24px rgba(0, 0, 0, 0.25));
+}
+.math-popover input,
+.math-block-editor textarea {
+  font-family: var(--onyx-font-mono);
+  font-size: 13px;
+  color: var(--onyx-text);
+  background: var(--onyx-code-bg);
+  border: 1px solid var(--onyx-border);
+  border-radius: 4px;
+  outline: none;
+  padding: 4px 8px;
+}
+.math-popover input {
+  min-width: 240px;
+}
+.onyx-page .math-block {
+  margin: 0.6em 0;
+  border-radius: var(--onyx-radius-s);
+}
+.onyx-page .math-block-view {
+  padding: 8px 0;
+  text-align: center;
+  overflow-x: auto;
+  cursor: pointer;
+  border-radius: var(--onyx-radius-s);
+}
+.onyx-page .math-block-view:hover,
+.onyx-page .math-block.is-selected .math-block-view,
+.onyx-page .math-block.is-editing .math-block-view {
+  background: var(--onyx-surface-2);
+}
+.onyx-page .math-block .katex-display {
+  margin: 0.3em 0;
+}
+.onyx-page .math-empty {
+  color: var(--onyx-text-dim);
+  font-size: 13px;
+}
+.math-block-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0 2px;
+}
+.math-block-editor textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+}
+.math-hint {
+  font-size: 11px;
+  color: var(--onyx-text-dim);
+}
+.onyx-page .raw-blockid {
+  display: none;
+}
+
+/* Diagramas Mermaid y partituras ABC */
+.onyx-page .onyx-query.is-diagram .diagram-output {
+  padding: 12px;
+  overflow-x: auto;
+  cursor: default;
+}
+.diagram-actions {
+  display: flex;
+  gap: 4px;
+}
+.mermaid-svg {
+  display: flex;
+  justify-content: center;
+}
+.mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.abc-score {
+  color: var(--onyx-text);
+}
+.abc-score svg path,
+.abc-score svg text {
+  fill: currentColor;
+}
+.abc-score svg .abcjs-staff,
+.abc-score svg .abcjs-bar {
+  stroke: currentColor;
+}
+
+/* Transclusión ![[nota#sección]] */
+.onyx-page .transclusion {
+  display: block;
+  margin: 0.4em 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--onyx-accent-soft);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.onyx-page .transclusion-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--onyx-text-dim);
+  background: none;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.onyx-page .transclusion-head:hover {
+  color: var(--onyx-accent);
+}
+.onyx-page .transclusion-body .ProseMirror > :first-child {
+  margin-top: 0.2em;
+}
+.onyx-page .transclusion-body .ProseMirror > :last-child {
+  margin-bottom: 0.2em;
+}
+/* la incrustación ocupa su línea: envoltorios en bloque (sin líneas vacías
+   alrededor) y sin el salto que ProseMirror añade detrás */
+.onyx-page .node-wikiEmbed:has(.transclusion),
+.onyx-page .wiki-embed:has(> .transclusion) {
+  display: block;
+}
+.onyx-page p:has(> .node-wikiEmbed .transclusion) > .ProseMirror-trailingBreak,
+.onyx-page p:has(> .node-wikiEmbed .transclusion) > .ProseMirror-separator {
+  /* prosemirror.css los fuerza a inline con !important */
+  display: none !important;
+}
+.onyx-page .transclusion-note {
+  display: block;
+  font-size: 13px;
+  color: var(--onyx-text-dim);
+}
+
+/* Columnas (> [!multi-column] de Modular CSS Layout) */
+.onyx-page [data-callout='multi-column'] {
+  position: relative;
+  border: none;
+  background: none;
+  padding: 0;
+  container-type: inline-size;
+}
+/* el contenido real va en el div que TipTap crea dentro de NodeViewContent */
+.onyx-page .columns-body > [data-node-view-content-react] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.onyx-page .columns-body > * > * > [data-callout] {
+  margin: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+@container (max-width: 420px) {
+  .onyx-page .columns-body > [data-node-view-content-react] {
+    grid-auto-flow: row;
+  }
+}
+.onyx-page .columns-tools {
+  position: absolute;
+  top: -22px;
+  right: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 2;
+}
+.onyx-page [data-callout='multi-column']:hover > .columns-tools,
+.onyx-page [data-callout='multi-column'].is-selected > .columns-tools {
+  opacity: 1;
+}
+.onyx-page [data-callout='blank'] {
+  border: 1px dashed transparent;
+  background: none;
+  padding: 2px 8px;
+}
+.onyx-page [data-callout].is-column {
+  position: relative;
+}
+/* columnas invisibles (blank): un contorno tenue mientras se edita */
+.onyx-page[contenteditable='true'] [data-callout='blank'].is-column {
+  border-color: color-mix(in srgb, var(--onyx-border) 55%, transparent);
+  min-height: 2.2em;
+}
+.onyx-page [data-callout='blank'].is-column:hover {
+  border-color: var(--onyx-border);
+}
+.onyx-page .callout-header.is-hidden {
+  display: none;
+}
+.onyx-page .column-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+  z-index: 2;
+}
+.onyx-page [data-callout].is-column:hover > .column-remove {
+  opacity: 0.7;
+}
