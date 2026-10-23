@@ -6,7 +6,7 @@ interfaz React no cambian. Por debajo de 760 px la barra lateral es un cajón
 
 ## Instalar el APK en el teléfono
 
-El APK está en `dist/Onyx.apk` (arm64, firmado). Dos formas:
+El APK está en `dist/Onyx.apk` (arm64, firmado; Android 8.0 o superior). Dos formas:
 
 - **Sin cable**: pásalo al teléfono (Drive, Telegram, USB como archivo…),
   ábrelo y acepta «Instalar apps de origen desconocido» para esa app.
@@ -47,3 +47,6 @@ con la misma.
   sistema (`/system/etc/security/cacerts`).
 - No hay selector de carpetas: los proyectos viven en el almacenamiento de la
   app (se crean nuevos o se clonan).
+- Android 8.0 (API 26) como mínimo: UnRAR (importar `.rar`) usa `lutimes`,
+  que llega en esa versión. Su `-lpthread` se satisface con una biblioteca
+  vacía que crea `src-tauri/build.rs` (en Android pthread está en la libc).

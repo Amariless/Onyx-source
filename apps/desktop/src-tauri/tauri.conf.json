@@ -72,6 +72,9 @@
           "en-US"
         ]
       }
+    },
+    "android": {
+      "minSdkVersion": 26
     }
   },
   "plugins": {
