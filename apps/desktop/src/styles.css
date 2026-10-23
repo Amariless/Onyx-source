@@ -70,6 +70,7 @@ body {
   font-family: var(--onyx-font-ui);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -79,6 +80,46 @@ button {
   background: none;
   border: none;
   cursor: pointer;
+}
+
+/* Selección: la interfaz (botones, títulos, nombres de archivo, menús) no se
+   selecciona; solo el contenido editable, los campos y los resultados. */
+button,
+select,
+label,
+summary,
+[role='button'],
+[role='menu'],
+[role='menuitem'],
+[role='tab'],
+/* controles que viven dentro del editor */
+.block-handle,
+.onyx-code-header,
+.callout-header,
+.embed-card,
+.onyx-query-header,
+.base-tools,
+.base-tabs,
+.base-th,
+.q-count,
+.q-footer,
+.q-group-title {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+[contenteditable='true'],
+.ProseMirror {
+  -webkit-user-select: text;
+  user-select: text;
+}
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+input[type='color'] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .boot {
@@ -170,6 +211,7 @@ button {
   flex: 1;
   overflow-y: auto;
   padding: 0 8px;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -382,7 +424,6 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  user-select: text;
 }
 
 /* La página de la nota: tipografía y ritmo del contenido */
@@ -524,6 +565,7 @@ button {
 
 .onyx-page ul[data-type='taskList'] li > label {
   margin-top: 3px;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1211,6 +1253,7 @@ button {
   font-size: 2.1em;
   font-weight: 750;
   letter-spacing: -0.01em;
+  -webkit-user-select: text;
   user-select: text;
 }
 .note-title-input::placeholder {
@@ -1859,6 +1902,7 @@ button {
 /* Calendario */
 .calendar {
   padding: 2px 6px 10px;
+  -webkit-user-select: none;
   user-select: none;
 }
 .calendar-head {
@@ -2495,6 +2539,7 @@ button {
   font: inherit;
   padding: 4px 6px;
   outline: none;
+  -webkit-user-select: text;
   user-select: text;
 }
 .prop-input:hover {
@@ -2577,6 +2622,7 @@ button {
   border-bottom: 1px solid var(--onyx-border);
   font-size: 12px;
   color: var(--onyx-text-dim);
+  -webkit-user-select: none;
   user-select: none;
 }
 .onyx-query-source {
@@ -2593,6 +2639,7 @@ button {
 }
 .onyx-query-result {
   padding: 8px 12px 10px;
+  -webkit-user-select: text;
   user-select: text;
 }
 .onyx-query.is-embed {
@@ -3082,7 +3129,8 @@ button {
   font-size: 13.5px;
   line-height: 1.45;
   cursor: grab;
-  user-select: text;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .kanban-card:hover {
   border-color: color-mix(in srgb, var(--onyx-accent) 50%, var(--onyx-border));
