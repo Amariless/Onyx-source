@@ -3921,3 +3921,107 @@ input[type='color'] {
 .conflict-whole {
   padding: 12px 0;
 }
+
+/* ── Fase 6: grafo ── */
+.graph-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--onyx-border);
+  font-size: 13px;
+}
+.graph-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.graph-check,
+.graph-depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--onyx-text-dim);
+}
+.graph-depth input {
+  width: 80px;
+}
+.graph-search {
+  width: 140px;
+  padding: 4px 8px;
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  background: var(--onyx-bg);
+  color: var(--onyx-text);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.graph-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.graph-canvas canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+.graph-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--onyx-text-dim);
+  pointer-events: none;
+}
+.graph-count {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 11px;
+  color: var(--onyx-text-dim);
+  pointer-events: none;
+}
+
+/* Importar desde Notion */
+.import-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+.import-actions {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+/* Aviso de actualización */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  border-radius: var(--onyx-radius);
+  border: 1px solid var(--onyx-border);
+  background: var(--onyx-surface);
+  box-shadow: var(--onyx-shadow);
+  font-size: 13px;
+  max-width: calc(100vw - 32px);
+}
+.settings-update-msg {
+  margin: -4px 0 8px;
+  text-align: right;
+}

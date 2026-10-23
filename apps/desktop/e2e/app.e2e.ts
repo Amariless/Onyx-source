@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/** Abre la app simulada y una nota por su nombre en la barra lateral. */
+async function openNote(page: Page, name: string) {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, name).click()
+  await expect(page.locator('.note-title-input')).toHaveValue(name)
+  await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+}
+
+/** Página del árbol de la barra lateral (el nombre accesible lleva el icono delante). */
+function sidebarItem(page: Page, name: string) {
+  return page.locator('.note-list').getByRole('button', { name: new RegExp(`\\s${name}$`) })
+}
+
+const writes = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __onyxWrites: { path: string; body: string }[] }).__onyxWrites)
+
+test('abrir una nota no reescribe el archivo y editar solo cambia ese bloque', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await expect(page.locator('.ProseMirror .wikilink').first()).toHaveText('obsidian-completa')
+  await page.waitForTimeout(1000)
+  expect(await writes(page)).toEqual([])
+
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Añadido.')
+  await expect.poll(async () => (await writes(page)).length, { timeout: 5000 }).toBeGreaterThan(0)
+  const last = (await writes(page)).at(-1)!
+  expect(last.path).toBe('Otra nota.md')
+  expect(last.body).toContain('sin enlazarlo. Añadido.')
+  expect(last.body).toContain('Una frase clave para citar. ^clave')
+})
+
+test('menú / inserta columnas y se guardan como multi-column', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/columns-2')
+  await expect(page.locator('.slash-menu')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Izquierda')
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '', { timeout: 5000 }).toContain(
+    '> [!multi-column]\n> > [!blank]\n> > Izquierda',
+  )
+  await expect(page.locator('[data-callout="multi-column"] .is-column')).toHaveCount(2)
+})
+
+test('fórmulas, diagramas, partituras y transclusión se dibujan', async ({ page }) => {
+  await openNote(page, 'Bloques especiales')
+  await expect(page.locator('.math-inline .katex').first()).toBeVisible()
+  await expect(page.locator('.math-block .katex-display').first()).toBeVisible()
+  await expect(page.locator('.mermaid-svg svg').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.abc-score svg').first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.transclusion').first()).toContainText('Una frase clave para citar.')
+  await expect(page.getByText('No se encuentra la sección «Inexistente»').first()).toBeVisible()
+})
+
+test('paleta de comandos y grafo', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await expect(sidebarItem(page, 'Otra nota')).toBeVisible()
+  await page.keyboard.press('Control+p')
+  await expect(page.locator('.palette')).toBeVisible()
+  await page.keyboard.type('grafo')
+  await page.getByRole('option', { name: /Abrir el grafo/ }).or(page.getByText('Abrir el grafo')).first().click()
+  await expect(page.locator('.graph-view canvas')).toBeVisible()
+  await expect(page.locator('.graph-count')).toContainText('puntos')
+})
+
+test('tablero kanban', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'Tablero').click()
+  await expect(page.locator('.kanban-lane-head h3')).toHaveText(['Pendiente', 'En curso', 'Hecho'])
+})
+
+test('sincronización: activar Git, conectar y resolver conflictos', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await page.locator('.sync-chip').click()
+  await page.getByRole('button', { name: 'Activar Git en este vault' }).click()
+  await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
+  await page.getByRole('button', { name: 'Conectar', exact: true }).click()
+  await expect(page.getByText('Conectado como')).toBeVisible()
+  await page.getByRole('button', { name: /demo-onyx\/conflicto/ }).click()
+
+  const dialog = page.locator('.conflict-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Ambos' }).click()
+  await dialog.getByRole('button', { name: /foto\.png/ }).click()
+  await dialog.getByRole('button', { name: 'Usar el remoto' }).click()
+  await dialog.getByRole('button', { name: /Sub nota\.md/ }).click()
+  await dialog.getByRole('button', { name: 'Conservar el mío' }).click()
+  await dialog.getByRole('button', { name: 'Terminar y sincronizar' }).click()
+  await expect(dialog).toBeHidden()
+
+  const resolutions = await page.evaluate(() => (window as unknown as { __onyxResolutions: unknown }).__onyxResolutions)
+  expect(resolutions).toEqual([
+    {
+      path: 'Otra nota.md',
+      choice: 'content',
+      content:
+        '# Otra nota\n\nEnlazada desde aquí, editada en el portátil.\nEnlazada desde el móvil con otro texto.\n\nUna frase clave para citar. ^clave\n',
+    },
+    { path: '_onyx/assets/images/foto.png', choice: 'theirs', content: null },
+    { path: 'Carpeta/Sub nota.md', choice: 'ours', content: null },
+  ])
+  await expect(page.locator('.sync-chip')).toContainText('Sincronizado')
+})

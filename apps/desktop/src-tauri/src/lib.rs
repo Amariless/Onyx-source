@@ -514,6 +514,34 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
 
 // ── comandos ───────────────────────────────────────────────────────────────
 
+/// Importa un export de Notion (`.zip` o carpeta) en una carpeta nueva del vault.
+#[tauri::command]
+async fn import_notion(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    folder: String,
+) -> CmdResult<onyx_import::ImportReport> {
+    let s = state.current()?;
+    blocking(move || {
+        let report =
+            onyx_import::import_notion(std::path::Path::new(&source), s.vault.root(), &folder)?;
+        s.refresh_files();
+        let prefix = format!("{}/", report.folder);
+        let added: Vec<String> = s
+            .files()
+            .into_iter()
+            .filter(|f| f.starts_with(&prefix))
+            .collect();
+        for rel in added.iter().filter(|r| is_note(std::path::Path::new(r))) {
+            s.index_note(rel);
+        }
+        let _ = app.emit("vault-changed", ChangedNotes { paths: added });
+        Ok(report)
+    })
+    .await
+}
+
 #[tauri::command]
 fn vault_info(state: State<'_, AppState>) -> Option<VaultInfo> {
     state.session.read().unwrap().as_ref().map(|s| VaultInfo {
@@ -1149,6 +1177,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(AppState::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -1194,6 +1224,7 @@ pub fn run() {
             write_text,
             create_file,
             css_snippets,
+            import_notion,
             sync::sync_info,
             sync::sync_init,
             sync::sync_set_remote,

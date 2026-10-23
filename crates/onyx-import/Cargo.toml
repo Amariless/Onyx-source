@@ -1,0 +1,17 @@
+[package]
+name = "onyx-import"
+version = "0.1.0"
+edition = "2021"
+description = "Importadores de Onyx: export de Notion (Markdown y CSV) → vault"
+
+[dependencies]
+anyhow = { workspace = true }
+onyx-core = { path = "../onyx-core" }
+serde = { workspace = true }
+serde_yaml = { workspace = true }
+ts-rs = { workspace = true }
+walkdir = { workspace = true }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

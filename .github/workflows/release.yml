@@ -1,0 +1,78 @@
+name: Release
+
+# Publica una versión al subir una etiqueta `v*` (p. ej. `git tag v0.2.0 && git push --tags`):
+# instaladores de Linux (AppImage, deb) y Windows (NSIS, MSI) en un borrador
+# de GitHub Release, firmados para el actualizador automático (`latest.json`).
+#
+# Secretos del repositorio:
+#   TAURI_SIGNING_PRIVATE_KEY           contenido de ~/.tauri/onyx-updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (vacío si la clave no tiene contraseña)
+#   ONYX_GITHUB_CLIENT_ID               (opcional) OAuth App con Device Flow
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - run: pnpm install --frozen-lockfile
+
+      # el canal de actualizaciones apunta a las releases de este repositorio
+      - name: Configuración de publicación
+        shell: bash
+        run: |
+          cat > apps/desktop/src-tauri/tauri.release.conf.json <<JSON
+          {
+            "bundle": { "createUpdaterArtifacts": true },
+            "plugins": {
+              "updater": {
+                "endpoints": ["https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"]
+              }
+            }
+          }
+          JSON
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ONYX_GITHUB_CLIENT_ID: ${{ secrets.ONYX_GITHUB_CLIENT_ID }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: Onyx ${{ github.ref_name }}
+          releaseBody: Descarga el instalador de tu sistema. Las versiones instaladas se actualizan solas.
+          releaseDraft: true
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.release.conf.json

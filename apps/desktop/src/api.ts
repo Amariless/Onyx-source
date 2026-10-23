@@ -21,6 +21,7 @@ import {
   type SyncInfo,
   type SyncResult,
   type SyncSettings,
+  type ImportReport,
   type CmdError,
   type IngestResult,
   type MoveOutcome,
@@ -171,6 +172,13 @@ export const api = {
   /** Clona un vault en `parent/<repo>` y lo abre. */
   cloneVault: (url: string, parent: string) => invoke<VaultInfo>('clone_vault', { url, parent }),
   openUrl: (url: string) => openUrl(url),
+
+  /** Importa un export de Notion (.zip o carpeta) en una carpeta nueva del vault. */
+  importNotion: (source: string, folder: string) => invoke<ImportReport>('import_notion', { source, folder }),
+  chooseZip: async (): Promise<string | null> => {
+    const sel = await open({ multiple: false, filters: [{ name: 'Notion (.zip)', extensions: ['zip'] }] })
+    return typeof sel === 'string' ? sel : null
+  },
 
   chooseVaultFolder: async (): Promise<string | null> => {
     const sel = await open({ directory: true, multiple: false })

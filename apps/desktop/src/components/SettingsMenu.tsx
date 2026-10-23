@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { appVersion, findUpdate, type Update } from '../updater'
 import { formatDate, type NoteSummary, type ResolvedConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
@@ -28,13 +29,32 @@ interface Props {
   onChangeVault: () => void
   /** Abre el panel de sincronización (Git/GitHub) */
   onOpenSync: () => void
+  /** Importar desde Notion */
+  onImport: () => void
+  /** Hay versión nueva: la app muestra el aviso para instalarla */
+  onUpdateFound: (u: Update) => void
   onClose: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates, onSaveVault } = props
-  const { callouts, onSaveCallouts, onOpenSync } = props
+  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound } = props
+  const [version, setVersion] = useState('')
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null)
+  useEffect(() => {
+    void appVersion().then(setVersion)
+  }, [])
+  const checkUpdates = async () => {
+    setUpdateMsg(tr('update.checking'))
+    try {
+      const u = await findUpdate()
+      if (u) onUpdateFound(u)
+      else setUpdateMsg(tr('update.upToDate'))
+    } catch {
+      setUpdateMsg(tr('update.noChannel'))
+    }
+  }
   const own = callouts.filter((c) => c.source === 'onyx')
   const [draft, setDraft] = useState<CalloutType[]>(own)
   const calloutsChanged = JSON.stringify(draft) !== JSON.stringify(own)
@@ -97,6 +117,26 @@ export function SettingsMenu(props: Props) {
           <div className="settings-options">
             <button className="btn-ghost btn-small" onClick={onOpenSync}>
               ⇅ {tr('sync.configure')}
+            </button>
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <span className="settings-label">{tr('update.label')}</span>
+          <div className="settings-options">
+            <span className="settings-hint">Onyx {version}</span>
+            <button className="btn-ghost btn-small" onClick={() => void checkUpdates()}>
+              {tr('update.check')}
+            </button>
+          </div>
+        </div>
+        {updateMsg ? <p className="settings-hint settings-update-msg">{updateMsg}</p> : null}
+
+        <div className="settings-row">
+          <span className="settings-label">{tr('import.label')}</span>
+          <div className="settings-options">
+            <button className="btn-ghost btn-small" onClick={onImport}>
+              ⤓ {tr('import.title')}…
             </button>
           </div>
         </div>

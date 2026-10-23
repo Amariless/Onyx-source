@@ -57,3 +57,9 @@ jobs:
 
       - name: Build web (tsc + vite)
         run: pnpm web:build
+
+      - name: Pruebas E2E de la interfaz (Playwright sobre el backend simulado)
+        if: runner.os == 'Linux'
+        run: |
+          pnpm -C apps/desktop exec playwright install --with-deps chromium
+          pnpm e2e

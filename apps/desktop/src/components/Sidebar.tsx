@@ -9,7 +9,7 @@ export interface SidebarItem {
   snippet?: string
 }
 
-export type MainView = 'note' | 'tasks' | 'assets' | 'tag'
+export type MainView = 'note' | 'tasks' | 'assets' | 'tag' | 'graph'
 
 interface Props {
   tree: PageNode[]
@@ -33,6 +33,7 @@ interface Props {
   onToday: () => void
   onTasks: () => void
   onAssets: () => void
+  onGraph: () => void
   tags: TagCount[]
   activeTag: string | null
   onTag: (tag: string) => void
@@ -64,7 +65,7 @@ const dropFolder = (node: PageNode, tree: PageNode[]) => (node.path ? childFolde
 
 export function Sidebar(props: Props) {
   const { tree, results, total, query, onQuery, selected, onSelect, onNew, onDelete, onRename, onHistory, onMovePage } = props
-  const { dirtyPaths, vaultRoot, view, onToday, onTasks, onAssets, tags, activeTag, onTag, calendar, tr } = props
+  const { dirtyPaths, vaultRoot, view, onToday, onTasks, onAssets, onGraph, tags, activeTag, onTag, calendar, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
   const sectionsKey = `onyx.sections:${vaultRoot}`
   const [expanded, setExpanded] = useState<Set<string>>(() => load(treeKey, []))
@@ -258,6 +259,9 @@ export function Sidebar(props: Props) {
         </button>
         <button type="button" className={view === 'assets' ? 'is-active' : ''} onClick={onAssets}>
           <span>📎</span> {tr('nav.assets')}
+        </button>
+        <button type="button" className={view === 'graph' ? 'is-active' : ''} onClick={onGraph} title={tr('nav.graph')}>
+          <span>◎</span> {tr('nav.graph')}
         </button>
       </nav>
 

@@ -97,8 +97,8 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 2 | Conocimiento: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
 | 3 | Bases de datos: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
 | 4 | Bloques especiales: fórmulas KaTeX (`$…$`, `$$…$$`) editables, diagramas Mermaid, partituras ABC con reproducción, transclusión `![[nota#sección]]`/`![[nota#^id]]`, columnas ✓ |
-| **5** | **Git/GitHub integrado** ← *actual*: activar Git en el vault, cuenta de GitHub (código o token, en el llavero del sistema), elegir/crear repositorio, sync automático, fusión en memoria y resolvedor visual de conflictos, clonar el vault en otro equipo ✓ |
-| 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
+| 5 | Git/GitHub integrado: activar Git en el vault, cuenta de GitHub (código o token, en el llavero del sistema), elegir/crear repositorio, sync automático, fusión en memoria y resolvedor visual de conflictos, clonar el vault en otro equipo ✓ |
+| **6** | **Pulido → 1.0** ← *actual*: grafo global y local, importar desde Notion, instaladores (AppImage/deb, NSIS/MSI) y workflow de publicación, actualizaciones automáticas firmadas, pruebas E2E con Playwright ✓ |
 | 7 | Móvil + API de plugins + IA |
 
 ## Configuración del vault (2026-10-22)
@@ -177,6 +177,28 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - Autosync (por vault, en su caché): al abrir y cada 5/10/30/60 min; sin remoto
   solo guarda versiones locales.
 
+## Pulido 1.0 (2026-10-23)
+
+- **Grafo** (Ctrl+G): notas = puntos (tamaño por conexiones), enlaces =
+  líneas, con etiquetas, adjuntos, notas sin crear y huérfanas opcionales;
+  modo local alrededor de la nota abierta con profundidad 1–4. Canvas +
+  `d3-force`; los datos salen del mismo índice que las consultas.
+- **Importar desde Notion** (`onyx-import`): export «Markdown y CSV» en .zip
+  (también con zips dentro) o carpeta → carpeta nueva del vault (nunca pisa
+  nada). Fuera los ids de los nombres, página con subpáginas = `Página.md` +
+  `Página/`, enlaces internos → `[[wikilinks]]` (con ruta y alias si el título
+  se repite o ya existía), cada base de datos → `.base` con sus columnas, y las
+  propiedades de cada fila → frontmatter tipado (casillas, números, fechas,
+  relaciones como enlaces, etiquetas como lista).
+- **Actualizaciones**: `tauri-plugin-updater` con firma. La clave privada vive
+  fuera del repo (`~/.tauri/onyx-updater.key`; en CI, secreto
+  `TAURI_SIGNING_PRIVATE_KEY`) y la pública en `tauri.conf.json`. El canal
+  (`latest.json` de las releases del repositorio) solo se fija en el workflow
+  de publicación: las builds locales no buscan actualizaciones.
+- **Publicar**: etiqueta `v*` → `.github/workflows/release.yml` crea un
+  borrador de release con AppImage/deb y NSIS (ES/EN)/MSI firmados.
+- **E2E**: Playwright sobre la UI con el backend simulado (`pnpm e2e`), en CI.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs
@@ -188,5 +210,6 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   abrirse y guardarse **byte a byte idéntico**, también a través del esquema
   real del editor (`apps/desktop/src/editorSchema.test.ts`).
 - Probar la UI sin Tauri: `pnpm web:dev` y abrir `/dev/mock.html` (backend
-  simulado en memoria con el corpus de notas).
+  simulado en memoria con el corpus de notas). `pnpm e2e` la recorre con
+  Playwright.
 - Todo se desarrolla móvil-ready: sin dependencias solo-escritorio.

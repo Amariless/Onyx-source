@@ -39,6 +39,10 @@ import { StatusBar } from './components/StatusBar'
 import { SyncPanel } from './components/SyncPanel'
 import { ConflictDialog } from './components/ConflictDialog'
 import { useSync } from './useSync'
+import { GraphView } from './components/GraphView'
+import { ImportDialog } from './components/ImportDialog'
+import { UpdateBanner } from './components/UpdateBanner'
+import { findUpdate, type Update } from './updater'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TitleBar } from './components/TitleBar'
@@ -191,7 +195,24 @@ export function App() {
   }, [])
 
   const sync = useSync({ active: !!vault, flush, lang })
+  /** Nota en la que se centra el grafo local (la última abierta) */
+  const [graphCenter, setGraphCenter] = useState<string | null>(null)
+  useEffect(() => {
+    if (selected) setGraphCenter(selected)
+  }, [selected])
   const [showSync, setShowSync] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  // actualizaciones: se buscan en segundo plano poco después de abrir
+  const [update, setUpdate] = useState<Update | null>(null)
+  useEffect(() => {
+    if (!vault) return
+    const timer = window.setTimeout(() => {
+      findUpdate()
+        .then(setUpdate)
+        .catch(() => {}) // build sin canal de actualizaciones
+    }, 8000)
+    return () => window.clearTimeout(timer)
+  }, [vault])
 
   const selectNote = useCallback(
     async (path: string | null) => {
@@ -554,6 +575,9 @@ export function App() {
     [flush],
   )
 
+  /** Las plantillas no cuentan como notas (tareas, grafo). */
+  const excludeTemplates = useCallback((p: string) => isTemplate(p, config.templates), [config.templates])
+
   // ── bases de datos y consultas ───────────────────────────────────────
 
   const bumpSaved = useCallback(() => setSavedSeq((s) => s + 1), [])
@@ -677,12 +701,13 @@ export function App() {
       else if (key === 'n' && !e.shiftKey) void newNote()
       else if (key === 'f' && e.shiftKey) document.getElementById('onyx-search')?.focus()
       else if (key === 'd' && e.shiftKey) void openDaily()
+      else if (key === 'g' && !e.shiftKey) void openView('graph')
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [newNote, openDaily])
+  }, [newNote, openDaily, openView])
 
   const tree = useMemo(
     () =>
@@ -708,6 +733,7 @@ export function App() {
     { id: 'tomorrow', label: tr('cmd.tomorrow'), run: () => void openDaily(addDays(new Date(), 1)) },
     { id: 'tasks', label: tr('cmd.tasks'), run: () => void openView('tasks') },
     { id: 'assets', label: tr('cmd.assets'), run: () => void openView('assets') },
+    { id: 'graph', label: tr('cmd.graph'), shortcut: 'Ctrl+G', run: () => void openView('graph') },
     { id: 'newFromTemplate', label: tr('cmd.newFromTemplate'), run: later(() => setPalette('templates-new')) },
     { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
     { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
@@ -717,6 +743,7 @@ export function App() {
     { id: 'vault', label: tr('cmd.changeVault'), run: () => void chooseVault() },
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
+    { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
     ...(selected && view === 'note'
       ? [
           { id: 'insertTemplate', label: tr('cmd.insertTemplate'), run: later(() => setPalette('templates-insert')) },
@@ -754,7 +781,7 @@ export function App() {
           lang={lang}
           onOpen={(p) => void selectNote(p)}
           onToggle={toggleTask}
-          exclude={(p) => isTemplate(p, config.templates)}
+          exclude={excludeTemplates}
           tr={tr}
         />
       )
@@ -770,6 +797,19 @@ export function App() {
             if (selectedRef.current) setReloadSeq((s) => s + 1)
           }}
           beforeChange={flush}
+          tr={tr}
+        />
+      )
+    }
+    if (view === 'graph') {
+      return (
+        <GraphView
+          seq={dataSeq + savedSeq}
+          lang={lang}
+          current={graphCenter}
+          onOpen={(p) => void selectNote(p)}
+          onOpenTag={(tag) => void openTag(tag)}
+          exclude={excludeTemplates}
           tr={tr}
         />
       )
@@ -843,6 +883,7 @@ export function App() {
           onToday={() => void openDaily()}
           onTasks={() => void openView('tasks')}
           onAssets={() => void openView('assets')}
+          onGraph={() => void openView('graph')}
           tags={tags}
           activeTag={activeTag}
           onTag={(tag) => void openTag(tag)}
@@ -890,6 +931,14 @@ export function App() {
             setShowSettings(false)
             setShowSync(true)
           }}
+          onImport={() => {
+            setShowSettings(false)
+            setShowImport(true)
+          }}
+          onUpdateFound={(u) => {
+            setShowSettings(false)
+            setUpdate(u)
+          }}
           onClose={() => setShowSettings(false)}
           config={config}
           templates={templates}
@@ -904,6 +953,22 @@ export function App() {
           vaultName={vault.root.split(/[\\/]/).filter(Boolean).pop() ?? 'notas'}
           lang={lang}
           onClose={() => setShowSync(false)}
+          tr={tr}
+        />
+      ) : null}
+
+      {update ? (
+        <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} />
+      ) : null}
+
+      {showImport ? (
+        <ImportDialog
+          lang={lang}
+          onDone={(r) => {
+            void refreshNotes()
+            flash(tr('import.done', { notes: r.notes, bases: r.bases, files: r.files, folder: r.folder }))
+          }}
+          onClose={() => setShowImport(false)}
           tr={tr}
         />
       ) : null}

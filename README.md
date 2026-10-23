@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 5 (sincronización Git/GitHub)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 6 (pulido 1.0)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -48,6 +48,10 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   la cuenta, elegir o crear un repositorio privado, sync automático y un
   resolvedor visual de conflictos; las notas nunca quedan con marcadores de
   conflicto. Clonar el vault en otro equipo desde la pantalla de inicio
+- Grafo de notas (global y local, Ctrl+G) como el de Obsidian
+- Importar desde Notion (export «Markdown y CSV»): páginas, subpáginas,
+  enlaces, imágenes y bases de datos (pasan a Bases con sus propiedades)
+- Actualizaciones automáticas firmadas en las versiones publicadas
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
@@ -71,6 +75,7 @@ Requisitos: Node ≥ 20, pnpm 12, Rust stable, y en Linux `webkit2gtk-4.1`.
 pnpm install            # dependencias JS
 cargo test --workspace  # tests Rust (además exporta los tipos TS compartidos)
 pnpm test               # tests TS (vitest)
+pnpm e2e                # pruebas E2E de la interfaz (Playwright + backend simulado)
 pnpm dev                # app de escritorio en desarrollo (tauri dev)
 pnpm web:dev            # UI en el navegador: abrir /dev/mock.html (backend simulado)
 pnpm build              # binarios: AppImage/deb y NSIS/MSI
@@ -82,6 +87,10 @@ Para iniciar sesión en GitHub con un código (Device Flow), compila con el
 `client_id` de una OAuth App de GitHub con *Device Flow* activado:
 `ONYX_GITHUB_CLIENT_ID=Iv1.xxxx scripts/build-local.sh`. Sin él, la app pide
 un token personal con permiso `repo`.
+
+Publicar una versión: sube una etiqueta `vX.Y.Z`; el workflow `Release` crea
+el borrador con los instaladores firmados. Necesita el secreto
+`TAURI_SIGNING_PRIVATE_KEY` (contenido de `~/.tauri/onyx-updater.key`).
 
 ## Estructura
 
@@ -95,6 +104,7 @@ crates/onyx-core    Vault: fs, frontmatter, enlaces, historial
 crates/onyx-assets  Adjuntos: ingest con dedup, renombrado en contexto
 crates/onyx-search  Índice FTS5 (caché por vault)
 crates/onyx-sync    Sync Git (fusión en memoria, diff3), GitHub y llavero
+crates/onyx-import  Importar desde Notion (zip/carpeta → notas, Bases)
 themes/         Temas por defecto (sistema de capas)
 ```
 

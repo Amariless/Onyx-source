@@ -343,7 +343,12 @@ fn urls_de_remoto() {
 fn clonar_de_github_por_https() {
     let tmp = TempDir::new().unwrap();
     let dest = tmp.path().join("hola");
-    clone("https://github.com/octocat/Hello-World.git", &dest, &no_auth()).unwrap();
+    clone(
+        "https://github.com/octocat/Hello-World.git",
+        &dest,
+        &no_auth(),
+    )
+    .unwrap();
     assert!(dest.join("README").exists());
 }
 
