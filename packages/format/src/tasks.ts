@@ -33,6 +33,13 @@ export const PRIORITY_SIGNS: Record<string, 'highest' | 'high' | 'medium' | 'low
 
 const SIGNS = '📅📆🗓⏳⌛🛫➕✅❌🔺⏫🔼🔽⏬🔁🆔⛔🏁'
 
+const SIGN_CHARS = new RegExp(`[${SIGNS}]\\uFE0F?\\s?`, 'gu')
+
+/** Texto de una línea sin los símbolos del plugin Tasks (contextos, fragmentos). */
+export function stripTaskSigns(text: string): string {
+  return text.replace(SIGN_CHARS, '')
+}
+
 /**
  * Metadatos de Tasks dentro de un texto, para pintarlos como "chips":
  * fechas (`📅 2026-10-30`), prioridad (`⏫`) y recurrencia (`🔁 every week`).

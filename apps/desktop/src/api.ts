@@ -35,10 +35,12 @@ import {
   type SearchHit,
   type Snapshot,
   type VaultInfo,
+  type VaultEntry,
+  type PageIcon,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 
-export type { VaultInfo }
+export type { VaultInfo, VaultEntry, PageIcon }
 
 /** Raíz del vault activo, para resolver rutas de assets (se actualiza al abrir). */
 let vaultRoot = ''
@@ -87,6 +89,14 @@ export function isCmdError(e: unknown, code: string): boolean {
 export const api = {
   vaultInfo: () => invoke<VaultInfo | null>('vault_info'),
   openVault: (root: string) => invoke<VaultInfo>('open_vault', { path: root }),
+  /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
+  listVaults: () => invoke<VaultEntry[]>('list_vaults'),
+  forgetVault: (root: string) => invoke<VaultEntry[]>('forget_vault', { root }),
+  defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
+  /** Proyecto nuevo en `parent/name` ('' = la carpeta de proyectos por defecto) */
+  createVault: (parent: string, name: string) => invoke<VaultInfo>('create_vault', { parent, name }),
+  indexStatus: () => invoke<boolean>('index_status'),
+  pageIcons: () => invoke<PageIcon[]>('page_icons'),
   listNotes: () => invoke<NoteSummary[]>('list_notes'),
   listFiles: () => invoke<string[]>('list_files'),
   readNote: (path: string) => invoke<NoteContent>('read_note', { path }),
@@ -133,6 +143,8 @@ export const api = {
 
   /** Mueve una página (y su carpeta de subpáginas) dentro de `toDir` ('' = raíz). */
   movePage: (path: string, toDir: string) => invoke<MoveOutcome>('move_page', { path, toDir }),
+  /** Varias notas a la vez (de → a), con los enlaces reescritos y sin dejar carpetas vacías */
+  relocateNotes: (moves: [string, string][]) => invoke<MoveOutcome>('relocate_notes', { moves }),
   /** Mueve a la papelera cualquier archivo o carpeta. */
   trashPath: (path: string) => invoke<string>('trash_path', { path }),
 

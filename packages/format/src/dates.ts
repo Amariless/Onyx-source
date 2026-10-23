@@ -4,27 +4,50 @@
  * Todo trabaja con fechas locales (medianoche local para los días).
  */
 
-export type DateLang = 'es' | 'en'
+/** Idiomas de los nombres de meses y días (los del diario pueden diferir de la interfaz) */
+export type DateLang = 'es' | 'en' | 'pt' | 'fr' | 'de' | 'it'
+
+export const DATE_LANGS: readonly DateLang[] = ['es', 'en', 'pt', 'fr', 'de', 'it']
 
 const MONTHS: Record<DateLang, string[]> = {
   es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'],
   en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  pt: ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
+  fr: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+  de: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+  it: ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'],
 }
 const MONTHS_SHORT: Record<DateLang, string[]> = {
   es: ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.'],
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  pt: ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'],
+  fr: ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'],
+  de: ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'],
+  it: ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'],
 }
 const WEEKDAYS: Record<DateLang, string[]> = {
   es: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'],
   en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  pt: ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'],
+  fr: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+  de: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
+  it: ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'],
 }
 const WEEKDAYS_SHORT: Record<DateLang, string[]> = {
   es: ['dom.', 'lun.', 'mar.', 'mié.', 'jue.', 'vie.', 'sáb.'],
   en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  pt: ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'],
+  fr: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+  de: ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'],
+  it: ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'],
 }
 const WEEKDAYS_MIN: Record<DateLang, string[]> = {
   es: ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'],
   en: ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'],
+  pt: ['do', '2ª', '3ª', '4ª', '5ª', '6ª', 'sá'],
+  fr: ['di', 'lu', 'ma', 'me', 'je', 've', 'sa'],
+  de: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
+  it: ['do', 'lu', 'ma', 'me', 'gi', 've', 'sa'],
 }
 
 const TOKEN =
@@ -33,7 +56,9 @@ const TOKEN =
 const pad = (n: number, len = 2) => String(Math.abs(Math.trunc(n))).padStart(len, '0')
 
 function ordinal(n: number, lang: DateLang): string {
-  if (lang === 'es') return `${n}º`
+  if (lang === 'es' || lang === 'pt' || lang === 'it') return `${n}º`
+  if (lang === 'de') return `${n}.`
+  if (lang === 'fr') return n === 1 ? '1er' : `${n}e`
   const rem100 = n % 100
   if (rem100 >= 11 && rem100 <= 13) return `${n}th`
   return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`

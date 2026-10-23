@@ -318,6 +318,27 @@ mockIPC(
       switch (cmd) {
         case 'vault_info':
           return { root: '/vault-simulado' }
+        case 'list_vaults':
+          return [
+            { root: '/vault-simulado', name: 'vault-simulado', exists: true },
+            { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true },
+            { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false },
+          ]
+        case 'forget_vault':
+          return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true }]
+        case 'default_vaults_dir':
+          return '/home/demo/Documentos/Onyx'
+        case 'create_vault':
+          return { root: `${a.parent || '/home/demo/Documentos/Onyx'}/${a.name}` }
+        case 'index_status':
+          return true
+        case 'page_icons':
+          return notes().flatMap((path) => {
+            const fm = yaml(split(files.get(path)!).header)
+            return typeof fm.icon === 'string' ? [{ path, icon: fm.icon, color: typeof fm.iconColor === 'string' ? fm.iconColor : null }] : []
+          })
+        case 'relocate_notes':
+          return applyMoves(a.moves as [string, string][])
         case 'list_notes':
           return notes().map((path) => ({ path, title: title(path), updated: null }))
         case 'list_files':

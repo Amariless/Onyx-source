@@ -1,24 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  Blocks,
+  CalendarDays,
+  Cloud,
+  Download,
+  FileStack,
+  FolderOpen,
+  Info,
+  MessageSquareQuote,
+  Palette,
+  PanelLeft,
+  Plus,
+  Settings2,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { appVersion, findUpdate, type Update } from '../updater'
 import { PluginsSettings } from './PluginsSettings'
 import { AiSettings } from './AiSettings'
-import { formatDate, type NoteSummary, type ResolvedConfig } from '@onyx/format'
+import { IconPicker } from './IconPicker'
+import { JournalSettings, type JournalSave } from './JournalSettings'
+import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
+import { PageGlyph } from '../icons'
+import type { SyncController } from '../useSync'
 
-/** Ajustes del vault (se guardan en sus archivos, compatibles con Obsidian). */
-export interface VaultSettings {
-  dailyFolder: string
-  dailyFormat: string
-  dailyTemplate: string
-  templatesFolder: string
-}
+export type SettingsSection = 'general' | 'appearance' | 'sidebar' | 'journal' | 'templates' | 'sync' | 'ai' | 'plugins' | 'callouts' | 'about'
 
 interface Props {
+  section?: SettingsSection
   config: ResolvedConfig
+  notes: NoteSummary[]
   templates: NoteSummary[]
-  onSaveVault: (s: VaultSettings) => void
+  folders: string[]
+  onSaveTemplatesFolder: (folder: string) => void
+  onSaveJournal: (j: JournalSave) => void
+  onSaveSidebar: (s: SidebarConfig) => void
   lang: Lang
   onLang: (l: Lang) => void
   appearance: Appearance
@@ -29,6 +49,7 @@ interface Props {
   onSaveCallouts: (list: CalloutType[]) => void
   vaultRoot: string
   onChangeVault: () => void
+  sync: SyncController
   /** Abre el panel de sincronización (Git/GitHub) */
   onOpenSync: () => void
   /** Importar desde Notion */
@@ -43,14 +64,58 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
+const SECTIONS: { id: SettingsSection; icon: typeof Settings2; label: I18nKey }[] = [
+  { id: 'general', icon: Settings2, label: 'settings.general' },
+  { id: 'appearance', icon: Palette, label: 'settings.appearance' },
+  { id: 'sidebar', icon: PanelLeft, label: 'settings.sidebar' },
+  { id: 'journal', icon: CalendarDays, label: 'nav.journal' },
+  { id: 'templates', icon: FileStack, label: 'settings.templates' },
+  { id: 'sync', icon: Cloud, label: 'sync.title' },
+  { id: 'ai', icon: Sparkles, label: 'ai.title' },
+  { id: 'plugins', icon: Blocks, label: 'plugins.title' },
+  { id: 'callouts', icon: MessageSquareQuote, label: 'settings.callouts' },
+  { id: 'about', icon: Info, label: 'settings.about' },
+]
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="set-row">
+      <div className="set-row-texts">
+        <span className="set-row-label">{label}</span>
+        {hint ? <span className="field-hint">{hint}</span> : null}
+      </div>
+      <div className="set-row-control">{children}</div>
+    </div>
+  )
+}
+
+function Toggle({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="toggle-row">
+      <span>
+        <span className="toggle-title">{label}</span>
+        {hint ? <span className="field-hint">{hint}</span> : null}
+      </span>
+      <input type="checkbox" className="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  )
+}
+
+/** Ajustes de la app y del proyecto, por secciones (como los de Notion). */
 export function SettingsMenu(props: Props) {
-  const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates, onSaveVault } = props
-  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged, onAiSaved } = props
+  const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
+  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
+  const [section, setSection] = useState<SettingsSection>(props.section ?? 'general')
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
   useEffect(() => {
     void appVersion().then(setVersion)
   }, [])
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
   const checkUpdates = async () => {
     setUpdateMsg(tr('update.checking'))
     try {
@@ -63,291 +128,316 @@ export function SettingsMenu(props: Props) {
   }
   const own = callouts.filter((c) => c.source === 'onyx')
   const [draft, setDraft] = useState<CalloutType[]>(own)
+  const [iconFor, setIconFor] = useState<{ index: number; anchor: DOMRect } | null>(null)
   const calloutsChanged = JSON.stringify(draft) !== JSON.stringify(own)
   const set = onAppearance
-  const [vs, setVs] = useState<VaultSettings>({
-    dailyFolder: config.daily.folder,
-    dailyFormat: config.daily.format,
-    dailyTemplate: config.daily.template,
-    templatesFolder: config.templates.folder,
-  })
-  const changed =
-    vs.dailyFolder !== config.daily.folder ||
-    vs.dailyFormat !== config.daily.format ||
-    vs.dailyTemplate !== config.daily.template ||
-    vs.templatesFolder !== config.templates.folder
-  const field = (key: keyof VaultSettings, label: I18nKey, hint?: string) => (
-    <label className="settings-field">
-      <span className="settings-label">{tr(label)}</span>
-      <input value={vs[key]} onChange={(e) => setVs({ ...vs, [key]: e.target.value })} spellCheck={false} />
-      {hint ? <span className="settings-hint">{hint}</span> : null}
-    </label>
-  )
-  return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="dialog settings-dialog" onClick={(e) => e.stopPropagation()}>
-        <h2>{tr('settings.title')}</h2>
+  const [tplFolder, setTplFolder] = useState(config.templates.folder)
+  const side = config.sidebar
+  const st = sync.info?.status
 
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.language')}</span>
-          <div className="settings-options">
-            <button
-              className={`settings-chip ${lang === 'es' ? 'is-active' : ''}`}
-              onClick={() => onLang('es')}
-            >
-              Español
-            </button>
-            <button
-              className={`settings-chip ${lang === 'en' ? 'is-active' : ''}`}
-              onClick={() => onLang('en')}
-            >
-              English
-            </button>
-          </div>
-        </div>
-
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.vault')}</span>
-          <div className="settings-options">
-            <span className="settings-vault-path" title={vaultRoot}>
-              {vaultRoot}
-            </span>
-            <button className="btn-ghost btn-small" onClick={onChangeVault}>
-              {tr('welcome.choose')}
-            </button>
-          </div>
-        </div>
-
-        <div className="settings-row">
-          <span className="settings-label">{tr('sync.title')}</span>
-          <div className="settings-options">
-            <button className="btn-ghost btn-small" onClick={onOpenSync}>
-              ⇅ {tr('sync.configure')}
-            </button>
-          </div>
-        </div>
-
-        <div className="settings-row">
-          <span className="settings-label">{tr('update.label')}</span>
-          <div className="settings-options">
-            <span className="settings-hint">Onyx {version}</span>
-            <button className="btn-ghost btn-small" onClick={() => void checkUpdates()}>
-              {tr('update.check')}
-            </button>
-          </div>
-        </div>
-        {updateMsg ? <p className="settings-hint settings-update-msg">{updateMsg}</p> : null}
-
-        <div className="settings-row">
-          <span className="settings-label">{tr('import.label')}</span>
-          <div className="settings-options">
-            <button className="btn-ghost btn-small" onClick={onImport}>
-              ⤓ {tr('import.title')}…
-            </button>
-          </div>
-        </div>
-
-        <h3 className="settings-section" id="settings-ai">✨ {tr('ai.title')}</h3>
-        <AiSettings lang={lang} onSaved={(s) => onAiSaved(s.provider !== 'none')} tr={tr} />
-
-        <h3 className="settings-section">{tr('plugins.title')}</h3>
-        <PluginsSettings lang={lang} onChanged={onPluginsChanged} tr={tr} />
-
-        <h3 className="settings-section">{tr('settings.appearance')}</h3>
-        <div className="settings-row settings-row-top">
-          <span className="settings-label">{tr('settings.themeLabel')}</span>
-          <div className="settings-themes">
-            {THEMES.map((t) => {
-              const [bg, text, accent] = t.preview
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`settings-theme ${appearance.theme === t.id ? 'is-active' : ''}`}
-                  data-scheme={t.scheme}
-                  style={{
-                    background: bg,
-                    color: text,
-                    borderColor: appearance.theme === t.id ? 'var(--onyx-accent)' : undefined,
-                  }}
-                  onClick={() => set({ theme: t.id })}
-                >
-                  <span className="settings-theme-dot" style={{ background: accent }} />
-                  {tr(`theme.${t.id}` as I18nKey)}
+  const content = () => {
+    switch (section) {
+      case 'general':
+        return (
+          <>
+            <Row label={tr('settings.language')}>
+              <div className="seg seg-inline">
+                <button type="button" className={lang === 'es' ? 'is-active' : ''} onClick={() => onLang('es')}>
+                  Español
                 </button>
+                <button type="button" className={lang === 'en' ? 'is-active' : ''} onClick={() => onLang('en')}>
+                  English
+                </button>
+              </div>
+            </Row>
+            <Row label={tr('settings.vault')} hint={vaultRoot}>
+              <button type="button" className="btn-ghost btn-small" onClick={onChangeVault}>
+                <FolderOpen size={14} /> {tr('project.openFolder')}
+              </button>
+            </Row>
+            <Row label={tr('import.label')} hint={tr('import.hint')}>
+              <button type="button" className="btn-ghost btn-small" onClick={onImport}>
+                <Download size={14} /> {tr('import.title')}
+              </button>
+            </Row>
+          </>
+        )
+      case 'appearance':
+        return (
+          <>
+            <div className="set-block">
+              <span className="set-row-label">{tr('settings.themeLabel')}</span>
+              <div className="settings-themes">
+                {THEMES.map((t) => {
+                  const [bg, text, accent] = t.preview
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`settings-theme ${appearance.theme === t.id ? 'is-active' : ''}`}
+                      data-scheme={t.scheme}
+                      style={{ background: bg, color: text, borderColor: appearance.theme === t.id ? 'var(--onyx-accent)' : undefined }}
+                      onClick={() => set({ theme: t.id })}
+                    >
+                      <span className="settings-theme-dot" style={{ background: accent }} />
+                      {tr(`theme.${t.id}` as I18nKey)}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <Row label={tr('settings.accent')}>
+              <div className="swatches">
+                <button
+                  type="button"
+                  className={`settings-swatch is-auto ${appearance.accent === null ? 'is-active' : ''}`}
+                  title={tr(`theme.${themeOf(appearance.theme).id}` as I18nKey)}
+                  onClick={() => set({ accent: null })}
+                >
+                  A
+                </button>
+                {ACCENTS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`settings-swatch ${appearance.accent === c ? 'is-active' : ''}`}
+                    style={{ background: c }}
+                    aria-label={c}
+                    onClick={() => set({ accent: c })}
+                  />
+                ))}
+                <input
+                  type="color"
+                  className="settings-color"
+                  value={appearance.accent ?? '#8b7cf6'}
+                  onChange={(e) => set({ accent: e.target.value })}
+                  aria-label={tr('settings.accent')}
+                />
+              </div>
+            </Row>
+            <Row label={tr('settings.fontSize')} hint={`${appearance.fontSize}px`}>
+              <input type="range" min={13} max={20} step={0.5} value={appearance.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) })} />
+            </Row>
+            <Row label={tr('settings.editorFont')}>
+              <div className="seg seg-inline">
+                {(['sans', 'serif', 'mono'] as EditorFont[]).map((f) => (
+                  <button key={f} type="button" className={`font-${f} ${appearance.editorFont === f ? 'is-active' : ''}`} onClick={() => set({ editorFont: f })}>
+                    {tr(`font.${f}` as I18nKey)}
+                  </button>
+                ))}
+              </div>
+            </Row>
+            <Row label={tr('settings.pageWidth')}>
+              <div className="seg seg-inline">
+                {(['narrow', 'normal', 'wide', 'full'] as PageWidth[]).map((w) => (
+                  <button key={w} type="button" className={appearance.width === w ? 'is-active' : ''} onClick={() => set({ width: w })}>
+                    {tr(`width.${w}` as I18nKey)}
+                  </button>
+                ))}
+              </div>
+            </Row>
+          </>
+        )
+      case 'sidebar':
+        return (
+          <>
+            <p className="field-hint set-desc">{tr('settings.sidebarDesc')}</p>
+            <Toggle
+              label={tr('nav.tasks')}
+              hint={tr('settings.sidebarTasks')}
+              checked={side.tasks}
+              onChange={(v) => props.onSaveSidebar({ ...side, tasks: v })}
+            />
+            <Toggle
+              label={tr('nav.graph')}
+              hint={tr('settings.sidebarGraph')}
+              checked={side.graph}
+              onChange={(v) => props.onSaveSidebar({ ...side, graph: v })}
+            />
+            <Toggle
+              label={tr('sidebar.tags')}
+              hint={tr('settings.sidebarTags')}
+              checked={side.tags}
+              onChange={(v) => props.onSaveSidebar({ ...side, tags: v })}
+            />
+            <Row label={tr('nav.journal')} hint={tr(side.journal ? 'settings.journalOn' : 'settings.journalOff')}>
+              <button type="button" className="btn-ghost btn-small" onClick={() => setSection('journal')}>
+                {tr('settings.configure')}
+              </button>
+            </Row>
+          </>
+        )
+      case 'journal':
+        return (
+          <JournalSettings
+            config={config}
+            notes={props.notes}
+            templates={templates}
+            folders={props.folders}
+            lang={lang}
+            onSave={props.onSaveJournal}
+            tr={tr}
+          />
+        )
+      case 'templates':
+        return (
+          <>
+            <label className="field">
+              <span className="field-label">{tr('settings.templatesFolder')}</span>
+              <input className="text-input" value={tplFolder} onChange={(e) => setTplFolder(e.target.value)} spellCheck={false} />
+              <span className="field-hint">{tr('settings.templatesCount', { n: templates.length })}</span>
+            </label>
+            {tplFolder !== config.templates.folder ? (
+              <div className="settings-save">
+                <button type="button" className="btn-primary btn-small" onClick={() => props.onSaveTemplatesFolder(tplFolder)}>
+                  {tr('settings.save')}
+                </button>
+              </div>
+            ) : null}
+          </>
+        )
+      case 'sync':
+        return (
+          <>
+            <p className="field-hint set-desc">{tr('sync.explain')}</p>
+            <Row
+              label={st?.enabled ? (st.remote ? tr('sync.withRemote') : tr('sync.localOnly')) : tr('sync.off')}
+              hint={st?.remote ?? undefined}
+            >
+              <button type="button" className="btn-primary btn-small" onClick={onOpenSync}>
+                <Cloud size={14} /> {st?.enabled ? tr('sync.configure') : tr('sync.connectGithub')}
+              </button>
+            </Row>
+          </>
+        )
+      case 'ai':
+        return <AiSettings lang={lang} onSaved={(s) => onAiSaved(s.provider !== 'none')} tr={tr} />
+      case 'plugins':
+        return <PluginsSettings lang={lang} onChanged={onPluginsChanged} tr={tr} />
+      case 'callouts':
+        return (
+          <>
+            <p className="field-hint set-desc">{tr('settings.calloutsDesc')}</p>
+            {callouts
+              .filter((c) => c.source === 'obsidian')
+              .map((c) => (
+                <div key={`obs-${c.id}`} className="settings-callout is-readonly">
+                  <span className="settings-callout-icon" style={{ color: c.color }}>
+                    <PageGlyph icon={{ icon: c.icon, color: null }} />
+                  </span>
+                  <code>{c.id}</code>
+                  <span className="settings-badge">{tr('settings.calloutFromObsidian')}</span>
+                </div>
+              ))}
+            {draft.map((c, i) => {
+              const update = (patch: Partial<CalloutType>) => setDraft(draft.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+              return (
+                <div key={i} className="settings-callout">
+                  <button
+                    type="button"
+                    className="settings-callout-icon"
+                    style={{ color: c.color }}
+                    title={tr('icon.change')}
+                    onClick={(e) => setIconFor({ index: i, anchor: e.currentTarget.getBoundingClientRect() })}
+                  >
+                    <PageGlyph icon={{ icon: c.icon, color: null }} />
+                  </button>
+                  <input
+                    className="text-input settings-callout-id"
+                    value={c.id}
+                    placeholder={tr('settings.calloutId')}
+                    onChange={(e) => update({ id: e.target.value.toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, '') })}
+                    spellCheck={false}
+                  />
+                  <input
+                    className="text-input"
+                    value={c.title ?? ''}
+                    placeholder={tr('settings.calloutTitle')}
+                    onChange={(e) => update({ title: e.target.value || undefined })}
+                  />
+                  <input
+                    type="color"
+                    className="settings-color"
+                    value={/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#8b7cf6'}
+                    onChange={(e) => update({ color: e.target.value })}
+                    aria-label="color"
+                  />
+                  <button type="button" className="sb-icon-btn" title={tr('settings.calloutRemove')} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               )
             })}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.accent')}</span>
-          <div className="settings-options">
-            <button
-              type="button"
-              className={`settings-swatch is-auto ${appearance.accent === null ? 'is-active' : ''}`}
-              title={tr(`theme.${themeOf(appearance.theme).id}` as I18nKey)}
-              onClick={() => set({ accent: null })}
-            >
-              A
-            </button>
-            {ACCENTS.map((c) => (
+            <div className="settings-save settings-save-left">
               <button
-                key={c}
                 type="button"
-                className={`settings-swatch ${appearance.accent === c ? 'is-active' : ''}`}
-                style={{ background: c }}
-                aria-label={c}
-                onClick={() => set({ accent: c })}
-              />
-            ))}
-            <input
-              type="color"
-              className="settings-color"
-              value={appearance.accent ?? '#8b7cf6'}
-              onChange={(e) => set({ accent: e.target.value })}
-              aria-label={tr('settings.accent')}
-            />
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.fontSize')}</span>
-          <div className="settings-options">
-            <input
-              type="range"
-              min={13}
-              max={20}
-              step={0.5}
-              value={appearance.fontSize}
-              onChange={(e) => set({ fontSize: Number(e.target.value) })}
-            />
-            <span className="settings-hint">{appearance.fontSize}px</span>
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.editorFont')}</span>
-          <div className="settings-options">
-            {(['sans', 'serif', 'mono'] as EditorFont[]).map((f) => (
-              <button
-                key={f}
-                className={`settings-chip font-${f} ${appearance.editorFont === f ? 'is-active' : ''}`}
-                onClick={() => set({ editorFont: f })}
+                className="btn-ghost btn-small"
+                onClick={() => setDraft([...draft, { id: '', icon: 'diamond', color: '#e8590c', source: 'onyx' }])}
               >
-                {tr(`font.${f}` as I18nKey)}
+                <Plus size={14} /> {tr('settings.calloutAdd')}
               </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">{tr('settings.pageWidth')}</span>
-          <div className="settings-options">
-            {(['narrow', 'normal', 'wide', 'full'] as PageWidth[]).map((w) => (
-              <button key={w} className={`settings-chip ${appearance.width === w ? 'is-active' : ''}`} onClick={() => set({ width: w })}>
-                {tr(`width.${w}` as I18nKey)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <h3 className="settings-section">{tr('settings.callouts')}</h3>
-        <p className="settings-hint settings-desc">{tr('settings.calloutsDesc')}</p>
-        {callouts
-          .filter((c) => c.source === 'obsidian')
-          .map((c) => (
-            <div key={`obs-${c.id}`} className="settings-callout is-readonly">
-              <span className="settings-callout-icon" style={{ color: c.color }}>
-                {c.icon}
-              </span>
-              <code>{c.id}</code>
-              <span className="settings-badge">{tr('settings.calloutFromObsidian')}</span>
+              {calloutsChanged ? (
+                <button type="button" className="btn-primary btn-small" onClick={() => onSaveCallouts(draft.filter((c) => c.id))}>
+                  {tr('settings.save')}
+                </button>
+              ) : null}
             </div>
-          ))}
-        {draft.map((c, i) => {
-          const update = (patch: Partial<CalloutType>) => setDraft(draft.map((x, j) => (j === i ? { ...x, ...patch } : x)))
-          return (
-            <div key={i} className="settings-callout">
-              <input
-                className="settings-callout-emoji"
-                value={c.icon}
-                maxLength={4}
-                onChange={(e) => update({ icon: e.target.value })}
-                aria-label="icon"
+            {iconFor ? (
+              <IconPicker
+                anchor={iconFor.anchor}
+                current={{ icon: draft[iconFor.index]?.icon ?? 'diamond', color: null }}
+                onPick={(icon) => {
+                  const name = icon?.icon.replace(/^Li/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase() ?? 'diamond'
+                  setDraft(draft.map((x, j) => (j === iconFor.index ? { ...x, icon: name } : x)))
+                  setIconFor(null)
+                }}
+                onClose={() => setIconFor(null)}
+                tr={tr}
               />
-              <input
-                className="settings-callout-id"
-                value={c.id}
-                placeholder={tr('settings.calloutId')}
-                onChange={(e) => update({ id: e.target.value.toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, '') })}
-                spellCheck={false}
-              />
-              <input
-                value={c.title ?? ''}
-                placeholder={tr('settings.calloutTitle')}
-                onChange={(e) => update({ title: e.target.value || undefined })}
-              />
-              <input
-                type="color"
-                className="settings-color"
-                value={/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#8b7cf6'}
-                onChange={(e) => update({ color: e.target.value })}
-                aria-label="color"
-              />
-              <button type="button" className="btn-ghost btn-small" onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
-                {tr('settings.calloutRemove')}
-              </button>
-            </div>
-          )
-        })}
-        <div className="settings-save settings-save-left">
-          <button
-            type="button"
-            className="btn-ghost btn-small"
-            onClick={() => setDraft([...draft, { id: '', icon: '◆', color: '#e8590c', source: 'onyx' }])}
-          >
-            + {tr('settings.calloutAdd')}
-          </button>
-          {calloutsChanged ? (
-            <button className="btn-primary btn-small" onClick={() => onSaveCallouts(draft.filter((c) => c.id))}>
-              {tr('settings.save')}
-            </button>
-          ) : null}
-        </div>
-
-        <h3 className="settings-section">
-          {tr('settings.dailyAndTemplates')}
-          {config.dailySource === 'obsidian' || config.templatesSource === 'obsidian' ? (
-            <span className="settings-badge">{tr('settings.fromObsidian')}</span>
-          ) : null}
-        </h3>
-        {field('dailyFolder', 'settings.dailyFolder', vs.dailyFolder ? undefined : tr('settings.root'))}
-        {field('dailyFormat', 'settings.dailyFormat', `${formatDate(new Date(), vs.dailyFormat || 'YYYY-MM-DD', lang)}.md`)}
-        <label className="settings-field">
-          <span className="settings-label">{tr('settings.dailyTemplate')}</span>
-          <select value={vs.dailyTemplate} onChange={(e) => setVs({ ...vs, dailyTemplate: e.target.value })}>
-            <option value="">{tr('settings.none')}</option>
-            {templates.map((t) => (
-              <option key={t.path} value={t.path.replace(/\.md$/i, '')}>
-                {t.title}
-              </option>
-            ))}
-            {vs.dailyTemplate && !templates.some((t) => t.path.replace(/\.md$/i, '') === vs.dailyTemplate) ? (
-              <option value={vs.dailyTemplate}>{vs.dailyTemplate}</option>
             ) : null}
-          </select>
-        </label>
-        {field('templatesFolder', 'settings.templatesFolder', tr('settings.templatesCount', { n: templates.length }))}
-        {changed ? (
-          <div className="settings-save">
-            <button className="btn-primary btn-small" onClick={() => onSaveVault(vs)}>
-              {tr('settings.save')}
-            </button>
-          </div>
-        ) : null}
+          </>
+        )
+      case 'about':
+        return (
+          <>
+            <Row label="Onyx" hint={version ? `v${version}` : undefined}>
+              <button type="button" className="btn-ghost btn-small" onClick={() => void checkUpdates()}>
+                {tr('update.check')}
+              </button>
+            </Row>
+            {updateMsg ? <p className="field-hint">{updateMsg}</p> : null}
+            <p className="field-hint set-desc">{tr('settings.iconsCredit')}</p>
+          </>
+        )
+    }
+  }
 
-        <div className="dialog-actions">
-          <button className="btn-primary" onClick={onClose}>
-            {tr('settings.close')}
-          </button>
-        </div>
+  const current = SECTIONS.find((s) => s.id === section)!
+  return (
+    <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={onClose}>
+      <div className="settings-modal" onMouseDown={(e) => e.stopPropagation()}>
+        <nav className="settings-nav">
+          <div className="settings-nav-title">{tr('settings.title')}</div>
+          {SECTIONS.map((s) => (
+            <button key={s.id} type="button" className={`sb-item ${s.id === section ? 'is-active' : ''}`} onClick={() => setSection(s.id)}>
+              <span className="sb-item-icon">
+                <s.icon size={16} />
+              </span>
+              <span className="sb-item-label">{tr(s.label)}</span>
+            </button>
+          ))}
+        </nav>
+        <section className="settings-body">
+          <header className="settings-head">
+            <h2>{tr(current.label)}</h2>
+            <button type="button" className="sb-icon-btn" onClick={onClose} aria-label={tr('settings.close')}>
+              <X size={18} />
+            </button>
+          </header>
+          <div className="settings-content" key={section}>
+            {content()}
+          </div>
+        </section>
       </div>
     </div>
   )

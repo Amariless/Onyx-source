@@ -1,41 +1,49 @@
-# Onyx en el móvil (Android / iOS)
+# Onyx en el móvil (Android)
 
 Onyx es el mismo programa en el móvil (Tauri 2): el núcleo en Rust y la
-interfaz React no cambian. Lo que ya está preparado:
+interfaz React no cambian. Por debajo de 760 px la barra lateral es un cajón
+(botón de menú arriba a la izquierda) y los objetivos táctiles miden ≥ 40 px.
 
-- Interfaz adaptable: por debajo de 760 px la barra lateral es un cajón (☰),
-  la página usa márgenes estrechos y los objetivos táctiles miden ≥ 40 px.
-- `run()` es el punto de entrada móvil (`tauri::mobile_entry_point`).
-- Solo escritorio: actualizaciones (`tauri-plugin-updater`) y reinicio
-  (`tauri-plugin-process`); en el móvil se actualiza desde la tienda.
+## Instalar el APK en el teléfono
+
+El APK está en `dist/Onyx.apk` (arm64, firmado). Dos formas:
+
+- **Sin cable**: pásalo al teléfono (Drive, Telegram, USB como archivo…),
+  ábrelo y acepta «Instalar apps de origen desconocido» para esa app.
+- **Por USB**: activa *Opciones de desarrollador → Depuración USB*, conecta
+  el teléfono y ejecuta `scripts/build-android.sh --install` (o
+  `adb install -r dist/Onyx.apk`).
+
+Al abrirlo por primera vez:
+
+- **Nuevo proyecto** lo crea en el almacenamiento privado de la app.
+- **Clonar desde GitHub** trae un proyecto que ya sincronizas desde el
+  ordenador (en el ordenador: barra lateral → *Sincronizar con GitHub*). Pide
+  un token personal con permiso `repo` si el repositorio es privado.
+
+## Compilar
+
+Requisitos (ya instalados en este equipo): JDK 17 en `~/.local/opt/jdk-17`,
+Android SDK en `~/Android/Sdk` (plataforma 35, build-tools 35, NDK 27) y el
+target de Rust `aarch64-linux-android`.
+
+```bash
+scripts/build-android.sh            # → dist/Onyx.apk
+scripts/build-android.sh --install  # además lo instala por adb
+```
+
+La firma sale de `apps/desktop/src-tauri/gen/android/keystore.properties`
+(fuera de Git), que apunta a `~/.android/onyx-release.jks`. **Guarda esa
+clave**: Android solo deja actualizar la app si la versión nueva está firmada
+con la misma.
+
+## Detalles del móvil
+
+- Sin actualizador ni reinicio (`tauri-plugin-updater`/`process` son solo de
+  escritorio): en el móvil se reinstala el APK.
 - Sin llavero del sistema: el token de GitHub y la clave de la IA van a un
   archivo en los datos privados de la app.
-- Git: `git2` compila OpenSSL dentro en Android/iOS (`vendored-openssl`).
-
-## Compilar para Android
-
-Requisitos (una vez): Android Studio con SDK, NDK y Java 17.
-
-```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
-export NDK_HOME="$ANDROID_HOME/ndk/<versión>"
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
-pnpm -C apps/desktop tauri android init     # genera src-tauri/gen/android
-pnpm -C apps/desktop tauri android dev      # en un emulador o teléfono conectado
-pnpm -C apps/desktop tauri android build --apk
-```
-
-## Compilar para iOS (en macOS)
-
-```bash
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-pnpm -C apps/desktop tauri ios init
-pnpm -C apps/desktop tauri ios dev
-```
-
-## Pendiente para una versión móvil publicada
-
-- Elegir carpeta del vault: en Android con almacenamiento de la app (o SAF);
-  lo natural en el móvil es **clonar el vault desde GitHub** (ya disponible en
-  la pantalla de bienvenida).
-- Probar el watcher de archivos y el índice SQLite en un dispositivo real.
+- Git: `git2` compila OpenSSL dentro; para HTTPS usa los certificados del
+  sistema (`/system/etc/security/cacerts`).
+- No hay selector de carpetas: los proyectos viven en el almacenamiento de la
+  app (se crean nuevos o se clonan).

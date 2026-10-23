@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { Extensions } from '@tiptap/core'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
+import type { PageIconData } from './icons'
 import { noQueryActions, type QueryActions } from './queryData'
 
 /**
@@ -27,6 +28,8 @@ export interface EditorEnv {
   embedChain: readonly string[]
   /** Esquema del editor, para las notas incrustadas de solo lectura */
   extensions: () => Extensions
+  /** Iconos de las páginas (los enlaces los muestran) */
+  icons: ReadonlyMap<string, PageIconData>
 }
 
 export const EditorEnvContext = createContext<EditorEnv>({
@@ -41,6 +44,7 @@ export const EditorEnvContext = createContext<EditorEnv>({
   readNote: async () => '',
   embedChain: [],
   extensions: () => [],
+  icons: new Map(),
 })
 
 export const useEditorEnv = () => useContext(EditorEnvContext)

@@ -1,0 +1,123 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check, ChevronsUpDown, Download, FolderOpen, GitBranch, Plus, X } from 'lucide-react'
+import type { I18nKey } from '@onyx/i18n'
+import type { VaultEntry } from '../api'
+
+/** Lo que se puede hacer con los proyectos (vaults) desde la barra lateral. */
+export interface ProjectActions {
+  current: string
+  list: VaultEntry[]
+  /** Se abre el menú: buena ocasión para refrescar la lista */
+  onOpenMenu: () => void
+  onSwitch: (root: string) => void
+  onNew: () => void
+  onOpenFolder: () => void
+  onClone: () => void
+  onForget: (root: string) => void
+  onImport: () => void
+}
+
+/** Inicial del proyecto sobre el color del acento (como el espacio de Notion). */
+export function ProjectTile({ name, size = 22 }: { name: string; size?: number }) {
+  const letter = [...name.trim()][0]?.toUpperCase() ?? 'O'
+  return (
+    <span className="project-tile" style={{ width: size, height: size, fontSize: size * 0.55 }} aria-hidden="true">
+      {letter}
+    </span>
+  )
+}
+
+export function ProjectSwitcher({ name, actions, tr }: { name: string; actions: ProjectActions; tr: (k: I18nKey) => string }) {
+  const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null)
+  const open = at !== null
+  const setOpen = (on: boolean) => {
+    const r = ref.current?.getBoundingClientRect()
+    setAt(on && r ? { top: r.bottom + 4, left: r.left, width: Math.max(r.width, 300) } : null)
+  }
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  const run = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
+  }
+  return (
+    <div className="project-switcher" ref={ref}>
+      <button
+        type="button"
+        className={`project-button ${open ? 'is-open' : ''}`}
+        onClick={() => {
+          if (!open) actions.onOpenMenu()
+          setOpen(!open)
+        }}
+        title={actions.current}
+      >
+        <ProjectTile name={name} />
+        <span className="project-name">{name}</span>
+        <ChevronsUpDown size={14} className="project-chevron" />
+      </button>
+      {open ? (
+        <div className="project-menu" role="menu" style={at ?? undefined}>
+          <div className="menu-label">{tr('project.list')}</div>
+          {actions.list.map((v) => {
+            const isCurrent = v.root === actions.current
+            return (
+              <div key={v.root} className={`project-row ${v.exists ? '' : 'is-missing'}`}>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
+                  className="project-item"
+                  disabled={!v.exists}
+                  onClick={run(() => !isCurrent && actions.onSwitch(v.root))}
+                  title={v.exists ? v.root : `${v.root} — ${tr('project.missing')}`}
+                >
+                  <ProjectTile name={v.name} size={20} />
+                  <span className="project-item-texts">
+                    <span className="project-item-name">{v.name}</span>
+                    <span className="project-item-path">{v.exists ? v.root.replace(/^\/home\/[^/]+/, '~') : tr('project.missing')}</span>
+                  </span>
+                  {isCurrent ? <Check size={15} className="project-check" /> : null}
+                </button>
+                {!isCurrent ? (
+                  <button
+                    type="button"
+                    className="sb-icon-btn sb-mini project-forget"
+                    title={tr('project.forget')}
+                    onClick={() => actions.onForget(v.root)}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+          <div className="context-sep" />
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onNew)}>
+            <Plus size={15} /> {tr('project.new')}
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onOpenFolder)}>
+            <FolderOpen size={15} /> {tr('project.openFolder')}
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onClone)}>
+            <GitBranch size={15} /> {tr('project.clone')}
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onImport)}>
+            <Download size={15} /> {tr('import.title')}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ListChecks, ScanSearch, Table2 } from 'lucide-react'
 import type { NodeViewProps } from '@tiptap/core'
 import { Fragment } from '@tiptap/pm/model'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
@@ -50,7 +51,9 @@ export function QueryBlockView({ node, editor, getPos, selected }: NodeViewProps
   return (
     <NodeViewWrapper className={`onyx-query is-${kind} ${selected ? 'is-selected' : ''}`} data-type="onyx-query">
       <div className="onyx-query-header" contentEditable={false}>
-        <span className="onyx-query-kind">{kind === 'base' ? '▦' : kind === 'tasks' ? '☑' : '⚲'} {label}</span>
+        <span className="onyx-query-kind">
+          {kind === 'base' ? <Table2 size={14} /> : kind === 'tasks' ? <ListChecks size={14} /> : <ScanSearch size={14} />} {label}
+        </span>
         <button type="button" className="btn-ghost btn-small" onClick={() => setShowSource((x) => !x)}>
           {open ? q.tr('query.hideSource') : q.tr('query.editSource')}
         </button>
@@ -90,7 +93,7 @@ export function EmbeddedBase({ path, view }: { path: string; view?: string }) {
     <div className="onyx-query is-base is-embed" contentEditable={false}>
       <div className="onyx-query-header">
         <button type="button" className="q-link" onClick={() => q.openNote(path)}>
-          ▦ {path.split('/').pop()!.replace(/\.base$/i, '')}
+          <Table2 size={14} /> {path.split('/').pop()!.replace(/\.base$/i, '')}
         </button>
       </div>
       <BaseView

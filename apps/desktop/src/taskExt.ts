@@ -50,16 +50,23 @@ function decorate(doc: PMNode): DecorationSet {
         const from = start + (m.index ?? 0)
         const to = from + m[0].length
         let cls = 'task-chip'
+        let icon = ''
         if (m[1]) {
           const field = DATE_SIGNS[m[1]]
           cls += ` task-date is-${field}`
+          icon = field
           if (!checked && (field === 'due' || field === 'scheduled')) cls += ` ${dueState(m[2], today)}`
         } else if (m[3]) {
           cls += ' task-recur'
+          icon = 'recur'
         } else if (m[5]) {
-          cls += ` task-priority is-${PRIORITY_SIGNS[m[5]]}`
+          icon = PRIORITY_SIGNS[m[5]]
+          cls += ` task-priority is-${icon}`
         }
         decos.push(Decoration.inline(from, to, { class: cls.trim() }))
+        // el símbolo (emoji de Tasks) se ve como icono; el texto del archivo no cambia
+        const sign = /^\p{Extended_Pictographic}\uFE0F?/u.exec(m[0])?.[0].length ?? 0
+        if (sign && icon) decos.push(Decoration.inline(from, from + sign, { class: `task-sign ico-${icon}` }))
       }
     })
     return true

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
+import { X } from 'lucide-react'
 import {
   addCard,
   addLane,
@@ -133,7 +134,7 @@ export function KanbanView({ body, onChange, onOpenLink, tr }: Props) {
                 }
               }}
             >
-              ✕
+              <X size={14} />
             </button>
           </header>
           <ul className="kanban-cards">
@@ -191,7 +192,7 @@ export function KanbanView({ body, onChange, onOpenLink, tr }: Props) {
                       title={tr('kanban.removeCard')}
                       onClick={() => apply(removeCard(board, li, ci))}
                     >
-                      ✕
+                      <X size={13} />
                     </button>
                   </>
                 )}

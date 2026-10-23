@@ -10,23 +10,38 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Vault local de notas `.md`; **el nombre del archivo es el título** (como
   Obsidian) y renombrar reescribe todos los enlaces del vault
 - Editor WYSIWYG: **nunca se ve la sintaxis** (`#`, `**`, `[[…]]`…)
-- Como Notion: asa de bloque ⋮⋮ (arrastrar, convertir en, duplicar, mover con
-  Ctrl+Shift+↑/↓), botón + y menú `/`, menú flotante de formato al seleccionar,
-  autocompletado de `[[enlaces]]`, paleta de comandos (Ctrl+P) y selector
-  rápido de notas (Ctrl+O, Ctrl+N nueva nota)
+- **Interfaz tipo Notion**: barra lateral plegable (Ctrl+\\) y redimensionable
+  con el selector de proyectos arriba, búsqueda (Ctrl+K) por título y texto,
+  inicio con lo visto y editado hace poco, ruta de la página y Atrás/Adelante
+  (Alt+←/→) en la barra superior. Sin emojis: iconos de Lucide (ISC)
+- **Proyectos** (como los vaults de Obsidian): cada uno es una carpeta; se
+  cambia de proyecto, se crea uno nuevo o se clona de GitHub desde la barra lateral
+- **Icono por página** (Lucide, con color), guardado como el plugin Iconize
+  (`icon: LiBookOpen` en el frontmatter)
+- Como Notion: asa de bloque (arrastrar, convertir en, duplicar, mover con
+  Ctrl+Shift+↑/↓), botón + y menú `/` (`/página` crea una subpágina dentro de
+  la actual), menú flotante de formato al seleccionar, autocompletado de
+  `[[enlaces]]` y paleta de comandos (Ctrl+P)
 - Pegar Markdown (de Obsidian, VS Code…) lo convierte en formato; copiar
   desde Onyx deja Markdown en el portapapeles
 - Árbol de páginas con subpáginas sobre carpetas normales (`Página.md` +
   `Página/`, como Notion y el plugin Folder notes): arrastrar para mover,
-  renombrar o borrar una página se lleva sus subpáginas
-- Enlaces entrantes bajo el título, con las menciones sin enlazar (un clic
-  las convierte en `[[enlace]]`); panel de `#etiquetas`
-- Diario con calendario (usa la configuración de Daily notes si existe) y
-  plantillas con variables de Templates y Templater (sin ejecutar JS)
+  renombrar o borrar una página se lleva sus subpáginas; Supr con la página
+  elegida en la barra lateral la manda a la papelera
+- Al pie de cada página, las páginas que la enlazan y las menciones sin
+  enlazar (un clic las convierte en `[[enlace]]`); panel de `#etiquetas`
+- **Diario opcional** y configurable: carpeta propia o existente, todo junto,
+  por mes (al acabar el año los meses pasan a la carpeta del año) o por año y
+  mes; orden de la fecha, mes en número o nombre (abreviado o completo) en
+  seis idiomas, día de la semana… Cambiarlo mueve las notas que ya existen.
+  Calendario opcional; usa la configuración de Daily notes si existe
+- Plantillas con variables de Templates y Templater (sin ejecutar JS)
 - Tareas con el formato del plugin Tasks (`📅`, `⏫`, `🔁 every week`): al
   completar se añade `✅ fecha` y se crea la siguiente repetición; vista de
   todas las tareas (vencidas, hoy, próximas…)
-- Biblioteca de adjuntos: dónde se usa cada archivo y cuáles sobran
+- Panel de **archivos** desde la propia página: los de esta página, todos o
+  recorriendo las páginas como carpetas; filtro por tipo (imagen, audio,
+  vídeo, documentos), vista previa, insertar, renombrar y papelera
 - Propiedades bajo el título, con tipos como Obsidian (texto, número,
   casilla, fecha, listas, etiquetas); cambiar una solo reescribe esa clave
   del frontmatter
@@ -57,8 +72,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   OpenAI
 - **Plugins** propios con una API parecida a la de Obsidian, aislados y con
   permisos (ver [`docs/plugins.md`](docs/plugins.md))
-- Interfaz adaptable a pantallas estrechas, preparada para Android/iOS
-  ([`docs/MOVIL.md`](docs/MOVIL.md))
+- **Android**: APK instalable (`scripts/build-android.sh`); la interfaz se
+  adapta a pantallas estrechas ([`docs/MOVIL.md`](docs/MOVIL.md))
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un

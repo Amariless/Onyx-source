@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDate, isoDate, type DateLang } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 
@@ -34,7 +35,7 @@ export function Calendar({ lang, hasNote, onPick, current, tr }: Props) {
     <div className="calendar">
       <div className="calendar-head">
         <button type="button" className="calendar-nav" onClick={() => shift(-1)} aria-label={tr('calendar.prev')}>
-          ‹
+          <ChevronLeft size={16} />
         </button>
         <button
           type="button"
@@ -45,7 +46,7 @@ export function Calendar({ lang, hasNote, onPick, current, tr }: Props) {
           {formatDate(month, 'MMMM YYYY', lang)}
         </button>
         <button type="button" className="calendar-nav" onClick={() => shift(1)} aria-label={tr('calendar.next')}>
-          ›
+          <ChevronRight size={16} />
         </button>
       </div>
       <div className="calendar-grid" role="grid">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
 import type { AiSettings as Settings } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
@@ -85,7 +86,9 @@ export function AiSettings({ lang, onSaved, tr }: Props) {
           {needsKey || s.provider === 'ollama' ? (
             <div className="settings-field">
               <span className="settings-label">
-                {tr('ai.key')} {s.has_key ? <span className="settings-badge">✓ {tr('ai.keySaved')}</span> : null}
+                {tr('ai.key')} {s.has_key ? <span className="settings-badge">
+                    <Check size={12} /> {tr('ai.keySaved')}
+                  </span> : null}
               </span>
               <div className="sync-inline">
                 <input

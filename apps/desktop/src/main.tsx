@@ -1,7 +1,9 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { LucideProvider } from 'lucide-react'
 import { App } from './App'
 import './styles.css'
+import './shell.css'
 
 // Móvil (Android/iOS): sin botones de ventana y con objetivos táctiles grandes
 document.documentElement.dataset.platform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile' : 'desktop'
@@ -11,6 +13,9 @@ document.addEventListener('contextmenu', (e) => e.preventDefault())
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {/* iconos de Lucide (ISC): trazo fino y tamaño de la interfaz */}
+    <LucideProvider size={16} strokeWidth={1.75}>
+      <App />
+    </LucideProvider>
   </React.StrictMode>,
 )

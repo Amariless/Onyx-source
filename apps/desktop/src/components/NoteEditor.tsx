@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
+import { LayoutGrid, ListPlus, Smile, TextQuote } from 'lucide-react'
 import {
   baseName,
   fileKind,
@@ -26,11 +27,13 @@ import { editorActions } from '../editorActions'
 import type { CalloutType } from '../callouts'
 import type { AiBridge } from '../ai'
 import type { QueryActions } from '../queryData'
+import { PageGlyph, type PageIconData } from '../icons'
 import { BlockHandle } from './BlockHandle'
+import { IconPicker } from './IconPicker'
 import { FormatMenu } from './FormatMenu'
 import { KanbanView } from './KanbanView'
 import { LinkedRefs } from './LinkedRefs'
-import { PropertiesPanel } from './PropertiesPanel'
+import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
 
 /** Documento ProseMirror (inmutable). */
 type PMNode = Editor['state']['doc']
@@ -72,6 +75,16 @@ interface Props {
   callouts: readonly CalloutType[]
   /** Registra el puente con el asistente de IA */
   registerAi?: (bridge: AiBridge) => void
+  /** Iconos de las páginas (el de esta y los de sus enlaces) */
+  icons: ReadonlyMap<string, PageIconData>
+  /** Cambió el icono de esta página (la app actualiza el árbol al momento) */
+  onIconChange: (icon: PageIconData | null) => void
+  /** Crea una subpágina de esta (`/página`) y devuelve su ruta */
+  onCreateSubpage: () => Promise<string | null>
+  /** Sube cuando el menú de la página pide ver las menciones sin enlazar */
+  showMentionsSeq: number
+  /** Recién creada: el cursor empieza en el título */
+  focusTitle?: boolean
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -101,6 +114,7 @@ function pastedName(file: File, prefix: string): string {
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
   const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
+  const { icons, onIconChange, onCreateSubpage, showMentionsSeq, focusTitle } = props
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -123,9 +137,21 @@ export function NoteEditor(props: Props) {
   /** Tablero Kanban (`kanban-plugin`): se ve como tablero salvo que se pida el Markdown. */
   const [kanbanBody, setKanbanBody] = useState<string | null>(null)
   const [asMarkdown, setAsMarkdown] = useState(false)
+  const [addingProp, setAddingProp] = useState(false)
+  const [iconAnchor, setIconAnchor] = useState<DOMRect | null>(null)
 
-  const [titleInput, setTitleInput] = useState(noteName(path))
-  useEffect(() => setTitleInput(noteName(path)), [path])
+  /** Una página «Sin título» (o «Sin título 2»…) se ve con el título vacío, como en Notion. */
+  const untitled = t(lang, 'note.untitled')
+  const shownTitle = useCallback(
+    (p: string) => {
+      const name = noteName(p)
+      return name === untitled || (name.startsWith(`${untitled} `) && /^\d+$/.test(name.slice(untitled.length + 1))) ? '' : name
+    },
+    [untitled],
+  )
+  const [titleInput, setTitleInput] = useState(() => shownTitle(path))
+  useEffect(() => setTitleInput(shownTitle(path)), [path, shownTitle])
+  const titleRef = useRef<HTMLInputElement>(null)
 
   // ── Slash menu ────────────────────────────────────────────────────────
   interface SlashState {
@@ -244,6 +270,26 @@ export function NoteEditor(props: Props) {
     [path, tr],
   )
 
+  /** `/página`: crea la subpágina, deja su enlace aquí y la abre (como Notion). */
+  const insertSubpage = useCallback(
+    async (editor: Editor, range: { from: number; to: number }) => {
+      const created = await onCreateSubpage()
+      if (!created) return
+      const name = noteName(created)
+      // con otra nota del mismo nombre, el enlace lleva la ruta
+      const same = files.filter((f) => /\.md$/i.test(f) && noteName(f).toLowerCase() === name.toLowerCase()).length
+      const target = same > 0 ? created.replace(/\.md$/i, '') : name
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent([{ type: 'wikilink', attrs: { target, alias: null } }, { type: 'text', text: ' ' }])
+        .run()
+      onOpenNote(created)
+    },
+    [onCreateSubpage, files, onOpenNote],
+  )
+
   const applySlashEntry = useCallback(
     (editor: Editor, state: SlashState, entry: SlashEntry) => {
       const result = entry.apply(editor, state.from, state.to)
@@ -253,8 +299,9 @@ export function NoteEditor(props: Props) {
         pendingRangeRef.current = { from: state.from, to: state.to }
         fileInputRef.current?.click()
       }
+      if (result === 'subpage') void insertSubpage(editor, { from: state.from, to: state.to })
     },
-    [setSlashState],
+    [setSlashState, insertSubpage],
   )
 
   /** F2 sobre imagen/adjunto: abre el diálogo de renombrado en contexto. */
@@ -487,18 +534,31 @@ export function NoteEditor(props: Props) {
 
   const commitTitle = useCallback(async () => {
     const value = titleInput.trim()
-    if (!value || value === noteName(path)) {
-      setTitleInput(noteName(path))
+    if (value === shownTitle(path)) {
+      setTitleInput(shownTitle(path))
       setTitleError(null)
+      return
+    }
+    // vaciar el título = la página vuelve a llamarse «Sin título» (el archivo necesita nombre)
+    if (!value) {
+      for (let n = 1; n <= 50; n++) {
+        if (await onRenameTitle(n === 1 ? untitled : `${untitled} ${n}`)) return
+      }
+      setTitleInput(shownTitle(path))
       return
     }
     const ok = await onRenameTitle(value)
     if (!ok) {
       setTitleError(tr('error.exists'))
-      setTitleInput(noteName(path))
+      setTitleInput(shownTitle(path))
       window.setTimeout(() => setTitleError(null), 3000)
     }
-  }, [titleInput, path, onRenameTitle, tr])
+  }, [titleInput, path, onRenameTitle, tr, shownTitle, untitled])
+
+  // página recién creada: se escribe el título directamente
+  useEffect(() => {
+    if (ready && focusTitle) titleRef.current?.focus()
+  }, [ready, focusTitle])
 
   // plantillas: Markdown en el cursor y propiedades nuevas (sin pisar las que hay)
   useEffect(() => {
@@ -589,8 +649,37 @@ export function NoteEditor(props: Props) {
   )
 
   const kanban = isKanban(frontmatter) && !asMarkdown && kanbanBody !== null
+  const hasProps = Object.keys(frontmatter).some((k) => !HIDDEN_PROPS.has(k))
+  const pageIcon = useMemo<PageIconData | null>(() => {
+    const icon = frontmatter.icon
+    if (typeof icon !== 'string' || !icon.trim()) return null
+    return { icon, color: typeof frontmatter.iconColor === 'string' ? frontmatter.iconColor : null }
+  }, [frontmatter])
+  /** El icono vive en el frontmatter (`icon`/`iconColor`, como Iconize). */
+  const setPageIcon = (icon: PageIconData | null) => {
+    const next: Record<string, unknown> = { ...frontmatter }
+    delete next.icon
+    delete next.iconColor
+    if (icon) {
+      next.icon = icon.icon
+      if (icon.color) next.iconColor = icon.color
+    }
+    changeProps(next)
+    onIconChange(icon)
+  }
 
   editorActions.openTag = onOpenTag
+  editorActions.insertFile = (vaultPath) => {
+    const ed = editorRef.current
+    if (!ed) return
+    const rel = relativeTo(path, vaultPath)
+    const name = baseName(vaultPath)
+    const node =
+      fileKind(vaultPath) === 'file'
+        ? { type: 'text', text: name, marks: [{ type: 'link', attrs: { href: rel } }] }
+        : { type: 'image', attrs: { src: rel, alt: name, title: null } }
+    ed.chain().focus().insertContent(node).run()
+  }
 
   // fuente del autocompletado de [[ (una sola nota abierta a la vez)
   linkSource.files = files
@@ -611,52 +700,90 @@ export function NoteEditor(props: Props) {
       readNote: readNoteBody,
       embedChain: [path],
       extensions: () => editorExtensions(lang),
+      icons,
     }),
-    [path, files, lang, tr, onOpenLink, query, callouts],
+    [path, files, lang, tr, onOpenLink, query, callouts, icons],
   )
 
   return (
     <EditorEnvContext.Provider value={env}>
       <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
         <div className="editor-content">
-          <input
-            className="note-title-input"
-            type="text"
-            placeholder={tr('note.untitled')}
-            value={titleInput}
-            onChange={(e) => setTitleInput(e.target.value)}
-            onBlur={() => void commitTitle()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                editor?.commands.focus('start')
-              }
-              if (e.key === 'Escape') setTitleInput(noteName(path))
-            }}
-            aria-label={tr('note.untitled')}
-          />
-          {titleError ? <p className="note-duplicate">{titleError}</p> : null}
-          {isKanban(frontmatter) ? (
-            <div className="kanban-switch">
-              <button type="button" className="btn-ghost btn-small" onClick={() => setAsMarkdown((x) => !x)}>
-                {asMarkdown ? `▦ ${tr('kanban.asBoard')}` : `≡ ${tr('kanban.asMarkdown')}`}
+          <div className={`page-header ${pageIcon ? 'has-icon' : ''}`}>
+            {pageIcon ? (
+              <button
+                type="button"
+                className="page-icon"
+                title={tr('icon.change')}
+                onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}
+              >
+                <PageGlyph icon={pageIcon} size={52} strokeWidth={1.5} />
               </button>
+            ) : null}
+            <div className="page-hover-actions">
+              {!pageIcon ? (
+                <button type="button" onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}>
+                  <Smile size={15} /> {tr('icon.add')}
+                </button>
+              ) : null}
+              {!isKanban(frontmatter) && !hasProps && !addingProp ? (
+                <button type="button" onClick={() => setAddingProp(true)} title={tr('props.explain')}>
+                  <ListPlus size={15} /> {tr('props.add')}
+                </button>
+              ) : null}
+              {isKanban(frontmatter) ? (
+                <button type="button" onClick={() => setAsMarkdown((x) => !x)}>
+                  {asMarkdown ? <LayoutGrid size={15} /> : <TextQuote size={15} />}
+                  {asMarkdown ? tr('kanban.asBoard') : tr('kanban.asMarkdown')}
+                </button>
+              ) : null}
             </div>
-          ) : (
-            <PropertiesPanel
-              frontmatter={frontmatter}
-              types={query.propertyTypes}
-              onChange={changeProps}
-              onSetType={onSetPropertyType}
-              tr={tr}
+            <input
+              ref={titleRef}
+              className="note-title-input"
+              type="text"
+              placeholder={tr('note.untitled')}
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              onBlur={() => void commitTitle()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  editor?.commands.focus('start')
+                }
+                if (e.key === 'Escape') setTitleInput(shownTitle(path))
+              }}
+              aria-label={tr('note.untitled')}
             />
-          )}
-          {kanban ? null : <LinkedRefs path={path} seq={refsSeq} onOpen={onOpenNote} onChanged={onVaultTouched} tr={tr} />}
+            {titleError ? <p className="note-duplicate">{titleError}</p> : null}
+            {isKanban(frontmatter) ? null : (
+              <PropertiesPanel
+                frontmatter={frontmatter}
+                types={query.propertyTypes}
+                onChange={changeProps}
+                onSetType={onSetPropertyType}
+                adding={addingProp}
+                setAdding={setAddingProp}
+                tr={tr}
+              />
+            )}
+          </div>
           {kanban ? <KanbanView body={kanbanBody} onChange={writeKanban} onOpenLink={onOpenLink} tr={tr} /> : null}
           <div style={kanban ? { display: 'none' } : undefined}>
             <EditorContent editor={editor} />
           </div>
           {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
+          {kanban ? null : (
+            <LinkedRefs
+              path={path}
+              seq={refsSeq}
+              icons={icons}
+              showMentionsSeq={showMentionsSeq}
+              onOpen={onOpenNote}
+              onChanged={onVaultTouched}
+              tr={tr}
+            />
+          )}
         </div>
         {kanban ? null : <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />}
         {slash && editor ? (
@@ -677,6 +804,18 @@ export function NoteEditor(props: Props) {
           style={{ display: 'none' }}
           onChange={onFileChosen}
         />
+        {iconAnchor ? (
+          <IconPicker
+            anchor={iconAnchor}
+            current={pageIcon}
+            onPick={(icon) => {
+              setPageIcon(icon)
+              if (!icon || icon.icon !== pageIcon?.icon) setIconAnchor(null)
+            }}
+            onClose={() => setIconAnchor(null)}
+            tr={tr}
+          />
+        ) : null}
         {renameMsg && !renameTarget ? <div className="toast">{renameMsg}</div> : null}
         {renameTarget ? (
           <div className="dialog-overlay" role="dialog" aria-modal="true">

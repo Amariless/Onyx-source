@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
+import { FileText, Film, Image as ImageIcon, Music, Paperclip, Plus } from 'lucide-react'
 import { Extension, type Editor, type Range } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
 import { ReactRenderer } from '@tiptap/react'
@@ -99,7 +100,9 @@ const SuggestList = forwardRef<ListHandle, SuggestionProps<Item>>(function Sugge
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick(i)}
         >
-          <span className="suggest-icon">{item.kind === 'note' ? '📄' : item.kind === 'create' ? '＋' : iconFor(item.target)}</span>
+          <span className="suggest-icon">
+            {item.kind === 'note' ? <FileText size={15} /> : item.kind === 'create' ? <Plus size={15} /> : <FileIcon path={item.target} />}
+          </span>
           <span className="suggest-label">{item.label}</span>
           {item.detail ? <span className="suggest-detail">{item.detail}</span> : null}
         </button>
@@ -108,18 +111,19 @@ const SuggestList = forwardRef<ListHandle, SuggestionProps<Item>>(function Sugge
   )
 })
 
-function iconFor(path: string): string {
+/** Icono según el tipo de archivo (imagen, audio, vídeo, PDF u otro). */
+export function FileIcon({ path, size = 15 }: { path: string; size?: number }) {
   switch (fileKind(path)) {
     case 'image':
-      return '🖼'
+      return <ImageIcon size={size} />
     case 'audio':
-      return '🎵'
+      return <Music size={size} />
     case 'video':
-      return '🎬'
+      return <Film size={size} />
     case 'pdf':
-      return '📕'
+      return <FileText size={size} />
     default:
-      return '📎'
+      return <Paperclip size={size} />
   }
 }
 

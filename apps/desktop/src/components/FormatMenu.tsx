@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Code, Highlighter, Link, Sparkles } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
@@ -16,7 +17,7 @@ interface Props {
 export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
 
-  const mark = (name: string, label: I18nKey, glyph: string, toggle: () => void, className = '') => (
+  const mark = (name: string, label: I18nKey, glyph: ReactNode, toggle: () => void, className = '') => (
     <button
       type="button"
       className={`format-btn ${className} ${editor.isActive(name) ? 'is-active' : ''}`}
@@ -84,10 +85,10 @@ export function FormatMenu({ editor, tr }: Props) {
           {mark('italic', 'toolbar.italic', 'I', () => editor.chain().focus().toggleItalic().run(), 'is-italic')}
           {mark('underline', 'toolbar.underline', 'U', () => editor.chain().focus().toggleUnderline().run(), 'is-underline')}
           {mark('strike', 'toolbar.strike', 'S', () => editor.chain().focus().toggleStrike().run(), 'is-strike')}
-          {mark('code', 'toolbar.code', '</>', () => editor.chain().focus().toggleCode().run())}
-          {mark('highlight', 'toolbar.highlight', '▌', () => editor.chain().focus().toggleHighlight().run(), 'is-highlight')}
+          {mark('code', 'toolbar.code', <Code size={15} />, () => editor.chain().focus().toggleCode().run())}
+          {mark('highlight', 'toolbar.highlight', <Highlighter size={15} />, () => editor.chain().focus().toggleHighlight().run(), 'is-highlight')}
           <span className="format-sep" />
-          {mark('link', 'bubble.link', '🔗', () =>
+          {mark('link', 'bubble.link', <Link size={15} />, () =>
             setLinking((editor.getAttributes('link').href as string | undefined) ?? ''),
           )}
           <button
@@ -107,7 +108,7 @@ export function FormatMenu({ editor, tr }: Props) {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editorActions.openAi()}
           >
-            ✨
+            <Sparkles size={15} />
           </button>
         </>
       )}

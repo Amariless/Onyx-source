@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ListChecks } from 'lucide-react'
 import { daysBetween, parseIsoDate, type DateLang, type TaskInfo } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
@@ -92,7 +93,9 @@ export function TasksView({ seq, lang, onOpen, onToggle, exclude, tr }: Props) {
   return (
     <div className="view">
       <header className="view-header">
-        <h1>☑ {tr('tasks.title')}</h1>
+        <h1>
+          <ListChecks size={24} /> {tr('tasks.title')}
+        </h1>
         <p className="view-sub">{tr('tasks.summary', { open, total: tasks?.length ?? 0 })}</p>
         <div className="view-tools">
           <input

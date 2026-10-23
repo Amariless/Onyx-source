@@ -1,5 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
+  EyeOff,
+  FileText,
+  Group,
+  Image as ImageIcon,
+  LayoutGrid,
+  List,
+  ListFilter,
+  Map as MapIcon,
+  MoreHorizontal,
+  Paperclip,
+  Table2,
+  Trash2,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import {
   addBaseView,
   dirOf,
   fileKind,
@@ -142,7 +160,10 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                 onDoubleClick={() => edit && views && setRenamingView(i)}
                 title={edit ? tr('base.renameViewHint') : undefined}
               >
-                <span className="base-tab-icon">{VIEW_ICON[v.type] ?? '▦'}</span>
+                <span className="base-tab-icon">{(() => {
+                  const Icon = VIEW_ICON[v.type] ?? Table2
+                  return <Icon size={14} />
+                })()}</span>
                 {v.name || tr('base.defaultView')}
               </button>
             ),
@@ -164,7 +185,11 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                         setViewIdx(config.views.length)
                       }}
                     >
-                      {VIEW_ICON[type]} {tr(`base.view.${type}` as I18nKey)}
+                      {(() => {
+                        const Icon = VIEW_ICON[type]
+                        return <Icon size={14} />
+                      })()}{' '}
+                      {tr(`base.view.${type}` as I18nKey)}
                     </button>
                   ))}
                   {views && views.length > 1 ? (
@@ -177,7 +202,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                         setViewIdx(Math.max(0, idx - 1))
                       }}
                     >
-                      🗑 {tr('base.removeView')}
+                      <Trash2 size={14} /> {tr('base.removeView')}
                     </button>
                   ) : null}
                 </div>
@@ -192,7 +217,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
             className={`btn-ghost btn-small ${showFilters ? 'is-active' : ''}`}
             onClick={() => setShowFilters((x) => !x)}
           >
-            ⚲ {tr('base.filters')}
+            <ListFilter size={14} /> {tr('base.filters')}
             {countFilters(view.filters) ? <span className="base-badge">{countFilters(view.filters)}</span> : null}
           </button>
           <button type="button" className="btn-ghost btn-small" onClick={() => void newRow()} title={tr('base.newHint')}>
@@ -227,20 +252,20 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                     <span className="base-th">
                       <button type="button" className="base-th-label" onClick={() => edit && cycleSort(c.id)} title={edit ? tr('base.sortHint') : undefined}>
                         {columnLabel(c.id, c.label, tr)}
-                        {sortOf(c.id) ? <span className="base-sort">{sortOf(c.id) === 'ASC' ? '↑' : '↓'}</span> : null}
+                        {sortOf(c.id) ? <span className="base-sort">{sortOf(c.id) === 'ASC' ? <ArrowUp size={13} /> : <ArrowDown size={13} />}</span> : null}
                       </button>
                       {edit ? (
-                        <button type="button" className="base-th-more" onClick={() => setColMenu(colMenu === c.id ? null : c.id)} aria-label="⋯">
-                          ⋯
+                        <button type="button" className="base-th-more" onClick={() => setColMenu(colMenu === c.id ? null : c.id)} aria-label={tr('tree.more')}>
+                          <MoreHorizontal size={14} />
                         </button>
                       ) : null}
                       {colMenu === c.id ? (
                         <div className="base-menu" onMouseLeave={() => setColMenu(null)}>
                           <button type="button" onClick={() => (setColMenu(null), write(['views', idx, 'sort'], [{ property: bare(c.id), direction: 'ASC' }]))}>
-                            ↑ {tr('base.sortAsc')}
+                            <ArrowUp size={14} /> {tr('base.sortAsc')}
                           </button>
                           <button type="button" onClick={() => (setColMenu(null), write(['views', idx, 'sort'], [{ property: bare(c.id), direction: 'DESC' }]))}>
-                            ↓ {tr('base.sortDesc')}
+                            <ArrowDown size={14} /> {tr('base.sortDesc')}
                           </button>
                           <button
                             type="button"
@@ -250,7 +275,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                               write(['views', idx, 'groupBy'], grouped ? undefined : { property: bare(c.id), direction: 'ASC' })
                             }}
                           >
-                            ☷ {view.groupBy && propId(view.groupBy.property) === c.id ? tr('base.ungroup') : tr('base.groupBy')}
+                            <Group size={14} /> {view.groupBy && propId(view.groupBy.property) === c.id ? tr('base.ungroup') : tr('base.groupBy')}
                           </button>
                           {order.length > 1 ? (
                             <button
@@ -258,7 +283,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                               className="is-danger"
                               onClick={() => (setColMenu(null), write(['views', idx, 'order'], order.filter((o) => propId(o) !== c.id)))}
                             >
-                              ✕ {tr('base.hideColumn')}
+                              <EyeOff size={14} /> {tr('base.hideColumn')}
                             </button>
                           ) : null}
                         </div>
@@ -305,7 +330,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
   )
 }
 
-const VIEW_ICON: Record<string, string> = { table: '▦', cards: '▤', list: '☰', map: '🗺' }
+const VIEW_ICON: Record<string, LucideIcon> = { table: Table2, cards: LayoutGrid, list: List, map: MapIcon }
 
 function columnLabel(id: string, label: string, tr: QueryActions['tr']): string {
   if (label !== id.replace(/^note\./, '')) return label
@@ -355,7 +380,8 @@ function Cell({ id, value, row, q }: { id: string; value: Value; row: BaseRow; q
     return (
       <td className="base-name">
         <button type="button" className="q-link base-open" onClick={() => q.openNote(row.path)}>
-          {row.row.isNote ? '📄' : fileKind(row.path) === 'image' ? '🖼' : '📎'} {String(value ?? '').replace(/\.md$/i, '')}
+          {row.row.isNote ? <FileText size={14} /> : fileKind(row.path) === 'image' ? <ImageIcon size={14} /> : <Paperclip size={14} />}{' '}
+          {String(value ?? '').replace(/\.md$/i, '')}
         </button>
       </td>
     )
@@ -628,8 +654,8 @@ function FilterEditor({
                   />
                 )}
                 {readOnly ? null : (
-                  <button type="button" className="btn-ghost btn-small" onClick={() => save(list.filter((_, j) => j !== i))} aria-label="✕">
-                    ✕
+                  <button type="button" className="btn-ghost btn-small" onClick={() => save(list.filter((_, j) => j !== i))} aria-label={tr('settings.calloutRemove')}>
+                    <X size={14} />
                   </button>
                 )}
               </div>

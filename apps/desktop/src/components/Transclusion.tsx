@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
+import { FileText } from 'lucide-react'
 import { EditorContent, useEditor, type JSONContent } from '@tiptap/react'
 import { noteName, noteSection, parseMarkdown } from '@onyx/format'
 import { EditorEnvContext, useEditorEnv } from '../editorEnv'
@@ -34,7 +35,10 @@ export function Transclusion({ path, subpath, label }: { path: string; subpath: 
   return (
     <span className="transclusion" contentEditable={false}>
       <button type="button" className="transclusion-head" onClick={() => env.query.openNote(path)}>
-        <span className="embed-icon">📄</span> {title}
+        <span className="embed-icon">
+          <FileText size={15} />
+        </span>{' '}
+        {title}
       </button>
       {loop || tooDeep ? (
         <span className="transclusion-note">{env.tr('embed.tooDeep')}</span>

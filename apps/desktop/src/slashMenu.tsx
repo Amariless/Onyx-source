@@ -1,18 +1,50 @@
 import type { Editor } from '@tiptap/core'
+import {
+  Code,
+  Columns2,
+  Columns3,
+  Database,
+  FilePlus2,
+  Flame,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image,
+  List,
+  ListChecks,
+  ListOrdered,
+  ListTodo,
+  type LucideIcon,
+  Minus,
+  Music,
+  Paperclip,
+  Pencil,
+  Quote,
+  Radical,
+  ScanSearch,
+  Sigma,
+  Sparkles,
+  Table,
+  TriangleAlert,
+  Workflow,
+  Zap,
+} from 'lucide-react'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import type { CalloutType } from './callouts'
 import { editorActions } from './editorActions'
+import { PageGlyph } from './icons'
 
 export interface SlashEntry {
   id: string
-  icon: string
+  /** Icono de Lucide (o su nombre, en los callouts propios) */
+  icon: LucideIcon | string
   label: I18nKey
   desc: I18nKey
   /** Texto propio en lugar de `label` (callouts definidos por el usuario) */
   text?: string
   keywords: string
   /** Borra el marcador "/…" y aplica la acción. 'pick:*' lo resuelve la vista. */
-  apply: (editor: Editor, from: number, to: number) => void | 'pick:image' | 'pick:file'
+  apply: (editor: Editor, from: number, to: number) => void | 'pick:image' | 'pick:file' | 'subpage'
 }
 
 /** Bloque de código con contenido (consultas: ```dataview, ```tasks, ```base). */
@@ -39,8 +71,16 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
   }))
   return [
     {
+      id: 'page',
+      icon: FilePlus2,
+      label: 'slash.page',
+      desc: 'slash.pageDesc',
+      keywords: 'pagina page subpagina subpage nueva hija',
+      apply: () => 'subpage',
+    },
+    {
       id: 'h1',
-      icon: 'H1',
+      icon: Heading1,
       label: 'slash.h1',
       desc: 'slash.h1Desc',
       keywords: 'titulo h1 heading encabezado',
@@ -51,7 +91,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'h2',
-      icon: 'H2',
+      icon: Heading2,
       label: 'slash.h2',
       desc: 'slash.h2Desc',
       keywords: 'titulo h2 subtitulo heading',
@@ -62,7 +102,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'h3',
-      icon: 'H3',
+      icon: Heading3,
       label: 'slash.h3',
       desc: 'slash.h3Desc',
       keywords: 'titulo h3 heading',
@@ -73,7 +113,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'bullet',
-      icon: '•',
+      icon: List,
       label: 'slash.bullet',
       desc: 'slash.bulletDesc',
       keywords: 'lista vineta bullet list',
@@ -84,7 +124,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'ordered',
-      icon: '1.',
+      icon: ListOrdered,
       label: 'slash.ordered',
       desc: 'slash.orderedDesc',
       keywords: 'lista numerada ordered numbered',
@@ -95,7 +135,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'tasks',
-      icon: '☑',
+      icon: ListChecks,
       label: 'slash.tasks',
       desc: 'slash.tasksDesc',
       keywords: 'tareas checklist todo pendiente task',
@@ -106,7 +146,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'quote',
-      icon: '❝',
+      icon: Quote,
       label: 'slash.quote',
       desc: 'slash.quoteDesc',
       keywords: 'cita quote blockquote',
@@ -117,7 +157,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'callout-note',
-      icon: '✎',
+      icon: Pencil,
       label: 'slash.calloutInfo',
       desc: 'slash.calloutInfoDesc',
       keywords: 'caja callout nota info informacion note',
@@ -128,7 +168,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'callout-tip',
-      icon: '✦',
+      icon: Flame,
       label: 'slash.calloutTip',
       desc: 'slash.calloutTipDesc',
       keywords: 'caja callout consejo tip sugerencia idea',
@@ -139,7 +179,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'callout-warning',
-      icon: '⚠',
+      icon: TriangleAlert,
       label: 'slash.calloutWarning',
       desc: 'slash.calloutWarningDesc',
       keywords: 'caja callout advertencia warning cuidado aviso',
@@ -150,7 +190,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'callout-danger',
-      icon: '⛔',
+      icon: Zap,
       label: 'slash.calloutDanger',
       desc: 'slash.calloutDangerDesc',
       keywords: 'caja callout peligro danger error riesgo',
@@ -162,7 +202,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     ...custom,
     {
       id: 'codebox',
-      icon: '</>',
+      icon: Code,
       label: 'slash.codebox',
       desc: 'slash.codeboxDesc',
       keywords: 'codigo code caja snippet programar',
@@ -173,7 +213,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'table',
-      icon: '▦',
+      icon: Table,
       label: 'slash.table',
       desc: 'slash.tableDesc',
       keywords: 'tabla table grid columnas filas',
@@ -184,7 +224,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'base',
-      icon: '▦',
+      icon: Database,
       label: 'slash.base',
       desc: 'slash.baseDesc',
       keywords: 'base datos database tabla notion bases propiedades',
@@ -195,7 +235,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'dataview',
-      icon: '⚲',
+      icon: ScanSearch,
       label: 'slash.dataview',
       desc: 'slash.dataviewDesc',
       keywords: 'dataview consulta query tabla lista dql',
@@ -206,7 +246,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'tasks-query',
-      icon: '☑',
+      icon: ListTodo,
       label: 'slash.tasksQuery',
       desc: 'slash.tasksQueryDesc',
       keywords: 'tareas consulta tasks query pendientes vencidas',
@@ -217,7 +257,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'ai',
-      icon: '✨',
+      icon: Sparkles,
       label: 'slash.ai',
       desc: 'slash.aiDesc',
       keywords: 'ia ai asistente escribir resumir traducir claude ollama',
@@ -228,7 +268,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'math',
-      icon: '∑',
+      icon: Sigma,
       label: 'slash.math',
       desc: 'slash.mathDesc',
       keywords: 'formula ecuacion matematicas math latex katex',
@@ -239,7 +279,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'math-inline',
-      icon: '𝑥',
+      icon: Radical,
       label: 'slash.mathInline',
       desc: 'slash.mathInlineDesc',
       keywords: 'formula linea inline ecuacion matematicas math latex',
@@ -250,7 +290,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'mermaid',
-      icon: '◇',
+      icon: Workflow,
       label: 'slash.mermaid',
       desc: 'slash.mermaidDesc',
       keywords: 'diagrama mermaid flujo grafico esquema diagram flowchart',
@@ -261,7 +301,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'abc',
-      icon: '♫',
+      icon: Music,
       label: 'slash.abc',
       desc: 'slash.abcDesc',
       keywords: 'partitura musica abc notas melodia music score',
@@ -273,7 +313,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     ...[2, 3].map(
       (n): SlashEntry => ({
         id: `columns-${n}`,
-        icon: n === 2 ? '▥' : '▦',
+        icon: n === 2 ? Columns2 : Columns3,
         label: n === 2 ? 'slash.columns2' : 'slash.columns3',
         desc: 'slash.columnsDesc',
         keywords: `columnas columns ${n} lado layout multi`,
@@ -296,7 +336,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     ),
     {
       id: 'divider',
-      icon: '—',
+      icon: Minus,
       label: 'slash.divider',
       desc: 'slash.dividerDesc',
       keywords: 'separador linea hr divider',
@@ -307,7 +347,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'image',
-      icon: '🖼',
+      icon: Image,
       label: 'slash.image',
       desc: 'slash.imageDesc',
       keywords: 'imagen foto picture image',
@@ -315,7 +355,7 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
     },
     {
       id: 'attach',
-      icon: '📎',
+      icon: Paperclip,
       label: 'slash.attach',
       desc: 'slash.attachDesc',
       keywords: 'archivo adjunto audio video pdf attach',
@@ -324,10 +364,13 @@ export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []):
   ]
 }
 
+/** Sin acentos ni mayúsculas: «/página» y «/pagina» encuentran lo mismo. */
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 export function filterSlash(entries: SlashEntry[], query: string): SlashEntry[] {
-  const q = query.toLowerCase()
+  const q = fold(query)
   if (!q) return entries
-  return entries.filter((e) => e.id.includes(q) || e.keywords.includes(q))
+  return entries.filter((e) => e.id.includes(q) || fold(e.keywords).includes(q))
 }
 
 /** Vista tonta del menú: la posición y el teclado los maneja el editor. */
@@ -355,7 +398,9 @@ export function SlashMenuView(props: {
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onPick(entry)}
         >
-          <span className="slash-icon">{entry.icon}</span>
+          <span className="slash-icon">
+            {typeof entry.icon === 'string' ? <PageGlyph icon={{ icon: entry.icon, color: null }} size={18} /> : <entry.icon size={18} />}
+          </span>
           <span className="slash-texts">
             <span className="slash-label">{entry.text ?? t(lang, entry.label)}</span>
             <span className="slash-desc">{t(lang, entry.desc)}</span>

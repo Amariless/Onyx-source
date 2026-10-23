@@ -6,6 +6,8 @@ export const editorActions = {
   openTag: (_tag: string) => {},
   /** Abre el asistente de IA sobre la selección o la nota */
   openAi: () => {},
+  /** Inserta en la nota abierta una referencia a un archivo del vault (panel de archivos) */
+  insertFile: (_vaultPath: string) => {},
 }
 
 /** Clic en un `#tag` → vista de la etiqueta. */

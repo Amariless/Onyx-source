@@ -333,14 +333,14 @@ export function equals(x: Value, y: Value): boolean {
 
 // ── presentación ────────────────────────────────────────────────────────────
 
-const DUR_WORDS: Record<DateLang, Record<string, [string, string]>> = {
+const DUR_WORDS: Partial<Record<DateLang, Record<string, [string, string]>>> & { en: Record<string, [string, string]> } = {
   es: { y: ['año', 'años'], M: ['mes', 'meses'], w: ['semana', 'semanas'], d: ['día', 'días'], h: ['hora', 'horas'], m: ['minuto', 'minutos'], s: ['segundo', 'segundos'] },
   en: { y: ['year', 'years'], M: ['month', 'months'], w: ['week', 'weeks'], d: ['day', 'days'], h: ['hour', 'hours'], m: ['minute', 'minutes'], s: ['second', 'seconds'] },
 }
 
 export function formatDuration(d: Dur, lang: DateLang): string {
   const parts: string[] = []
-  const words = DUR_WORDS[lang]
+  const words = DUR_WORDS[lang] ?? DUR_WORDS.en
   const push = (n: number, unit: string) => {
     if (n) parts.push(`${n} ${words[unit][Math.abs(n) === 1 ? 0 : 1]}`)
   }

@@ -315,7 +315,13 @@ pub async fn clone_vault(app: AppHandle, url: String, parent: String) -> CmdResu
             .filter(|n| !n.is_empty())
             .unwrap_or("vault")
             .to_string();
-        let dest = PathBuf::from(&parent).join(&name);
+        // sin carpeta elegida (el móvil no tiene selector): la de proyectos
+        let parent = if parent.trim().is_empty() {
+            super::vaults_home(&app)?
+        } else {
+            PathBuf::from(&parent)
+        };
+        let dest = parent.join(&name);
         onyx_sync::clone(&url, &dest, &auth(&app))?;
         open_session(&app, &app.state::<AppState>(), &dest.to_string_lossy())
     })

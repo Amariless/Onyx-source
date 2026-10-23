@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import {
+  Copy,
+  FileText,
+  Hash,
+  History,
+  House,
+  Link2,
+  ListChecks,
+  MoreHorizontal,
+  Paperclip,
+  Pencil,
+  Smile,
+  Table2,
+  Trash2,
+  Waypoints,
+} from 'lucide-react'
 import { detectLang, t, type I18nKey, type Lang } from '@onyx/i18n'
 import {
   addDays,
@@ -9,8 +25,10 @@ import {
   dateOfDailyNote,
   dirOf,
   expandTemplate,
+  findNode,
   frontmatterBlock,
   isoDate,
+  journalMoves,
   newBaseText,
   newKanbanText,
   isTemplate,
@@ -23,21 +41,28 @@ import {
   type PageNode,
   type PropType,
   type ResolvedConfig,
+  type SidebarConfig,
   type TagCount,
   type TaskInfo,
 } from '@onyx/format'
-import { api, errorText, isCmdError, setVaultRoot, type VaultInfo } from './api'
-import { AssetsView } from './components/AssetsView'
+import { api, errorText, isCmdError, setVaultRoot, type VaultEntry, type VaultInfo } from './api'
 import { BasePage } from './components/BasePage'
 import { Calendar } from './components/Calendar'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
+import { ConfirmDialog, type ConfirmRequest } from './components/ConfirmDialog'
+import { FilesPanel } from './components/FilesPanel'
 import { HistoryDialog } from './components/HistoryDialog'
+import { HomeView } from './components/HomeView'
+import { IconPicker } from './components/IconPicker'
+import type { JournalSave } from './components/JournalSettings'
 import { CURSOR_MARK, NoteEditor, type EditorStatus, type InsertTemplate } from './components/NoteEditor'
-import { SettingsMenu, type VaultSettings } from './components/SettingsMenu'
-import { Sidebar, type MainView, type SidebarItem } from './components/Sidebar'
-import { StatusBar } from './components/StatusBar'
+import { ProjectDialog } from './components/ProjectDialog'
+import { SearchDialog } from './components/SearchDialog'
+import { SettingsMenu, type SettingsSection } from './components/SettingsMenu'
+import { countPages, Sidebar, type MainView } from './components/Sidebar'
 import { SyncPanel } from './components/SyncPanel'
 import { ConflictDialog } from './components/ConflictDialog'
+import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
 import { GraphView } from './components/GraphView'
 import { ImportDialog } from './components/ImportDialog'
@@ -47,9 +72,9 @@ import { pluginHost, usePlugins } from './plugins/host'
 import { AiDialog } from './components/AiDialog'
 import type { AiBridge } from './ai'
 import { editorActions } from './editorActions'
+import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
-import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
@@ -57,13 +82,38 @@ import type { QueryActions } from './queryData'
 
 const win = getCurrentWindow()
 
-type Palette = 'notes' | 'commands' | 'templates-insert' | 'templates-new'
+type Palette = 'commands' | 'templates-insert' | 'templates-new'
+
+/** Dónde está el usuario (para Atrás/Adelante). */
+interface Loc {
+  view: MainView
+  path: string | null
+  tag: string | null
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // sin almacenamiento: solo esta sesión
+  }
+}
+
+const projectName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? 'Onyx'
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('onyx.lang') as Lang) || detectLang())
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
-  const theme = themeOf(appearance.theme).scheme
-  /** Claro/oscuro rápido (barra de estado, paleta): el tema Onyx de ese esquema. */
+  /** Claro/oscuro rápido (paleta de comandos): el tema Onyx de ese esquema. */
   const setTheme = useCallback(
     (next: 'dark' | 'light' | ((t: 'dark' | 'light') => 'dark' | 'light')) =>
       setAppearance((a) => {
@@ -76,34 +126,58 @@ export function App() {
 
   // undefined = cargando, null = sin vault configurado
   const [vault, setVault] = useState<VaultInfo | null | undefined>(undefined)
+  const [projects, setProjects] = useState<VaultEntry[]>([])
   const [notes, setNotes] = useState<NoteSummary[]>([])
   const [files, setFiles] = useState<string[]>([])
   const [tags, setTags] = useState<TagCount[]>([])
+  const [icons, setIcons] = useState<Map<string, PageIconData>>(new Map())
   const [config, setConfig] = useState<ResolvedConfig>(() => resolveVaultConfig(null, lang))
   /** Sube cada vez que el vault cambia: las vistas vuelven a pedir sus datos. */
   const [dataSeq, setDataSeq] = useState(0)
   /** Sube con cada guardado propio: las consultas incrustadas se recalculan. */
   const [savedSeq, setSavedSeq] = useState(0)
-  const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
-  const [view, setView] = useState<MainView>('note')
+  const [view, setView] = useState<MainView>('home')
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [editorStatus, setEditorStatus] = useState<EditorStatus>('saved')
   const [reloadSeq, setReloadSeq] = useState(0)
   const [indexing, setIndexing] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
+  const [settings, setSettings] = useState<SettingsSection | null>(null)
   const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [historyFor, setHistoryFor] = useState<string | null>(null)
   const [palette, setPalette] = useState<Palette | null>(null)
+  const [showSearch, setShowSearch] = useState(false)
   const [renaming, setRenaming] = useState<{ path: string; value: string; error?: string } | null>(null)
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null)
+  const [projectDialog, setProjectDialog] = useState<'new' | 'clone' | null>(null)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [iconPick, setIconPick] = useState<{ path: string; anchor: DOMRect } | null>(null)
+  const [pageMenu, setPageMenu] = useState<DOMRect | null>(null)
+  const [mentionsSeq, setMentionsSeq] = useState(0)
   /** Rutas con cambios sin guardar (circulito en el sidebar). */
   const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set())
   const flushRef = useRef<() => Promise<void>>(async () => {})
   const insertRef = useRef<InsertTemplate | null>(null)
   const selectedRef = useRef<string | null>(null)
   selectedRef.current = selected
+
+  // barra lateral: plegada o no, y su ancho (preferencias de este equipo)
+  const [collapsed, setCollapsed] = useState<boolean>(() => readJson('onyx.sidebar.collapsed', false))
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => readJson('onyx.sidebar.width', 260))
+  useEffect(() => writeJson('onyx.sidebar.collapsed', collapsed), [collapsed])
+  useEffect(() => writeJson('onyx.sidebar.width', sidebarWidth), [sidebarWidth])
+  /** Pantallas estrechas (móvil): la barra lateral es un cajón */
+  const [navOpen, setNavOpen] = useState(false)
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 760px)')
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  const sidebarHidden = narrow ? !navOpen : collapsed
 
   useEffect(() => {
     applyAppearance(appearance)
@@ -120,11 +194,25 @@ export function App() {
   }, [])
 
   const refreshNotes = useCallback(async () => {
-    const [n, f, tg] = await Promise.all([api.listNotes(), api.listFiles(), api.listTags().catch(() => [])])
+    const [n, f, tg, ic] = await Promise.all([
+      api.listNotes(),
+      api.listFiles(),
+      api.listTags().catch(() => []),
+      api.pageIcons().catch(() => []),
+    ])
     setNotes(n)
     setFiles(f)
     setTags(tg)
+    setIcons(new Map(ic.map((i) => [i.path, { icon: i.icon, color: i.color }])))
     setDataSeq((s) => s + 1)
+  }, [])
+
+  const refreshProjects = useCallback(async () => {
+    try {
+      setProjects(await api.listVaults())
+    } catch {
+      setProjects([])
+    }
   }, [])
 
   const rawConfig = useRef<Awaited<ReturnType<typeof api.readVaultConfig>> | null>(null)
@@ -152,6 +240,19 @@ export function App() {
   }, [lang])
 
   const showError = useCallback((e: unknown) => setError(errorText(lang, e)), [lang])
+  useEffect(() => {
+    if (!error) return
+    const timer = window.setTimeout(() => setError(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [error])
+
+  /** El índice de búsqueda terminó (si el evento llegó antes que la UI, se pregunta). */
+  const checkIndex = useCallback(() => {
+    api
+      .indexStatus()
+      .then((ready) => ready && setIndexing(false))
+      .catch(() => setIndexing(false))
+  }, [])
 
   useEffect(() => {
     ;(async () => {
@@ -162,6 +263,7 @@ export function App() {
           setIndexing(true)
         }
         setVault(info)
+        void refreshProjects()
         if (info) await Promise.all([refreshNotes(), refreshConfig()])
       } catch (e) {
         showError(e)
@@ -183,11 +285,13 @@ export function App() {
       setIndexing(false)
       void refreshNotes()
     })
+    // el evento pudo llegar antes de escucharlo
+    void unlistenIndex.then(checkIndex)
     return () => {
       unlisten.then((f) => f())
       unlistenIndex.then((f) => f())
     }
-  }, [refreshNotes])
+  }, [refreshNotes, checkIndex])
 
   /** Guarda lo pendiente del editor; siempre antes de cambiar de nota o tocar archivos. */
   const flush = useCallback(async () => {
@@ -199,8 +303,6 @@ export function App() {
   }, [])
 
   const sync = useSync({ active: !!vault, flush, lang })
-  /** Pantallas estrechas (móvil): la barra lateral es un cajón */
-  const [navOpen, setNavOpen] = useState(false)
   /** Nota en la que se centra el grafo local (la última abierta) */
   const [graphCenter, setGraphCenter] = useState<string | null>(null)
   useEffect(() => {
@@ -226,7 +328,7 @@ export function App() {
     return () => pluginHost.unloadAll()
   }, [vault])
 
-  // asistente de IA (Ctrl+J, ✨ en la selección, /ia)
+  // asistente de IA (Ctrl+J, botón en la selección, /ia)
   const aiBridge = useRef<AiBridge | null>(null)
   const registerAi = useCallback((b: AiBridge) => {
     aiBridge.current = b
@@ -254,35 +356,96 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [vault])
 
-  const selectNote = useCallback(
-    async (path: string | null) => {
-      setView('note')
-      setNavOpen(false)
-      if (path === selectedRef.current) return
-      await flush()
-      setSelected(path)
-    },
-    [flush],
+  // ── navegación (Atrás/Adelante) y páginas recientes ──────────────────
+
+  const recentKey = vault ? `onyx.recent:${vault.root}` : ''
+  const [recent, setRecent] = useState<string[]>([])
+  useEffect(() => {
+    setRecent(recentKey ? readJson<string[]>(recentKey, []) : [])
+  }, [recentKey])
+  const remember = useCallback(
+    (path: string) =>
+      setRecent((prev) => {
+        const next = [path, ...prev.filter((p) => p !== path)].slice(0, 30)
+        if (recentKey) writeJson(recentKey, next)
+        return next
+      }),
+    [recentKey],
   )
 
-  /** Abre `open()` como vault actual (elegido o recién clonado). */
+  const [nav, setNav] = useState<{ stack: Loc[]; at: number }>({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+  const apply = useCallback(
+    (loc: Loc) => {
+      setView(loc.view)
+      setSelected(loc.path)
+      setActiveTag(loc.tag)
+      if (loc.view === 'note' && loc.path) remember(loc.path)
+    },
+    [remember],
+  )
+  const go = useCallback(
+    async (loc: Loc) => {
+      setNavOpen(false)
+      setPageMenu(null)
+      await flush()
+      apply(loc)
+      setNav((n) => {
+        const cur = n.stack[n.at]
+        if (cur && cur.view === loc.view && cur.path === loc.path && cur.tag === loc.tag) return n
+        const stack = [...n.stack.slice(0, n.at + 1), loc].slice(-100)
+        return { stack, at: stack.length - 1 }
+      })
+    },
+    [flush, apply],
+  )
+  const step = useCallback(
+    async (delta: number) => {
+      const at = nav.at + delta
+      const loc = nav.stack[at]
+      if (!loc) return
+      await flush()
+      apply(loc)
+      setNav((n) => ({ ...n, at }))
+    },
+    [nav, flush, apply],
+  )
+
+  const selectNote = useCallback(
+    async (path: string | null) => {
+      if (path === selectedRef.current && view === 'note') {
+        setNavOpen(false)
+        return
+      }
+      await go(path ? { view: 'note', path, tag: null } : { view: 'home', path: null, tag: null })
+    },
+    [go, view],
+  )
+
+  // ── proyectos ─────────────────────────────────────────────────────────
+
+  /** Abre `open()` como proyecto actual (elegido, creado o recién clonado). */
   const switchVault = useCallback(
-    async (open: () => Promise<VaultInfo>, errorKey: 'error.vaultOpen' | 'error.vaultClone') => {
+    async (open: () => Promise<VaultInfo>, errorKey: 'error.vaultOpen' | 'error.vaultClone'): Promise<boolean> => {
       try {
         await flush()
         const info = await open()
         setVaultRoot(info.root)
         setSelected(null)
-        setView('note')
+        setView('home')
+        setNav({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+        setFilesOpen(false)
         setVault(info)
         setIndexing(true)
-        await Promise.all([refreshNotes(), refreshConfig()])
+        await Promise.all([refreshNotes(), refreshConfig(), refreshProjects()])
+        checkIndex()
         setError(null)
+        return true
       } catch (e) {
         setError(tr(errorKey, { msg: errorText(lang, e) }))
+        return false
       }
     },
-    [refreshNotes, refreshConfig, tr, lang, flush],
+    [refreshNotes, refreshConfig, refreshProjects, checkIndex, tr, lang, flush],
   )
 
   const chooseVault = useCallback(async () => {
@@ -290,26 +453,31 @@ export function App() {
     if (dir) await switchVault(() => api.openVault(dir), 'error.vaultOpen')
   }, [switchVault])
 
-  /** Otro equipo: clona el vault de GitHub (u otro remoto) en una carpeta elegida. */
-  const cloneVault = useCallback(
-    async (url: string, token: string) => {
-      const parent = await api.chooseVaultFolder()
-      if (!parent) return
-      await switchVault(async () => {
-        if (token.trim()) await api.githubSetToken(token)
-        return api.cloneVault(url, parent)
-      }, 'error.vaultClone')
-    },
+  const createVault = useCallback(
+    (parent: string, name: string) => switchVault(() => api.createVault(parent, name), 'error.vaultOpen'),
     [switchVault],
   )
 
+  /** Otro equipo: clona el proyecto de GitHub (u otro remoto). */
+  const cloneVault = useCallback(
+    (url: string, token: string, parent: string) =>
+      switchVault(async () => {
+        if (token.trim()) await api.githubSetToken(token)
+        return api.cloneVault(url, parent)
+      }, 'error.vaultClone'),
+    [switchVault],
+  )
+
+  /** Página recién creada sin título: abre con el cursor en el título */
+  const [fresh, setFresh] = useState<string | null>(null)
   const newNote = useCallback(
-    async (title?: string, dir = '', content?: string) => {
+    async (title?: string, dir = '', content?: string, open = true) => {
       try {
         const untitled = tr('note.untitled')
         const path = await api.createNote(title ?? untitled, untitled, dir, content)
+        if (title === undefined) setFresh(path)
         await refreshNotes()
-        await selectNote(path)
+        if (open) await selectNote(path)
         return path
       } catch (e) {
         showError(e)
@@ -370,13 +538,23 @@ export function App() {
   )
 
   /** Tras mover/renombrar: la nota abierta sigue abierta en su ruta nueva. */
-  const followMove = useCallback((out: MoveOutcome) => {
-    const current = selectedRef.current
-    if (!current) return
-    const moved = out.moved.find((m) => m.from === current)
-    if (moved) setSelected(moved.to)
-    else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
-  }, [])
+  const followMove = useCallback(
+    (out: MoveOutcome) => {
+      const fix = (p: string | null) => (p ? (out.moved.find((m) => m.from === p)?.to ?? p) : p)
+      setNav((n) => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) }))
+      setRecent((prev) => {
+        const next = prev.map((p) => fix(p) ?? p)
+        if (recentKey) writeJson(recentKey, next)
+        return next
+      })
+      const current = selectedRef.current
+      if (!current) return
+      const moved = out.moved.find((m) => m.from === current)
+      if (moved) setSelected(moved.to)
+      else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
+    },
+    [recentKey],
+  )
 
   /** Borra una página (y sus subpáginas) moviéndolas a la papelera. */
   const deletePage = useCallback(
@@ -386,31 +564,32 @@ export function App() {
         const current = selectedRef.current
         const inside = node.path && node.folder === dirOf(node.path)
         const gone = (p: string) => p === node.path || (!!node.folder && p.startsWith(`${node.folder}/`))
-        if (current && gone(current)) setSelected(null)
+        if (current && gone(current)) await go({ view: 'home', path: null, tag: null })
         if (node.path && !inside) await api.deleteNote(node.path)
         if (node.folder) await api.trashPath(node.folder)
         await refreshNotes()
+        flash(tr('tree.trashed', { name: node.name }))
       } catch (e) {
         showError(e)
       }
     },
-    [refreshNotes, showError, flush],
+    [refreshNotes, showError, flush, go, flash, tr],
   )
 
-  const deleteNote = useCallback(
-    async (path: string) => {
-      try {
-        if (selectedRef.current === path) {
-          await flush()
-          setSelected(null)
-        }
-        await api.deleteNote(path)
-        await refreshNotes()
-      } catch (e) {
-        showError(e)
-      }
+  /** Pide confirmación antes de mandar a la papelera (Supr, menú, comando). */
+  const requestDelete = useCallback(
+    (node: PageNode) => {
+      const subpages = countPages(node.children)
+      setConfirmReq({
+        title: tr('tree.deleteTitle', { name: node.name }),
+        body: subpages > 0 ? tr('tree.confirmDeleteWithChildren', { n: subpages }) : tr('tree.deleteBody'),
+        confirm: tr('menu.delete'),
+        cancel: tr('rename.cancel'),
+        danger: true,
+        onConfirm: () => void deletePage(node),
+      })
     },
-    [refreshNotes, showError, flush],
+    [tr, deletePage],
   )
 
   /**
@@ -446,6 +625,37 @@ export function App() {
       }
     },
     [flush, followMove, refreshNotes, showError, flash, tr],
+  )
+
+  /** Icono de una página que no está abierta (menú del árbol): directo al frontmatter. */
+  const setIconOf = useCallback(
+    async (path: string, icon: PageIconData | null) => {
+      setIcons((prev) => {
+        const next = new Map(prev)
+        if (icon) next.set(path, icon)
+        else next.delete(path)
+        return next
+      })
+      try {
+        if (selectedRef.current === path) await flush()
+        await api.setProperty(path, 'icon', icon?.icon ?? null, !icon)
+        await api.setProperty(path, 'iconColor', icon?.color ?? null, !icon?.color)
+        if (selectedRef.current === path) setReloadSeq((s) => s + 1)
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [flush, showError],
+  )
+
+  const copyLink = useCallback(
+    (path: string) => {
+      void navigator.clipboard
+        .writeText(`[[${noteName(path)}]]`)
+        .then(() => flash(tr('menu.linkCopied')))
+        .catch(() => {})
+    },
+    [flash, tr],
   )
 
   const onAssetRenamed = useCallback(() => void refreshNotes(), [refreshNotes])
@@ -542,14 +752,79 @@ export function App() {
     [selected, config, lang],
   )
 
-  const saveVaultSettings = useCallback(
-    async (s: VaultSettings) => {
+  /** Mueve varias notas (reorganizar el diario) y sigue la nota abierta. */
+  const relocate = useCallback(
+    async (moves: [string, string][]) => {
+      if (moves.length === 0) return
+      await flush()
+      const out = await api.relocateNotes(moves)
+      followMove(out)
+    },
+    [flush, followMove],
+  )
+
+  // Diario agrupado por años: al abrir el proyecto (o al cambiar de año), los
+  // meses de años pasados que siguen sueltos pasan a la carpeta de su año.
+  const archivedFor = useRef<string>('')
+  useEffect(() => {
+    if (!vault || !config.sidebar.journal || !config.daily.archiveYears || notes.length === 0) return
+    const key = `${vault.root}:${new Date().getFullYear()}:${config.daily.format}`
+    if (archivedFor.current === key) return
+    archivedFor.current = key
+    const moves = journalMoves(
+      notes.map((n) => n.path),
+      config.daily,
+      config.daily,
+      lang,
+    )
+    if (moves.length === 0) return
+    void relocate(moves.map((m) => [m.from, m.to]))
+      .then(async () => {
+        await refreshNotes()
+        flash(tr('journal.archived', { n: moves.length }))
+      })
+      .catch(showError)
+  }, [vault, config, notes, lang, relocate, refreshNotes, flash, tr, showError])
+
+  const saveJournal = useCallback(
+    async (j: JournalSave) => {
       try {
-        const daily = { folder: s.dailyFolder, format: s.dailyFormat || 'YYYY-MM-DD', template: s.dailyTemplate }
+        const { folder, format, template, lang: dateLang, archiveYears } = j.daily
+        const daily = { folder, format, template }
         if (config.dailySource === 'obsidian') await api.writeVaultConfig('daily_notes', daily)
         else await api.writeVaultConfig('onyx', { daily })
-        if (config.templatesSource === 'obsidian') await api.writeVaultConfig('templates', { folder: s.templatesFolder })
-        else await api.writeVaultConfig('onyx', { templates: { folder: s.templatesFolder } })
+        await api.writeVaultConfig('onyx', {
+          journal: { enabled: j.enabled, calendar: j.calendar, lang: dateLang ?? lang, archiveYears: !!archiveYears },
+        })
+        if (j.moves.length) {
+          await relocate(j.moves)
+          flash(j.moves.length === 1 ? tr('journal.movedOne') : tr('journal.moved', { n: j.moves.length }))
+        } else flash(tr('settings.saved'))
+        await Promise.all([refreshConfig(), refreshNotes()])
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [config, lang, relocate, refreshConfig, refreshNotes, flash, tr, showError],
+  )
+
+  const saveSidebar = useCallback(
+    async (s: SidebarConfig) => {
+      try {
+        await api.writeVaultConfig('onyx', { sidebar: { tasks: s.tasks, graph: s.graph, tags: s.tags } })
+        await refreshConfig()
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [refreshConfig, showError],
+  )
+
+  const saveTemplatesFolder = useCallback(
+    async (folder: string) => {
+      try {
+        if (config.templatesSource === 'obsidian') await api.writeVaultConfig('templates', { folder })
+        else await api.writeVaultConfig('onyx', { templates: { folder } })
         await refreshConfig()
         flash(tr('settings.saved'))
       } catch (e) {
@@ -600,23 +875,8 @@ export function App() {
     [flush, refreshNotes, showError, flash, tr],
   )
 
-  const openTag = useCallback(
-    async (tag: string) => {
-      await flush()
-      setActiveTag(tag)
-      setView('tag')
-    },
-    [flush],
-  )
-
-  const openView = useCallback(
-    async (v: MainView) => {
-      await flush()
-      setNavOpen(false)
-      setView(v)
-    },
-    [flush],
-  )
+  const openTag = useCallback((tag: string) => void go({ view: 'tag', path: selectedRef.current, tag }), [go])
+  const openView = useCallback((v: MainView) => void go({ view: v, path: selectedRef.current, tag: null }), [go])
 
   /** Las plantillas no cuentan como notas (tareas, grafo). */
   const excludeTemplates = useCallback((p: string) => isTemplate(p, config.templates), [config.templates])
@@ -714,45 +974,6 @@ export function App() {
     await newNote(tr('kanban.untitled'), '', newKanbanText(lanes, lanes[2]))
   }, [tr, newNote])
 
-  // Búsqueda (FTS5 por prefijo en el núcleo) con debounce; sin query, el árbol.
-  const [searchResults, setSearchResults] = useState<SidebarItem[] | null>(null)
-  useEffect(() => {
-    const q = query.trim()
-    if (!q) {
-      setSearchResults(null)
-      return
-    }
-    const timer = window.setTimeout(async () => {
-      try {
-        const hits = await api.searchNotes(q)
-        setSearchResults(hits.map((h) => ({ path: h.path, title: h.title, snippet: h.snippet })))
-      } catch {
-        setSearchResults([])
-      }
-    }, 120)
-    return () => window.clearTimeout(timer)
-  }, [query, indexing])
-
-  // Atajos globales (como Notion/Obsidian)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey
-      if (!mod || e.altKey) return
-      const key = e.key.toLowerCase()
-      if (key === 'p' && !e.shiftKey) setPalette('commands')
-      else if (key === 'o' && !e.shiftKey) setPalette('notes')
-      else if (key === 'n' && !e.shiftKey) void newNote()
-      else if (key === 'f' && e.shiftKey) document.getElementById('onyx-search')?.focus()
-      else if (key === 'd' && e.shiftKey) void openDaily()
-      else if (key === 'g' && !e.shiftKey) void openView('graph')
-      else if (key === 'j' && !e.shiftKey) setShowAi(true)
-      else return
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [newNote, openDaily, openView])
-
   const tree = useMemo(
     () =>
       buildPageTree([
@@ -761,29 +982,76 @@ export function App() {
       ]),
     [notes, files],
   )
+  const folders = useMemo(() => {
+    const out = new Set<string>()
+    for (const n of notes) {
+      let d = dirOf(n.path)
+      while (d) {
+        out.add(d)
+        d = dirOf(d)
+      }
+    }
+    return [...out].filter((f) => !f.startsWith('_onyx')).sort((a, b) => a.localeCompare(b))
+  }, [notes])
+
+  /** Subpágina de la nota abierta (`/página`, comando): se crea sin abrirla. */
+  const createSubpage = useCallback(async () => {
+    const parent = selectedRef.current
+    if (!parent) return null
+    await flush()
+    return newNote(undefined, childFolderOf(parent, tree), undefined, false)
+  }, [flush, newNote, tree])
+
+  // Atajos globales (como Notion/Obsidian)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault()
+        void step(e.key === 'ArrowLeft' ? -1 : 1)
+        return
+      }
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod || e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'p' && !e.shiftKey) setPalette('commands')
+      else if ((key === 'k' || key === 'o') && !e.shiftKey) setShowSearch(true)
+      else if (key === 'n' && !e.shiftKey) void newNote()
+      else if (key === 'f' && e.shiftKey) setShowSearch(true)
+      else if (key === 'd' && e.shiftKey && config.sidebar.journal) void openDaily()
+      else if (key === 'g' && !e.shiftKey) openView('graph')
+      else if (key === 'j' && !e.shiftKey) setShowAi(true)
+      else if (key === '\\' && !e.shiftKey) setCollapsed((c) => !c)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [newNote, openDaily, openView, step, config.sidebar.journal])
 
   const later = (fn: () => void) => () => setTimeout(fn)
+  const selectedNode = selected ? findNode(tree, selected) : null
   const commands: PaletteCommand[] = [
     { id: 'new', label: tr('cmd.newNote'), shortcut: 'Ctrl+N', run: () => void newNote() },
-    { id: 'open', label: tr('cmd.openNote'), shortcut: 'Ctrl+O', run: later(() => setPalette('notes')) },
-    {
-      id: 'search',
-      label: tr('cmd.search'),
-      shortcut: 'Ctrl+Shift+F',
-      run: later(() => document.getElementById('onyx-search')?.focus()),
-    },
-    { id: 'today', label: tr('cmd.today'), shortcut: 'Ctrl+Shift+D', run: () => void openDaily() },
-    { id: 'yesterday', label: tr('cmd.yesterday'), run: () => void openDaily(addDays(new Date(), -1)) },
-    { id: 'tomorrow', label: tr('cmd.tomorrow'), run: () => void openDaily(addDays(new Date(), 1)) },
-    { id: 'tasks', label: tr('cmd.tasks'), run: () => void openView('tasks') },
-    { id: 'assets', label: tr('cmd.assets'), run: () => void openView('assets') },
-    { id: 'graph', label: tr('cmd.graph'), shortcut: 'Ctrl+G', run: () => void openView('graph') },
+    { id: 'search', label: tr('cmd.search'), shortcut: 'Ctrl+K', run: later(() => setShowSearch(true)) },
+    { id: 'home', label: tr('nav.home'), run: () => void go({ view: 'home', path: null, tag: null }) },
+    ...(config.sidebar.journal
+      ? [
+          { id: 'today', label: tr('cmd.today'), shortcut: 'Ctrl+Shift+D', run: () => void openDaily() },
+          { id: 'yesterday', label: tr('cmd.yesterday'), run: () => void openDaily(addDays(new Date(), -1)) },
+          { id: 'tomorrow', label: tr('cmd.tomorrow'), run: () => void openDaily(addDays(new Date(), 1)) },
+        ]
+      : []),
+    { id: 'tasks', label: tr('cmd.tasks'), run: () => openView('tasks') },
+    { id: 'files', label: tr('cmd.files'), run: () => setFilesOpen(true) },
+    { id: 'graph', label: tr('cmd.graph'), shortcut: 'Ctrl+G', run: () => openView('graph') },
+    { id: 'sidebar', label: tr('cmd.toggleSidebar'), shortcut: 'Ctrl+\\', run: () => setCollapsed((c) => !c) },
     { id: 'newFromTemplate', label: tr('cmd.newFromTemplate'), run: later(() => setPalette('templates-new')) },
     { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
     { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
     { id: 'theme', label: tr('cmd.toggleTheme'), run: () => setTheme((x) => (x === 'dark' ? 'light' : 'dark')) },
     { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => (l === 'es' ? 'en' : 'es')) },
-    { id: 'settings', label: tr('cmd.settings'), run: () => setShowSettings(true) },
+    { id: 'settings', label: tr('cmd.settings'), run: () => setSettings('general') },
+    { id: 'newProject', label: tr('project.new'), run: () => setProjectDialog('new') },
     { id: 'vault', label: tr('cmd.changeVault'), run: () => void chooseVault() },
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
@@ -808,47 +1076,89 @@ export function App() {
             label: tr('cmd.rename'),
             run: () => setRenaming({ path: selected, value: noteName(selected) }),
           },
-          {
-            id: 'delete',
-            label: tr('cmd.delete'),
-            run: () => {
-              if (window.confirm(tr('menu.confirmDelete'))) void deleteNote(selected)
-            },
-          },
+          ...(selectedNode ? [{ id: 'delete', label: tr('cmd.delete'), run: () => requestDelete(selectedNode) }] : []),
         ]
       : []),
   ]
 
   if (vault === undefined) return <div className="boot" aria-busy="true" />
 
-  if (!vault) return <Welcome onChoose={chooseVault} onClone={cloneVault} error={error} tr={tr} />
+  if (!vault)
+    return (
+      <div className="app-frame is-welcome">
+        <Welcome
+          onOpen={(root) => void switchVault(() => api.openVault(root), 'error.vaultOpen')}
+          onChoose={chooseVault}
+          onCreate={createVault}
+          onClone={cloneVault}
+          error={error}
+          tr={tr}
+        />
+      </div>
+    )
+
+  const name = projectName(vault.root)
+  const pageGlyph = (path: string, size = 15) => (
+    <PageGlyph icon={icons.get(path)} fallback={/\.base$/i.test(path) ? Table2 : FileText} size={size} />
+  )
+
+  /** Ruta de la página abierta: sus páginas padre (las que existen) y ella. */
+  const crumbs = (): Crumb[] => {
+    if (view === 'home') return [{ key: 'home', label: tr('nav.home'), icon: <House size={15} /> }]
+    if (view === 'tasks') return [{ key: 'tasks', label: tr('nav.tasks'), icon: <ListChecks size={15} /> }]
+    if (view === 'graph') return [{ key: 'graph', label: tr('nav.graph'), icon: <Waypoints size={15} /> }]
+    if (view === 'tag') return [{ key: 'tag', label: activeTag ?? '', icon: <Hash size={15} /> }]
+    if (!selected) return []
+    const out: Crumb[] = []
+    const walk = (nodes: PageNode[], trail: PageNode[]): PageNode[] | null => {
+      for (const n of nodes) {
+        if (n.path === selected) return [...trail, n]
+        const hit = walk(n.children, [...trail, n])
+        if (hit) return hit
+      }
+      return null
+    }
+    for (const n of walk(tree, []) ?? []) {
+      out.push({
+        key: n.path ?? `dir:${n.folder}`,
+        label: n.name,
+        icon: n.path ? pageGlyph(n.path) : undefined,
+        onClick: n.path && n.path !== selected ? () => void selectNote(n.path!) : undefined,
+      })
+    }
+    return out.length ? out : [{ key: selected, label: noteName(selected), icon: pageGlyph(selected) }]
+  }
+
+  const isNote = view === 'note' && !!selected && !/\.base$/i.test(selected)
+  const topActions = (
+    <>
+      {view === 'note' || view === 'home' ? (
+        <button
+          type="button"
+          className={`sb-icon-btn ${filesOpen ? 'is-active' : ''}`}
+          onClick={() => setFilesOpen((o) => !o)}
+          title={tr('files.title')}
+        >
+          <Paperclip size={17} />
+        </button>
+      ) : null}
+      {view === 'note' && selected ? (
+        <button
+          type="button"
+          className={`sb-icon-btn ${pageMenu ? 'is-active' : ''}`}
+          onClick={(e) => setPageMenu(pageMenu ? null : e.currentTarget.getBoundingClientRect())}
+          title={tr('page.menu')}
+        >
+          <MoreHorizontal size={18} />
+        </button>
+      ) : null}
+    </>
+  )
 
   const main = () => {
     if (view === 'tasks') {
       return (
-        <TasksView
-          seq={dataSeq}
-          lang={lang}
-          onOpen={(p) => void selectNote(p)}
-          onToggle={toggleTask}
-          exclude={excludeTemplates}
-          tr={tr}
-        />
-      )
-    }
-    if (view === 'assets') {
-      return (
-        <AssetsView
-          seq={dataSeq}
-          lang={lang}
-          onOpen={(p) => void selectNote(p)}
-          onChanged={async () => {
-            await refreshNotes()
-            if (selectedRef.current) setReloadSeq((s) => s + 1)
-          }}
-          beforeChange={flush}
-          tr={tr}
-        />
+        <TasksView seq={dataSeq} lang={lang} onOpen={(p) => void selectNote(p)} onToggle={toggleTask} exclude={excludeTemplates} tr={tr} />
       )
     }
     if (view === 'graph') {
@@ -858,7 +1168,7 @@ export function App() {
           lang={lang}
           current={graphCenter}
           onOpen={(p) => void selectNote(p)}
-          onOpenTag={(tag) => void openTag(tag)}
+          onOpenTag={(tag) => openTag(tag)}
           exclude={excludeTemplates}
           tr={tr}
         />
@@ -867,23 +1177,25 @@ export function App() {
     if (view === 'tag' && activeTag) {
       return <TagView tag={activeTag} seq={dataSeq} onOpen={(p) => void selectNote(p)} tr={tr} />
     }
-    if (!selected) {
+    if (view === 'home' || !selected) {
       return (
-        <div className="empty-state">
-          <p>{notes.length ? tr('main.empty') : tr('sidebar.empty')}</p>
-        </div>
+        <HomeView
+          projectName={name}
+          notes={notes}
+          recent={recent}
+          icons={icons}
+          lang={lang}
+          onOpen={(p) => void selectNote(p)}
+          onNew={() => void newNote()}
+          onSearch={() => setShowSearch(true)}
+          onImport={() => setShowImport(true)}
+          onJournal={config.sidebar.journal ? () => void openDaily() : undefined}
+          tr={tr}
+        />
       )
     }
     if (/\.base$/i.test(selected)) {
-      return (
-        <BasePage
-          key={selected}
-          path={selected}
-          reloadSeq={reloadSeq}
-          q={queryActions}
-          onRename={(title) => renameNote(selected, title)}
-        />
-      )
+      return <BasePage key={selected} path={selected} reloadSeq={reloadSeq} q={queryActions} onRename={(title) => renameNote(selected, title)} />
     }
     return (
       <NoteEditor
@@ -900,78 +1212,197 @@ export function App() {
         onAssetRenamed={onAssetRenamed}
         refsSeq={dataSeq}
         onOpenNote={(p) => void selectNote(p)}
-        onOpenTag={(tag) => void openTag(tag)}
+        onOpenTag={(tag) => openTag(tag)}
         onVaultTouched={() => void refreshNotes()}
         onSaved={bumpSaved}
         query={queryActions}
         onSetPropertyType={(key, type) => void setPropertyType(key, type)}
         callouts={callouts}
         registerAi={registerAi}
+        icons={icons}
+        onIconChange={(icon) =>
+          setIcons((prev) => {
+            const next = new Map(prev)
+            if (icon) next.set(selected, icon)
+            else next.delete(selected)
+            return next
+          })
+        }
+        onCreateSubpage={createSubpage}
+        showMentionsSeq={mentionsSeq}
+        focusTitle={fresh === selected}
       />
     )
   }
 
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidth
+    const move = (ev: PointerEvent) => setSidebarWidth(Math.round(Math.min(440, Math.max(200, startW + ev.clientX - startX))))
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.classList.remove('is-resizing')
+    }
+    document.body.classList.add('is-resizing')
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   return (
-    <div className="app-frame">
-      <TitleBar tr={tr} onMenu={() => setNavOpen((o) => !o)} />
-      <div className={`layout ${navOpen ? 'nav-open' : ''}`}>
-        {navOpen ? <div className="nav-backdrop" onClick={() => setNavOpen(false)} /> : null}
+    <div
+      className={`app-frame ${sidebarHidden ? 'sidebar-hidden' : ''} ${narrow ? 'is-narrow' : ''} ${navOpen ? 'nav-open' : ''}`}
+      style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+    >
+      {narrow && navOpen ? <div className="nav-backdrop" onClick={() => setNavOpen(false)} /> : null}
+      <div className="sidebar-slot">
         <Sidebar
+          projectName={name}
+          project={{
+            current: vault.root,
+            list: projects,
+            onOpenMenu: () => void refreshProjects(),
+            onSwitch: (root) => void switchVault(() => api.openVault(root), 'error.vaultOpen'),
+            onNew: () => setProjectDialog('new'),
+            onOpenFolder: () => void chooseVault(),
+            onClone: () => setProjectDialog('clone'),
+            onForget: (root) =>
+              void api
+                .forgetVault(root)
+                .then(setProjects)
+                .catch(showError),
+            onImport: () => setShowImport(true),
+          }}
           tree={tree}
-          results={searchResults}
-          total={notes.length}
-          query={query}
-          onQuery={setQuery}
-          selected={view === 'note' ? selected : null}
+          icons={icons}
+          selected={selected}
+          view={view}
           onSelect={(p) => void selectNote(p)}
           onNew={(dir) => void newNote(undefined, dir)}
-          onDelete={(node) => void deletePage(node)}
+          onDelete={requestDelete}
           onRename={(path) => setRenaming({ path, value: noteName(path) })}
           onHistory={(path) => setHistoryFor(path)}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
+          onPickIcon={(path, anchor) => setIconPick({ path, anchor })}
+          onCopyLink={copyLink}
           dirtyPaths={dirtyPaths}
           vaultRoot={vault.root}
-          view={view}
-          onToday={() => void openDaily()}
-          onTasks={() => void openView('tasks')}
-          onAssets={() => void openView('assets')}
-          onGraph={() => void openView('graph')}
-          tags={tags}
-          activeTag={activeTag}
-          onTag={(tag) => void openTag(tag)}
-          calendar={
+          sidebar={config.sidebar}
+          onSearch={() => setShowSearch(true)}
+          onHome={() => void go({ view: 'home', path: null, tag: null })}
+          onJournal={() => void openDaily()}
+          onTasks={() => openView('tasks')}
+          onGraph={() => openView('graph')}
+          calendar={(close) => (
             <Calendar
-              lang={lang}
+              lang={config.daily.lang ?? lang}
               current={currentDay}
               hasNote={(d) => dailyPaths.has(dailyNotePath(d, config.daily, lang).toLowerCase())}
-              onPick={(d) => void openDaily(d)}
+              onPick={(d) => {
+                close()
+                void openDaily(d)
+              }}
               tr={tr}
             />
-          }
-          tr={tr}
-        />
-        <main className="main">{main()}</main>
-        <StatusBar
-          status={selected && view === 'note' ? editorStatus : 'saved'}
-          notesCount={notes.length}
-          indexing={indexing}
-          theme={theme}
-          onTheme={setTheme}
-          lang={lang}
-          onLang={setLang}
-          onSettings={() => setShowSettings(true)}
-          error={error}
+          )}
+          tags={tags}
+          activeTag={activeTag}
+          onTag={(tag) => openTag(tag)}
           sync={sync}
           onSync={() => setShowSync(true)}
-          extra={plugins.statuses}
+          onSettings={() => setSettings('general')}
+          onCollapse={() => (narrow ? setNavOpen(false) : setCollapsed(true))}
           tr={tr}
         />
+        {!narrow ? <div className="sidebar-resizer" onPointerDown={startResize} onDoubleClick={() => setSidebarWidth(260)} /> : null}
       </div>
+      <main className="main">
+        <Topbar
+          sidebarHidden={sidebarHidden}
+          onShowSidebar={() => (narrow ? setNavOpen(true) : setCollapsed(false))}
+          canBack={nav.at > 0}
+          canForward={nav.at < nav.stack.length - 1}
+          onBack={() => void step(-1)}
+          onForward={() => void step(1)}
+          crumbs={crumbs()}
+          status={isNote ? editorStatus : null}
+          actions={topActions}
+          tr={tr}
+        />
+        <div className="main-body">
+          <div className="main-view">{main()}</div>
+          {filesOpen ? (
+            <FilesPanel
+              current={view === 'note' ? selected : null}
+              tree={tree}
+              icons={icons}
+              seq={dataSeq}
+              lang={lang}
+              onOpenPage={(p) => void selectNote(p)}
+              onInsert={isNote ? (p) => editorActions.insertFile(p) : null}
+              onChanged={async () => {
+                await refreshNotes()
+                if (selectedRef.current) setReloadSeq((s) => s + 1)
+              }}
+              beforeChange={flush}
+              confirm={setConfirmReq}
+              onClose={() => setFilesOpen(false)}
+              tr={tr}
+            />
+          ) : null}
+        </div>
+        {error ? (
+          <div className="error-banner" role="alert" onClick={() => setError(null)}>
+            {error}
+          </div>
+        ) : null}
+        {plugins.statuses.length ? (
+          <div className="plugin-status">
+            {plugins.statuses.map((text, i) => (
+              <span key={i}>{text}</span>
+            ))}
+          </div>
+        ) : null}
+      </main>
 
       {toast ? <div className="toast">{toast}</div> : null}
 
-      {showSettings ? (
+      {pageMenu && selected ? (
+        <PageMenu
+          anchor={pageMenu}
+          onClose={() => setPageMenu(null)}
+          items={[
+            { icon: <Pencil size={15} />, label: tr('menu.rename'), run: () => setRenaming({ path: selected, value: noteName(selected) }) },
+            ...(isNote
+              ? [{ icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ path: selected, anchor: pageMenu }) }]
+              : []),
+            { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
+            { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
+            ...(isNote ? [{ icon: <Link2 size={15} />, label: tr('refs.mentions'), run: () => setMentionsSeq((s) => s + 1) }] : []),
+            ...(selectedNode
+              ? [{ icon: <Trash2 size={15} />, label: tr('menu.delete'), danger: true, run: () => requestDelete(selectedNode) }]
+              : []),
+          ]}
+        />
+      ) : null}
+
+      {iconPick ? (
+        <IconPicker
+          anchor={iconPick.anchor}
+          current={icons.get(iconPick.path) ?? null}
+          onPick={(icon) => {
+            void setIconOf(iconPick.path, icon)
+            setIconPick(null)
+          }}
+          onClose={() => setIconPick(null)}
+          tr={tr}
+        />
+      ) : null}
+
+      {settings ? (
         <SettingsMenu
+          section={settings}
           lang={lang}
           onLang={setLang}
           appearance={appearance}
@@ -980,56 +1411,50 @@ export function App() {
           onSaveCallouts={(list) => void saveCallouts(list)}
           vaultRoot={vault.root}
           onChangeVault={chooseVault}
+          sync={sync}
           onOpenSync={() => {
-            setShowSettings(false)
+            setSettings(null)
             setShowSync(true)
           }}
           onImport={() => {
-            setShowSettings(false)
+            setSettings(null)
             setShowImport(true)
           }}
           onUpdateFound={(u) => {
-            setShowSettings(false)
+            setSettings(null)
             setUpdate(u)
           }}
           onPluginsChanged={() => void pluginHost.load()}
           onAiSaved={setAiConfigured}
-          onClose={() => setShowSettings(false)}
+          onClose={() => setSettings(null)}
           config={config}
+          notes={notes}
           templates={templates}
-          onSaveVault={saveVaultSettings}
+          folders={folders}
+          onSaveTemplatesFolder={(f) => void saveTemplatesFolder(f)}
+          onSaveJournal={(j) => void saveJournal(j)}
+          onSaveSidebar={(s) => void saveSidebar(s)}
           tr={tr}
         />
       ) : null}
 
-      {showSync ? (
-        <SyncPanel
-          sync={sync}
-          vaultName={vault.root.split(/[\\/]/).filter(Boolean).pop() ?? 'notas'}
-          lang={lang}
-          onClose={() => setShowSync(false)}
-          tr={tr}
-        />
-      ) : null}
+      {showSync ? <SyncPanel sync={sync} vaultName={name} lang={lang} onClose={() => setShowSync(false)} tr={tr} /> : null}
 
       {showAi ? (
         <AiDialog
-          bridge={selected && view === 'note' ? aiBridge.current : null}
+          bridge={isNote ? aiBridge.current : null}
           configured={aiConfigured}
           lang={lang}
           onOpenSettings={() => {
             setShowAi(false)
-            setShowSettings(true)
-            window.setTimeout(() => document.getElementById('settings-ai')?.scrollIntoView({ block: 'start' }), 100)
+            setSettings('ai')
           }}
           onClose={() => setShowAi(false)}
           tr={tr}
         />
       ) : null}
 
-      {update ? (
-        <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} />
-      ) : null}
+      {update ? <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
 
       {showImport ? (
         <ImportDialog
@@ -1043,6 +1468,10 @@ export function App() {
         />
       ) : null}
 
+      {projectDialog ? (
+        <ProjectDialog mode={projectDialog} onCreate={createVault} onClone={cloneVault} onClose={() => setProjectDialog(null)} tr={tr} />
+      ) : null}
+
       {sync.conflicts ? (
         <ConflictDialog
           key={sync.conflicts.map((c) => c.path).join('|')}
@@ -1051,6 +1480,19 @@ export function App() {
           onResolve={(r) => void sync.resolve(r)}
           onAbort={() => void sync.abort()}
           onClose={sync.closeConflicts}
+          tr={tr}
+        />
+      ) : null}
+
+      {showSearch ? (
+        <SearchDialog
+          notes={notes}
+          recent={recent}
+          icons={icons}
+          indexing={indexing}
+          onOpen={(p) => void selectNote(p)}
+          onCreate={(title) => void newNote(title)}
+          onClose={() => setShowSearch(false)}
           tr={tr}
         />
       ) : null}
@@ -1083,6 +1525,8 @@ export function App() {
         />
       ) : null}
 
+      {confirmReq ? <ConfirmDialog req={confirmReq} onClose={() => setConfirmReq(null)} /> : null}
+
       {showCloseDialog ? (
         <div className="dialog-overlay" role="dialog" aria-modal="true">
           <div className="dialog">
@@ -1104,8 +1548,8 @@ export function App() {
       ) : null}
 
       {renaming ? (
-        <div className="dialog-overlay" role="dialog" aria-modal="true">
-          <div className="dialog">
+        <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={() => setRenaming(null)}>
+          <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
             <h2>{tr('rename.noteTitle')}</h2>
             <label className="dialog-label">
               {tr('rename.label')}
@@ -1143,6 +1587,48 @@ export function App() {
           </div>
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** Menú «…» de la página (barra superior). */
+function PageMenu({
+  anchor,
+  items,
+  onClose,
+}: {
+  anchor: DOMRect
+  items: { icon: React.ReactNode; label: string; danger?: boolean; run: () => void }[]
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.page-menu')) onClose()
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const timer = window.setTimeout(() => window.addEventListener('mousedown', close))
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [onClose])
+  return (
+    <div className="context-menu page-menu" style={{ top: anchor.bottom + 6, right: Math.max(8, window.innerWidth - anchor.right) }} role="menu">
+      {items.map((it, i) => (
+        <button
+          key={i}
+          role="menuitem"
+          className={it.danger ? 'is-danger' : ''}
+          onClick={() => {
+            onClose()
+            it.run()
+          }}
+        >
+          {it.icon} {it.label}
+        </button>
+      ))}
     </div>
   )
 }

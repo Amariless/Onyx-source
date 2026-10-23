@@ -4,7 +4,6 @@ import { useDataset, type QueryActions } from '../../queryData'
 import { QueryError } from './DataviewView'
 import { TaskRow } from './TaskRow'
 
-const PRIORITY: Record<string, string> = { highest: '🔺', high: '⏫', medium: '🔼', none: '', low: '🔽', lowest: '⏬' }
 
 /** Resultado de un bloque ` ```tasks ` del plugin Tasks. */
 export function TasksQueryView({ source, q }: { source: string; q: QueryActions }) {
@@ -16,7 +15,7 @@ export function TasksQueryView({ source, q }: { source: string; q: QueryActions 
   }, [data, source])
   if (!out) return <div className="q-loading" />
   const { query, groups, total } = out
-  const title = (t: string) => (t === '' ? q.tr('query.noValue') : PRIORITY[t] !== undefined ? `${PRIORITY[t]} ${t}` : t)
+  const title = (t: string) => (t === '' ? q.tr('query.noValue') : t)
   const hideNote = query.hide.has('backlink') || query.hide.has('backlinks')
   return (
     <div className="q-results q-tasks">

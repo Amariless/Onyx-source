@@ -19,84 +19,26 @@ export interface CalloutType {
   source: 'onyx' | 'obsidian'
 }
 
-/** Familias de Obsidian: tipo principal, icono y alias que se agrupan. */
+/** Familias de Obsidian: tipo principal e icono de Lucide (los mismos que Obsidian). */
 export const BUILTIN_CALLOUTS: { id: string; icon: string }[] = [
-  { id: 'note', icon: '✎' },
-  { id: 'abstract', icon: '☰' },
-  { id: 'info', icon: 'ℹ' },
-  { id: 'todo', icon: '☑' },
-  { id: 'tip', icon: '✦' },
-  { id: 'success', icon: '✓' },
-  { id: 'question', icon: '?' },
-  { id: 'warning', icon: '⚠' },
-  { id: 'danger', icon: '⛔' },
-  { id: 'bug', icon: '🐞' },
-  { id: 'example', icon: '❖' },
-  { id: 'quote', icon: '❝' },
+  { id: 'note', icon: 'pencil' },
+  { id: 'abstract', icon: 'clipboard-list' },
+  { id: 'info', icon: 'info' },
+  { id: 'todo', icon: 'circle-check' },
+  { id: 'tip', icon: 'flame' },
+  { id: 'success', icon: 'check' },
+  { id: 'question', icon: 'circle-help' },
+  { id: 'warning', icon: 'triangle-alert' },
+  { id: 'danger', icon: 'zap' },
+  { id: 'bug', icon: 'bug' },
+  { id: 'example', icon: 'list' },
+  { id: 'quote', icon: 'quote' },
 ]
 
-/** Iconos de Lucide (los que usa Obsidian) → símbolo equivalente. */
-const LUCIDE: Record<string, string> = {
-  'chef-hat': '🍳',
-  utensils: '🍴',
-  book: '📖',
-  'book-open': '📖',
-  bookmark: '🔖',
-  pencil: '✏',
-  'pen-tool': '✒',
-  star: '★',
-  heart: '♥',
-  check: '✓',
-  'check-circle': '✓',
-  flame: '🔥',
-  lightbulb: '💡',
-  calendar: '📅',
-  clock: '⏰',
-  user: '👤',
-  users: '👥',
-  link: '🔗',
-  music: '🎵',
-  code: '</>',
-  'alert-triangle': '⚠',
-  'alert-circle': '⚠',
-  info: 'ℹ',
-  quote: '❝',
-  flag: '⚑',
-  target: '◎',
-  map: '🗺',
-  'map-pin': '📍',
-  home: '⌂',
-  trophy: '🏆',
-  coffee: '☕',
-  leaf: '🌿',
-  sun: '☀',
-  moon: '☾',
-  zap: '⚡',
-  brain: '🧠',
-  'graduation-cap': '🎓',
-  'message-circle': '💬',
-  'help-circle': '?',
-  list: '☰',
-  'list-checks': '☑',
-  camera: '📷',
-  image: '🖼',
-  key: '🔑',
-  lock: '🔒',
-  gift: '🎁',
-  globe: '🌐',
-  rocket: '🚀',
-  sparkles: '✨',
-  'thumbs-up': '👍',
-  bug: '🐞',
-  skull: '☠',
-  swords: '⚔',
-  shield: '🛡',
-}
-
+/** Icono de un callout: nombre de Lucide (`lucide-chef-hat` → `chef-hat`). */
 function iconOf(raw: string | undefined): string {
-  if (!raw) return '◆'
-  const name = raw.trim().replace(/^["']|["']$/g, '').replace(/^lucide-/, '')
-  return LUCIDE[name] ?? (/^\p{Extended_Pictographic}/u.test(name) ? name : '◆')
+  const name = (raw ?? '').trim().replace(/^["']|["']$/g, '').replace(/^lucide-/, '')
+  return name || 'pencil'
 }
 
 function colorOf(raw: string | undefined): string {
@@ -125,7 +67,8 @@ export function configCallouts(raw: unknown): CalloutType[] {
     .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string')
     .map((c) => ({
       id: String(c.id).toLowerCase().trim(),
-      icon: typeof c.icon === 'string' && c.icon ? c.icon : '◆',
+      // antes los iconos eran símbolos: «◆» era el de por defecto
+      icon: typeof c.icon === 'string' && c.icon && c.icon !== '◆' ? c.icon : 'diamond',
       color: typeof c.color === 'string' && c.color ? c.color : 'var(--onyx-accent)',
       title: typeof c.title === 'string' && c.title ? c.title : undefined,
       source: 'onyx' as const,

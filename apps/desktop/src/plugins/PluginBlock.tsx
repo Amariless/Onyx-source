@@ -1,4 +1,5 @@
 import type { NodeViewProps } from '@tiptap/core'
+import { Puzzle } from 'lucide-react'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import { useEffect, useState, type JSX } from 'react'
 import { useEditorEnv } from '../editorEnv'
@@ -54,7 +55,7 @@ export function PluginBlockView({ node, editor, getPos, selected }: NodeViewProp
     <NodeViewWrapper className={`onyx-query is-plugin ${selected ? 'is-selected' : ''}`} data-type="onyx-plugin-block">
       <div className="onyx-query-header" contentEditable={false}>
         <span className="onyx-query-kind">
-          🧩 {plugin} · {lang}
+          <Puzzle size={14} /> {plugin} · {lang}
         </span>
         {editor.isEditable ? (
           <button type="button" className="btn-ghost btn-small" onClick={() => setShowSource((x) => !x)}>

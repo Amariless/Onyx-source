@@ -1,8 +1,16 @@
 import { useState } from 'react'
+import { Calendar, ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Hourglass, Repeat, type LucideIcon } from 'lucide-react'
 import { daysBetween, formatDate, parseIsoDate, type DateLang, type TaskInfo } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 
-const PRIORITY_ICON: Record<string, string> = { highest: '🔺', high: '⏫', medium: '🔼', low: '🔽', lowest: '⏬' }
+/** Prioridades del plugin Tasks (en el archivo siguen siendo sus símbolos). */
+export const PRIORITY_ICON: Record<string, LucideIcon> = {
+  highest: ChevronsUp,
+  high: ChevronsUp,
+  medium: ChevronUp,
+  low: ChevronDown,
+  lowest: ChevronsDown,
+}
 
 /** Una tarea con su casilla, prioridad, recurrencia, fecha y nota (vista de tareas y consultas). */
 export function TaskRow({
@@ -49,15 +57,22 @@ export function TaskRow({
         aria-label={t.text}
       />
       <span className="task-text">{t.text || '—'}</span>
-      {t.priority ? <span className="task-chip task-priority">{PRIORITY_ICON[t.priority]}</span> : null}
+      {t.priority && PRIORITY_ICON[t.priority] ? (
+        <span className={`task-chip task-priority is-${t.priority}`} title={t.priority}>
+          {(() => {
+            const Icon = PRIORITY_ICON[t.priority]
+            return <Icon size={14} />
+          })()}
+        </span>
+      ) : null}
       {t.recurrence ? (
         <span className="task-chip task-recur" title={t.recurrence}>
-          🔁
+          <Repeat size={13} />
         </span>
       ) : null}
       {when && !t.done ? (
         <span className={`task-chip task-date ${diff !== null && diff < 0 ? 'is-overdue' : ''}`}>
-          {t.due ? '📅' : '⏳'} {label()}
+          {t.due ? <Calendar size={13} /> : <Hourglass size={13} />} {label()}
         </span>
       ) : null}
       {showNote ? (

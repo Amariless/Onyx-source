@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ExternalLink, Globe, Lock } from 'lucide-react'
 import type { DeviceCode, GhRepo } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
@@ -242,7 +243,7 @@ function GithubLogin({
           <p>{tr('sync.enterCode')}</p>
           <div className="sync-code-value">{code.user_code}</div>
           <button type="button" className="btn-ghost btn-small" onClick={() => void api.openUrl(code.verification_uri)}>
-            {code.verification_uri} ↗
+            {code.verification_uri} <ExternalLink size={13} />
           </button>
           <p className="settings-hint">{tr('sync.waiting')}</p>
         </div>
@@ -251,7 +252,7 @@ function GithubLogin({
           <p className="settings-hint">
             {tr('sync.tokenDesc')}{' '}
             <button type="button" className="link-button" onClick={() => void api.openUrl(TOKEN_URL)}>
-              {tr('sync.tokenCreate')} ↗
+              {tr('sync.tokenCreate')} <ExternalLink size={13} />
             </button>
           </p>
           <div className="sync-inline">
@@ -345,7 +346,7 @@ function RepoPicker({
         {shown.map((r) => (
           <li key={r.full_name}>
             <button type="button" disabled={disabled} onClick={() => onPick(r)}>
-              <span>{r.private ? '🔒' : '🌐'}</span> {r.full_name}
+              {r.private ? <Lock size={14} /> : <Globe size={14} />} {r.full_name}
             </button>
           </li>
         ))}

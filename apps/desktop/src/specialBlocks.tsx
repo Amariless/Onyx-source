@@ -1,4 +1,5 @@
 import type { NodeViewProps } from '@tiptap/core'
+import { Music, Play, Square, Workflow } from 'lucide-react'
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react'
 import type { TuneObject } from 'abcjs'
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
@@ -229,7 +230,9 @@ export function DiagramBlockView({ node, editor, getPos, selected }: NodeViewPro
   return (
     <NodeViewWrapper className={`onyx-query is-diagram is-${kind} ${selected ? 'is-selected' : ''}`} data-type="onyx-diagram">
       <div className="onyx-query-header" contentEditable={false}>
-        <span className="onyx-query-kind">{kind === 'mermaid' ? `◇ ${tr('diagram.mermaid')}` : `♫ ${tr('diagram.abc')}`}</span>
+        <span className="onyx-query-kind">
+          {kind === 'mermaid' ? <Workflow size={14} /> : <Music size={14} />} {kind === 'mermaid' ? tr('diagram.mermaid') : tr('diagram.abc')}
+        </span>
         <span className="diagram-actions">
           {kind === 'abc' && tune ? <PlayButton tune={tune} /> : null}
           {editor.isEditable ? (
@@ -362,7 +365,7 @@ function PlayButton({ tune }: { tune: TuneObject }): JSX.Element {
       onClick={() => (playing ? stopRef.current?.() : play())}
       title={playing ? tr('diagram.stop') : tr('diagram.play')}
     >
-      {playing ? `■ ${tr('diagram.stop')}` : `▶ ${tr('diagram.play')}`}
+      {playing ? <Square size={13} /> : <Play size={13} />} {playing ? tr('diagram.stop') : tr('diagram.play')}
     </button>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { FileText } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
 
@@ -35,7 +36,7 @@ export function TagView({ tag, seq, onOpen, tr }: Props) {
         {(paths ?? []).map((p) => (
           <li key={p}>
             <button type="button" className="refs-note" onClick={() => onOpen(p)}>
-              📄 {p.split('/').pop()!.replace(/\.md$/i, '')}
+              <FileText size={15} /> {p.split('/').pop()!.replace(/\.md$/i, '')}
               {p.includes('/') ? <span className="tag-note-dir">{p.slice(0, p.lastIndexOf('/'))}</span> : null}
             </button>
           </li>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowDownToLine, Copy, Replace, Sparkles, Square } from 'lucide-react'
 import type { AiMessage } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
@@ -83,7 +84,9 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
   return (
     <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={running ? undefined : onClose}>
       <div className="dialog ai-dialog" onClick={(e) => e.stopPropagation()}>
-        <h2>✨ {tr('ai.title')}</h2>
+        <h2 className="dialog-title-icon">
+          <Sparkles size={18} /> {tr('ai.title')}
+        </h2>
         {!configured ? (
           <div className="ai-setup">
             <p className="dialog-msg">{tr('ai.notConfigured')}</p>
@@ -100,7 +103,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
               <div className="ai-presets">
                 {AI_PRESETS[lang === 'es' ? 'es' : 'en'].map((p) => (
                   <button key={p.id} className="settings-chip" disabled={!source.trim()} onClick={() => void ask(p.prompt, tr(`ai.preset.${p.id}` as I18nKey))}>
-                    <span>{p.icon}</span> {tr(`ai.preset.${p.id}` as I18nKey)}
+                    <p.icon size={14} /> {tr(`ai.preset.${p.id}` as I18nKey)}
                   </button>
                 ))}
               </div>
@@ -127,7 +130,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
               />
               {running ? (
                 <button className="btn-ghost btn-small" onClick={() => void api.aiCancel(running)}>
-                  ■ {tr('ai.stop')}
+                  <Square size={13} /> {tr('ai.stop')}
                 </button>
               ) : (
                 <button className="btn-primary btn-small" disabled={!prompt.trim()} onClick={() => void ask(prompt, prompt)}>
@@ -138,7 +141,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
             {result ? (
               <div className="dialog-actions ai-actions">
                 <button className="btn-ghost" onClick={() => void navigator.clipboard.writeText(result).catch(() => {})}>
-                  ⧉ {tr('ai.copy')}
+                  <Copy size={15} /> {tr('ai.copy')}
                 </button>
                 <button
                   className="btn-ghost"
@@ -147,7 +150,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
                     onClose()
                   }}
                 >
-                  ↧ {tr('ai.insertBelow')}
+                  <ArrowDownToLine size={15} /> {tr('ai.insertBelow')}
                 </button>
                 {ctx.selection ? (
                   <button
@@ -157,7 +160,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
                       onClose()
                     }}
                   >
-                    ⇆ {tr('ai.replace')}
+                    <Replace size={15} /> {tr('ai.replace')}
                   </button>
                 ) : null}
               </div>

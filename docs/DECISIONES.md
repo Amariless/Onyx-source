@@ -219,6 +219,39 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   escritorio, OpenSSL dentro de git2. Compilar requiere el SDK/NDK de Android
   (`docs/MOVIL.md`).
 
+## Interfaz renovada (2026-10-23)
+
+- **Como Notion**: sin barra de estado ni barra de título; la barra lateral
+  (plegable y redimensionable) lleva el proyecto, la búsqueda, el inicio, los
+  accesos opcionales (diario, calendario, tareas, grafo) y, abajo, la
+  sincronización siempre visible. La barra superior muestra la ruta de la
+  página, Atrás/Adelante, el estado del guardado (solo si hay algo pendiente),
+  los archivos y el menú «…» de la página.
+- **Sin emojis en la interfaz**: iconos de Lucide (ISC). Los símbolos que son
+  parte del formato (Tasks: `📅 ⏫ 🔁 ✅`) siguen en el archivo y en pantalla
+  se dibujan como iconos; los callouts usan los mismos nombres de Lucide que
+  Obsidian (`--callout-icon: lucide-…`).
+- **Proyectos** = vaults: `onyx.json` (datos de la app) guarda el abierto y la
+  lista de recientes. Los nuevos van a `Documentos/Onyx` (en el móvil, al
+  almacenamiento de la app, donde también se clonan).
+- **Icono de página**: `icon`/`iconColor` en el frontmatter con el formato de
+  Iconize (`LiBookOpen`), así Obsidian con Iconize ve el mismo icono. No se
+  muestran como propiedades.
+- **Diario opcional**: `onyx.journal` (activado, calendario, idioma de los
+  nombres, agrupar por año) y `onyx.sidebar` (tareas, grafo, etiquetas) en
+  `_onyx/config.json`. El nombre sigue siendo un formato de moment.js (el de
+  Daily notes); «agrupar por año» pone los años pasados en `AAAA/` y las notas
+  sueltas se mueven al abrir el proyecto. Reorganizar usa `relocate_notes`:
+  una sola operación que reescribe los enlaces y borra las carpetas vacías.
+- **Título vacío = «Sin título»**: el archivo necesita nombre, pero en
+  pantalla el título se ve vacío con el texto de ayuda, como en Notion.
+- **Supr** borra solo la página con el foco en el árbol (al hacer clic en
+  cualquier otra cosa, el foco se va y la tecla deja de aplicar).
+- **Android**: `gen/android` en el repositorio; la firma de las versiones
+  release sale de `keystore.properties` (fuera de Git), que apunta a una
+  clave fuera del repositorio. Git por HTTPS en Android usa los certificados
+  del sistema (`/system/etc/security/cacerts`) juntados en un archivo.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

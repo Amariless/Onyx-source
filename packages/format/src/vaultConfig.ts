@@ -1,5 +1,6 @@
-import { formatDate, type DateLang } from './dates'
+import type { DateLang } from './dates'
 import type { VaultConfig } from './generated/VaultConfig'
+import { journalPath } from './journal'
 
 /**
  * Configuración de diario y plantillas. Si el vault ya tiene la de Obsidian
@@ -14,6 +15,20 @@ export interface DailyConfig {
   format: string
   /** Ruta de la plantilla (sin `.md`, como Obsidian) o '' */
   template: string
+  /** Idioma de los nombres de meses y días (por defecto, el de la interfaz) */
+  lang?: DateLang
+  /** Los años pasados se agrupan en una carpeta por año */
+  archiveYears?: boolean
+}
+
+/** Qué muestra la barra lateral (se guarda en el vault, viaja con él). */
+export interface SidebarConfig {
+  /** Diario activado: entrada «Diario» y, si se quiere, el calendario */
+  journal: boolean
+  calendar: boolean
+  tasks: boolean
+  graph: boolean
+  tags: boolean
 }
 
 export interface TemplatesConfig {
@@ -29,6 +44,7 @@ export interface ResolvedConfig {
   dailySource: ConfigSource
   templates: TemplatesConfig
   templatesSource: ConfigSource
+  sidebar: SidebarConfig
 }
 
 type Json = Record<string, unknown> | null | undefined
@@ -64,7 +80,11 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
         format: str(dailyJson, 'format')?.trim() || 'YYYY-MM-DD',
         template: (str(dailyJson, 'template') ?? '').trim().replace(/\.md$/i, ''),
       }
-    : def
+    : { ...def }
+  const journal = obj(cfg?.onyx, 'journal')
+  const journalLang = str(journal, 'lang')
+  if (journalLang) daily.lang = journalLang as DateLang
+  if (journal?.archiveYears === true) daily.archiveYears = true
 
   const obsTpl = cfg?.templates
   const templaterFolder = str(cfg?.templater, 'templates_folder')
@@ -77,13 +97,22 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
     dateFormat: str(obsTpl, 'dateFormat') || str(onyxTpl, 'dateFormat') || 'YYYY-MM-DD',
     timeFormat: str(obsTpl, 'timeFormat') || str(onyxTpl, 'timeFormat') || 'HH:mm',
   }
-  return { daily, dailySource: dailySrc, templates, templatesSource }
+  const side = obj(cfg?.onyx, 'sidebar')
+  const flag = (o: Json, key: string, fallback: boolean) => (typeof o?.[key] === 'boolean' ? (o[key] as boolean) : fallback)
+  const sidebar: SidebarConfig = {
+    // un vault de Obsidian con su diario configurado lo trae activado
+    journal: flag(journal, 'enabled', dailySrc === 'obsidian'),
+    calendar: flag(journal, 'calendar', true),
+    tasks: flag(side, 'tasks', false),
+    graph: flag(side, 'graph', true),
+    tags: flag(side, 'tags', true),
+  }
+  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar }
 }
 
 /** Ruta de la nota diaria de `date` (p. ej. `Diario/2026-10-22.md`). */
-export function dailyNotePath(date: Date, daily: DailyConfig, lang: DateLang): string {
-  const name = formatDate(date, daily.format, lang)
-  return `${daily.folder ? `${daily.folder}/` : ''}${name}.md`
+export function dailyNotePath(date: Date, daily: DailyConfig, lang: DateLang, now = new Date()): string {
+  return journalPath(date, daily, lang, now)
 }
 
 /** Fecha de una nota diaria a partir de su ruta (busca ±5 años alrededor de `around`). */

@@ -1,4 +1,5 @@
 import { InputRule, Node, mergeAttributes, nodePasteRule, type NodeViewProps } from '@tiptap/core'
+import { Check, ChevronDown, ChevronRight, Copy, FileText, Music, Paperclip, X } from 'lucide-react'
 import { Code } from '@tiptap/extension-code'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { HardBreak } from '@tiptap/extension-hard-break'
@@ -16,6 +17,7 @@ import { Transclusion } from './components/Transclusion'
 import { useEditorEnv } from './editorEnv'
 import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from './specialBlocks'
 import { usePlugins } from './plugins/host'
+import { PageGlyph } from './icons'
 import { PluginBlockView } from './plugins/PluginBlock'
 
 declare module '@tiptap/core' {
@@ -89,23 +91,7 @@ function PlainCodeView({ node, updateAttributes, selected }: NodeViewProps): JSX
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         />
         <span className="onyx-code-lang">{language ?? 'txt'}</span>
-        <button
-          className="onyx-code-copy btn-ghost btn-small"
-          type="button"
-          title={tr('code.copy')}
-          onClick={async (e) => {
-            const btn = e.currentTarget
-            try {
-              await navigator.clipboard.writeText(node.textContent)
-              btn.textContent = '✓'
-              setTimeout(() => (btn.textContent = '⧉'), 1200)
-            } catch {
-              /* portapapeles no disponible: silencioso */
-            }
-          }}
-        >
-          ⧉
-        </button>
+        <CopyButton text={() => node.textContent} title={tr('code.copy')} />
       </div>
       <pre>
         <NodeViewContent className="onyx-code-content" />
@@ -252,12 +238,12 @@ function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeV
             if (typeof at === 'number') removeColumn(editor, at)
           }}
         >
-          ✕
+          <X size={14} />
         </button>
       ) : null}
       <div className={`callout-header ${blank && !node.attrs.title ? 'is-hidden' : ''}`} contentEditable={false}>
         <button type="button" className="callout-icon" title={tr('callout.changeType')} onClick={() => setPicking((x) => !x)}>
-          {custom?.icon ?? CALLOUT_ICONS[family]}
+          <PageGlyph icon={{ icon: custom?.icon ?? CALLOUT_ICONS[family], color: null }} size={17} />
         </button>
         {picking ? (
           <div className="callout-picker" role="menu" onMouseLeave={() => setPicking(false)}>
@@ -274,7 +260,9 @@ function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeV
                 className={c.id === variant.toLowerCase() ? 'is-active' : ''}
                 onClick={() => pick(c.id)}
               >
-                <span className="callout-picker-icon">{c.icon}</span>
+                <span className="callout-picker-icon">
+                  <PageGlyph icon={{ icon: c.icon, color: null }} size={15} />
+                </span>
                 {c.label}
               </button>
             ))}
@@ -295,7 +283,7 @@ function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeV
             onClick={() => updateAttributes({ fold: fold === '-' ? '+' : '-' })}
             aria-expanded={fold !== '-'}
           >
-            {fold === '-' ? '▸' : '▾'}
+            {fold === '-' ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
           </button>
         ) : null}
       </div>
@@ -320,10 +308,7 @@ const CALLOUT_ALIASES: Record<string, string> = {
   quote: 'quote', cite: 'quote',
 }
 
-const CALLOUT_ICONS: Record<string, string> = {
-  note: '✎', abstract: '☰', info: 'ℹ', todo: '☑', tip: '✦', success: '✓', question: '?',
-  warning: '⚠', danger: '⛔', bug: '🐞', example: '❖', quote: '❝',
-}
+const CALLOUT_ICONS: Record<string, string> = Object.fromEntries(BUILTIN_CALLOUTS.map((c) => [c.id, c.icon]))
 
 function calloutFamily(variant: string): string {
   return CALLOUT_ALIASES[variant.toLowerCase()] ?? 'note'
@@ -362,7 +347,9 @@ function Media({ kind, url, name, width }: { kind: string; url: string; name: st
     case 'audio':
       return (
         <span className="embed-card" contentEditable={false}>
-          <span className="embed-name">🎵 {name}</span>
+          <span className="embed-name">
+            <Music size={15} /> {name}
+          </span>
           <audio controls src={url} preload="metadata" />
         </span>
       )
@@ -375,7 +362,7 @@ function Media({ kind, url, name, width }: { kind: string; url: string; name: st
     default:
       return (
         <span className="embed-card" contentEditable={false}>
-          <span className="embed-icon">{kind === 'pdf' ? '📕' : '📎'}</span>
+          <span className="embed-icon">{kind === 'pdf' ? <FileText size={18} /> : <Paperclip size={18} />}</span>
           <span className="embed-name">{name}</span>
         </span>
       )
@@ -494,6 +481,9 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
         env.openLink(target)
       }}
     >
+      {resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? (
+        <PageGlyph icon={env.icons.get(resolved)} size={14} className="wikilink-icon" />
+      ) : null}
       {linkLabel(node.attrs)}
     </NodeViewWrapper>
   )
@@ -622,6 +612,28 @@ export const RawInline = Node.create({
   inline: true,
   atom: true,
 
+  addKeyboardShortcuts() {
+    // Fin deja el cursor antes del `^id` del final; Intro ahí partiría el
+    // párrafo y se llevaría el id a la línea nueva: el id se queda donde estaba.
+    const skipTrailingIds = () => {
+      const { state } = this.editor
+      const { $from, empty } = state.selection
+      if (!empty || !$from.parent.isTextblock) return false
+      let end = $from.pos
+      for (let i = $from.index(); i < $from.parent.childCount; i++) {
+        const child = $from.parent.child(i)
+        if (child.type.name !== 'rawInline' || child.attrs.kind !== 'blockId') {
+          if (!(child.isText && !child.text?.trim())) return false
+        }
+        end += child.nodeSize
+      }
+      if (end === $from.pos) return false
+      this.editor.commands.setTextSelection(end)
+      return false
+    }
+    return { Enter: skipTrailingIds }
+  },
+
   addAttributes() {
     return {
       kind: { default: 'html', rendered: false },
@@ -638,7 +650,7 @@ export const RawInline = Node.create({
     const kind = String(node.attrs.kind)
     const source = String(node.attrs.source)
     if (kind === 'comment') {
-      return ['span', { 'data-raw-inline': kind, class: 'raw-comment', title: source.slice(2, -2).trim() }, '💬']
+      return ['span', { 'data-raw-inline': kind, class: 'raw-comment', title: source.slice(2, -2).trim() }, ['span', { class: 'ico ico-comment' }]]
     }
     if (kind === 'footnoteReference') {
       return ['sup', { 'data-raw-inline': kind, class: 'raw-footnote' }, String(node.attrs.display)]
@@ -716,12 +728,12 @@ export const RawBlock = Node.create({
     }
     if (kind === 'definition') {
       const m = /^\[([^\]]+)\]:\s*(\S+)/.exec(source)
-      return ['div', { 'data-raw-block': kind, class: 'raw-definition' }, `🔗 ${m?.[1] ?? ''} → ${m?.[2] ?? source}`]
+      return ['div', { 'data-raw-block': kind, class: 'raw-definition' }, ['span', { class: 'ico ico-link' }], ` ${m?.[1] ?? ''} → ${m?.[2] ?? source}`]
     }
     if (kind === 'comment') {
       // comentario oculto de Obsidian: solo una marca discreta con su primera línea
       const label = source.replace(/^%%/, '').split('\n')[0].trim()
-      return ['div', { 'data-raw-block': kind, class: 'raw-comment-block', title: source }, `💬 ${label || '…'}`]
+      return ['div', { 'data-raw-block': kind, class: 'raw-comment-block', title: source }, ['span', { class: 'ico ico-comment' }], ` ${label || '…'}`]
     }
     if (kind === 'math') {
       const formula = source.replace(/^\$\$\s*/, '').replace(/\s*\$\$$/, '')
@@ -744,3 +756,26 @@ export const OnyxTable = Table.extend({
 }).configure({ resizable: false })
 
 export { TableCell, TableHeader, TableRow }
+
+/** Copiar al portapapeles con confirmación breve. */
+function CopyButton({ text, title }: { text: () => string; title: string }): JSX.Element {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      className="onyx-code-copy btn-ghost btn-small"
+      type="button"
+      title={title}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text())
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1200)
+        } catch {
+          /* portapapeles no disponible: silencioso */
+        }
+      }}
+    >
+      {copied ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  )
+}

@@ -8,9 +8,9 @@ async function openNote(page: Page, name: string) {
   await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
 }
 
-/** Página del árbol de la barra lateral (el nombre accesible lleva el icono delante). */
+/** Página del árbol de la barra lateral. */
 function sidebarItem(page: Page, name: string) {
-  return page.locator('.note-list').getByRole('button', { name: new RegExp(`\\s${name}$`) })
+  return page.locator('.tree .tree-title', { hasText: new RegExp(`^${name}$`) })
 }
 
 const writes = (page: Page) =>
@@ -76,7 +76,7 @@ test('tablero kanban', async ({ page }) => {
 
 test('sincronización: activar Git, conectar y resolver conflictos', async ({ page }) => {
   await page.goto('/dev/mock.html')
-  await page.locator('.sync-chip').click()
+  await page.locator('.sb-sync-main').click()
   await page.getByRole('button', { name: 'Activar Git en este vault' }).click()
   await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
   await page.getByRole('button', { name: 'Conectar', exact: true }).click()
@@ -104,7 +104,7 @@ test('sincronización: activar Git, conectar y resolver conflictos', async ({ pa
     { path: '_onyx/assets/images/foto.png', choice: 'theirs', content: null },
     { path: 'Carpeta/Sub nota.md', choice: 'ours', content: null },
   ])
-  await expect(page.locator('.sync-chip')).toContainText('Sincronizado')
+  await expect(page.locator('.sb-sync')).toContainText('Sincronizado')
 })
 
 test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {
@@ -115,7 +115,7 @@ test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ pa
   await page.keyboard.type('contar notas')
   await page.getByText('Contador: Contar notas del vault').click()
   await expect(page.locator('.toast')).toContainText('Tienes')
-  await expect(page.locator('.status-plugin')).toContainText('notas')
+  await expect(page.locator('.plugin-status')).toContainText('notas')
 })
 
 test('asistente de IA: configurar, pedir sobre la selección e insertar', async ({ page }) => {
@@ -125,9 +125,8 @@ test('asistente de IA: configurar, pedir sobre la selección e insertar', async 
   await dialog.getByRole('button', { name: 'Configurar la IA' }).click()
   await page.getByRole('button', { name: 'Ollama (local)' }).click()
   await expect(page.getByText('Todo se queda en tu equipo')).toBeVisible()
-  await page.locator('.settings-dialog').press('Escape')
-  await page.locator('.dialog-overlay').first().click({ position: { x: 5, y: 300 } })
-  await expect(page.locator('.settings-dialog')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.settings-modal')).toBeHidden()
 
   // seleccionar la última frase y pedir que la resuma
   await page.locator('.ProseMirror p').last().click({ clickCount: 3 })
@@ -138,4 +137,73 @@ test('asistente de IA: configurar, pedir sobre la selección e insertar', async 
   await expect(dialog.locator('.ai-answer')).toContainText('Respuesta simulada')
   await dialog.getByRole('button', { name: /Insertar debajo/ }).click()
   await expect(page.locator('.ProseMirror strong', { hasText: 'Respuesta simulada' })).toBeVisible()
+})
+
+test('/página crea una subpágina, deja su enlace y la abre', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/página')
+  await expect(page.locator('.slash-item').first()).toContainText('Página')
+  await page.keyboard.press('Enter')
+  // abre la subpágina con el título vacío y el cursor en él
+  await expect(page.locator('.crumb')).toHaveText(['Otra nota', 'Sin título'])
+  await expect(page.locator('.note-title-input')).toBeFocused()
+  await page.keyboard.type('Hija')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.crumb').last()).toHaveText('Hija')
+  const files = await page.evaluate(() => [...(window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.keys()])
+  expect(files).toContain('Otra nota/Hija.md')
+  const parent = await page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md'))
+  // el enlace se crea con el nombre inicial; al renombrar, el núcleo (no este simulador) lo reescribe
+  // y el `^clave` del final sigue en su línea
+  expect(parent).toContain('Una frase clave para citar. ^clave\n\n[[Sin título]]')
+})
+
+test('Supr borra la página elegida en la barra lateral, y solo ahí', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'estilos-raros').click()
+  await page.keyboard.press('Delete')
+  await expect(page.locator('.confirm-dialog')).toContainText('estilos-raros')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.confirm-dialog')).toBeHidden()
+  // con el foco en el texto, Supr edita (no borra la página)
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.press('Delete')
+  await expect(page.locator('.confirm-dialog')).toBeHidden()
+  await sidebarItem(page, 'estilos-raros').click()
+  await page.keyboard.press('Delete')
+  await page.keyboard.press('Enter')
+  await expect(sidebarItem(page, 'estilos-raros')).toHaveCount(0)
+})
+
+test('icono de página: se elige y se guarda como en Iconize', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.page-header').hover()
+  await page.getByRole('button', { name: 'Añadir icono' }).click()
+  await page.locator('.icon-picker input').fill('rocket')
+  await page.locator('.icon-cell').first().click()
+  await expect(page.locator('.page-icon svg')).toBeVisible()
+  await expect(page.locator('.tree-row', { hasText: 'Otra nota' }).locator('.lucide-rocket')).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md')))
+    .toContain('icon: LiRocket')
+})
+
+test('diario configurable: carpeta por mes y notas existentes movidas', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await expect(page.locator('.sb-nav').getByRole('button', { name: 'Diario' })).toHaveCount(0)
+  await page.locator('.sb-bottom').getByText('Ajustes').click()
+  await page.locator('.settings-nav').getByText('Diario').click()
+  await page.locator('.journal-settings .switch').first().check()
+  await page.getByRole('radio', { name: 'Una carpeta por mes' }).click()
+  await page.getByRole('radio', { name: 'Día-mes-año' }).click()
+  await expect(page.locator('.journal-preview code').first()).toHaveText(/^Diario\/\d\d \p{L}+\/\d\d-\d\d-\d{4}\.md$/u)
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.sb-nav').getByRole('button', { name: 'Diario' })).toBeVisible()
+  await expect(page.locator('.sb-nav').getByRole('button', { name: 'Calendario' })).toBeVisible()
+  const files = await page.evaluate(() => [...(window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.keys()])
+  expect(files.filter((f) => f.startsWith('Diario/')).every((f) => /^Diario\/\d\d [^/]+\/\d\d-\d\d-\d{4}\.md$/u.test(f))).toBe(true)
 })

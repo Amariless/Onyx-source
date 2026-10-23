@@ -386,6 +386,30 @@ enum Step {
 }
 
 /// Clona un repositorio en una carpeta nueva o vacía (otro equipo, mismo vault).
+/// Android no tiene un archivo de certificados raíz donde OpenSSL lo busca:
+/// se juntan los del sistema (`/system/etc/security/cacerts`, uno por
+/// archivo en PEM) en un solo archivo y Git (HTTPS) pasa a usarlo.
+pub fn use_system_ca_bundle(cache_dir: &Path) -> Result<()> {
+    let source = Path::new("/system/etc/security/cacerts");
+    let mut bundle = String::new();
+    for entry in std::fs::read_dir(source)?.flatten() {
+        if let Ok(pem) = std::fs::read_to_string(entry.path()) {
+            if let Some(start) = pem.find("-----BEGIN CERTIFICATE-----") {
+                bundle.push_str(&pem[start..]);
+                if !bundle.ends_with('\n') {
+                    bundle.push('\n');
+                }
+            }
+        }
+    }
+    std::fs::create_dir_all(cache_dir)?;
+    let file = cache_dir.join("ca-bundle.pem");
+    std::fs::write(&file, bundle)?;
+    // SAFETY: se llama una vez al arrancar, antes de cualquier operación de Git
+    unsafe { git2::opts::set_ssl_cert_file(&file)? };
+    Ok(())
+}
+
 pub fn clone(url: &str, dest: &Path, auth: &Auth) -> Result<()> {
     if dest.exists() && std::fs::read_dir(dest)?.next().is_some() {
         return Err(SyncError::NotEmpty.into());

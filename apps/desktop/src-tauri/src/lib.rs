@@ -37,6 +37,26 @@ pub struct VaultInfo {
     pub root: String,
 }
 
+/// Un proyecto (vault) que se abrió alguna vez en este equipo.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct VaultEntry {
+    pub root: String,
+    /// Nombre de la carpeta
+    pub name: String,
+    /// La carpeta sigue existiendo
+    pub exists: bool,
+}
+
+/// Icono de una página (`icon`/`iconColor` del frontmatter, como Iconize).
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct PageIcon {
+    pub path: String,
+    pub icon: String,
+    pub color: Option<String>,
+}
+
 /// Notas que enlazan a una nota, con las líneas donde lo hacen.
 #[derive(Serialize, Clone, Debug, TS)]
 #[ts(export, export_to = "../../../../packages/format/src/generated/")]
@@ -212,6 +232,8 @@ struct Session {
     sync_lock: Mutex<()>,
     /// Carpeta de caché del vault (índice, historial, ajustes de sync)
     data_dir: PathBuf,
+    /// El indexado inicial terminó (la UI puede preguntarlo si se perdió el evento)
+    index_ready: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -365,18 +387,47 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf> {
         .join("onyx.json"))
 }
 
-fn load_settings(app: &AppHandle) -> Option<String> {
-    let raw = fs::read_to_string(settings_path(app).ok()?).ok()?;
-    serde_json::from_str::<serde_json::Value>(&raw)
-        .ok()?
-        .get("vault")?
-        .as_str()
-        .map(String::from)
+/// `onyx.json`: el proyecto abierto y los que se abrieron antes.
+#[derive(Serialize, Deserialize, Default)]
+struct AppSettings {
+    #[serde(default)]
+    vault: Option<String>,
+    #[serde(default)]
+    recent: Vec<String>,
 }
 
-fn save_settings(app: &AppHandle, root: &str) -> Result<()> {
+fn load_app_settings(app: &AppHandle) -> AppSettings {
+    settings_path(app)
+        .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_app_settings(app: &AppHandle, settings: &AppSettings) -> Result<()> {
     let path = settings_path(app)?;
-    onyx_core::atomic_write(&path, &serde_json::json!({ "vault": root }).to_string())
+    onyx_core::atomic_write(&path, &serde_json::to_string_pretty(settings)?)
+}
+
+fn load_settings(app: &AppHandle) -> Option<String> {
+    load_app_settings(app).vault
+}
+
+/// Recuerda `root` como proyecto abierto (el primero de la lista).
+fn save_settings(app: &AppHandle, root: &str) -> Result<()> {
+    let mut settings = load_app_settings(app);
+    settings.recent.retain(|r| r != root);
+    settings.recent.insert(0, root.to_string());
+    settings.recent.truncate(30);
+    settings.vault = Some(root.to_string());
+    write_app_settings(app, &settings)
+}
+
+fn folder_name(root: &str) -> String {
+    std::path::Path::new(root)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| root.to_string())
 }
 
 /// Carpeta de caché propia del vault (índice, historial): uno por vault.
@@ -470,6 +521,7 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         git: onyx_sync::GitSync::new(vault.root()),
         sync_lock: Mutex::new(()),
         data_dir: data.clone(),
+        index_ready: std::sync::atomic::AtomicBool::new(false),
         vault,
     });
     session.refresh_files();
@@ -506,6 +558,9 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         if let Err(e) = result {
             eprintln!("onyx: error indexando: {e:#}");
         }
+        session
+            .index_ready
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = handle.emit("index-ready", ());
     });
 
@@ -549,6 +604,109 @@ fn vault_info(state: State<'_, AppState>) -> Option<VaultInfo> {
     state.session.read().unwrap().as_ref().map(|s| VaultInfo {
         root: s.vault.root().to_string_lossy().to_string(),
     })
+}
+
+/// Proyectos conocidos en este equipo (el abierto primero).
+#[tauri::command]
+fn list_vaults(app: AppHandle) -> Vec<VaultEntry> {
+    load_app_settings(&app)
+        .recent
+        .into_iter()
+        .map(|root| VaultEntry {
+            name: folder_name(&root),
+            exists: std::path::Path::new(&root).is_dir(),
+            root,
+        })
+        .collect()
+}
+
+/// Quita un proyecto de la lista (sus archivos no se tocan).
+#[tauri::command]
+fn forget_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>> {
+    let mut settings = load_app_settings(&app);
+    settings.recent.retain(|r| r != &root);
+    write_app_settings(&app, &settings)?;
+    Ok(list_vaults(app))
+}
+
+/// Carpeta donde se crean los proyectos nuevos si no se elige otra: en el
+/// escritorio `Documentos/Onyx`; en el móvil, el almacenamiento de la app.
+fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
+    #[cfg(desktop)]
+    if let Ok(docs) = app.path().document_dir() {
+        return Ok(docs.join("Onyx"));
+    }
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| anyhow!("{e}"))?
+        .join("proyectos"))
+}
+
+#[tauri::command]
+fn default_vaults_dir(app: AppHandle) -> CmdResult<String> {
+    Ok(vaults_home(&app)?.to_string_lossy().to_string())
+}
+
+/// Crea la carpeta de un proyecto nuevo (`parent/name`) y lo abre.
+#[tauri::command]
+async fn create_vault(app: AppHandle, parent: String, name: String) -> CmdResult<VaultInfo> {
+    blocking(move || {
+        let name = onyx_core::sanitize_name(name.trim())
+            .ok_or_else(|| anyhow!("el proyecto necesita un nombre"))?;
+        let parent = if parent.trim().is_empty() {
+            vaults_home(&app)?
+        } else {
+            PathBuf::from(parent)
+        };
+        let dest = parent.join(&name);
+        if dest.exists() && fs::read_dir(&dest)?.next().is_some() {
+            return Err(VaultError::AlreadyExists(dest.to_string_lossy().to_string()).into());
+        }
+        fs::create_dir_all(&dest)?;
+        open_session(&app, &app.state::<AppState>(), &dest.to_string_lossy())
+    })
+    .await
+}
+
+/// ¿Terminó el indexado inicial? (por si la UI se perdió `index-ready`)
+#[tauri::command]
+fn index_status(state: State<'_, AppState>) -> bool {
+    state
+        .session
+        .read()
+        .unwrap()
+        .as_ref()
+        .is_none_or(|s| s.index_ready.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// Iconos de las páginas (para el árbol, las pestañas y los enlaces).
+#[tauri::command]
+async fn page_icons(state: State<'_, AppState>) -> CmdResult<Vec<PageIcon>> {
+    let s = state.current()?;
+    blocking(move || {
+        let records = s.index.lock().unwrap().records()?;
+        Ok(records
+            .into_iter()
+            .filter_map(|n| {
+                let icon = n.frontmatter.get("icon")?.as_str()?.trim().to_string();
+                if icon.is_empty() {
+                    return None;
+                }
+                let color = n
+                    .frontmatter
+                    .get("iconColor")
+                    .and_then(|c| c.as_str())
+                    .map(String::from);
+                Some(PageIcon {
+                    path: n.path,
+                    icon,
+                    color,
+                })
+            })
+            .collect())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -767,6 +925,45 @@ async fn move_page(
     blocking(move || {
         let outcome = s.vault.move_page(&path, &to_dir)?;
         s.after_move(&outcome);
+        Ok(outcome)
+    })
+    .await
+}
+
+/// Mueve varias notas a la vez (reorganizar el diario), reescribiendo los
+/// enlaces en una sola operación. Las carpetas que quedan vacías se borran.
+#[tauri::command]
+async fn relocate_notes(
+    state: State<'_, AppState>,
+    moves: Vec<(String, String)>,
+) -> CmdResult<MoveOutcome> {
+    let s = state.current()?;
+    blocking(move || {
+        let outcome = s.vault.relocate(&moves)?;
+        s.after_move(&outcome);
+        let root = s.vault.root().to_path_buf();
+        let mut dirs: Vec<PathBuf> = moves
+            .iter()
+            .filter_map(|(from, _)| root.join(from).parent().map(PathBuf::from))
+            .collect();
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        dirs.dedup();
+        for mut dir in dirs {
+            // de la más profunda hacia arriba, sin salir del vault
+            while dir.starts_with(&root) && dir != root {
+                let empty = fs::read_dir(&dir)
+                    .map(|mut d| d.next().is_none())
+                    .unwrap_or(false);
+                if !empty || fs::remove_dir(&dir).is_err() {
+                    break;
+                }
+                dir = match dir.parent() {
+                    Some(p) => p.to_path_buf(),
+                    None => break,
+                };
+            }
+        }
+        s.refresh_files();
         Ok(outcome)
     })
     .await
@@ -1190,6 +1387,13 @@ pub fn run() {
         .manage(ai::AiRuns::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            // Git por HTTPS en Android: certificados raíz del sistema
+            #[cfg(target_os = "android")]
+            if let Ok(cache) = handle.path().app_cache_dir() {
+                if let Err(err) = onyx_sync::use_system_ca_bundle(&cache) {
+                    eprintln!("onyx: sin certificados para Git: {err:#}");
+                }
+            }
             if let Some(root) = load_settings(&handle) {
                 if let Err(err) = open_session(&handle, &app.state::<AppState>(), &root) {
                     eprintln!("onyx: no se pudo reabrir el vault guardado: {err:#}");
@@ -1200,6 +1404,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             vault_info,
             open_vault,
+            list_vaults,
+            forget_vault,
+            default_vaults_dir,
+            create_vault,
+            index_status,
+            page_icons,
             list_notes,
             list_files,
             read_note,
@@ -1215,6 +1425,7 @@ pub fn run() {
             read_snapshot,
             restore_snapshot,
             move_page,
+            relocate_notes,
             trash_path,
             backlinks,
             unlinked_mentions,
@@ -1275,6 +1486,8 @@ mod tests {
     #[test]
     fn exportar_bindings_ts() {
         VaultInfo::export_all().unwrap();
+        VaultEntry::export_all().unwrap();
+        PageIcon::export_all().unwrap();
         CmdError::export_all().unwrap();
         Backlink::export_all().unwrap();
         MentionHit::export_all().unwrap();

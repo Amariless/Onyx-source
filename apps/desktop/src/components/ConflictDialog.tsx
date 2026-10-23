@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Check, CircleAlert, MoreHorizontal, Pencil } from 'lucide-react'
 import type { Conflict, MergeChunk, Resolution } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 
@@ -91,7 +92,7 @@ export function ConflictDialog({ conflicts, busy, onResolve, onAbort, onClose, t
                   className={`conflict-file ${i === current ? 'is-active' : ''}`}
                   onClick={() => setCurrent(i)}
                 >
-                  <span className={`conflict-mark ${done(c) ? 'is-done' : ''}`}>{done(c) ? '✓' : '!'}</span>
+                  <span className={`conflict-mark ${done(c) ? 'is-done' : ''}`}>{done(c) ? <Check size={13} /> : <CircleAlert size={13} />}</span>
                   <span className="conflict-name">{c.path}</span>
                 </button>
               </li>
@@ -170,7 +171,7 @@ export function ConflictDialog({ conflicts, busy, onResolve, onAbort, onClose, t
                   )
                 })}
                 <button type="button" className="btn-ghost btn-small" onClick={() => set({ manual: result })}>
-                  ✎ {tr('conflict.editManually')}
+                  <Pencil size={14} /> {tr('conflict.editManually')}
                 </button>
               </div>
             )}
@@ -222,7 +223,7 @@ function SameChunk({ text }: { text: string }) {
       {lines.slice(0, 2).join('\n')}
       {'\n'}
       <button type="button" className="conflict-more" onClick={() => setOpen(true)}>
-        ⋯ {lines.length - 4}
+        <MoreHorizontal size={14} /> {lines.length - 4}
       </button>
       {'\n'}
       {lines.slice(-2).join('\n')}
