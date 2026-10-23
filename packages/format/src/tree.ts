@@ -21,7 +21,7 @@ export interface PageNode {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-const stem = (path: string) => baseName(path).replace(/\.md$/i, '')
+const stem = (path: string) => baseName(path).replace(/\.(md|base)$/i, '')
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
 
 export function buildPageTree(notes: readonly string[]): PageNode[] {

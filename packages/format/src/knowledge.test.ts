@@ -132,13 +132,15 @@ describe('configuración del vault', () => {
         daily_notes: { folder: '/Journal/', format: 'YYYY/MM/DD', template: 'Templates/Daily.md' },
         templates: null,
         templater: { templates_folder: 'tpl' },
+        types: null,
+        appearance: null,
       },
       'es',
     )
     expect(obs.daily).toEqual({ folder: 'Journal', format: 'YYYY/MM/DD', template: 'Templates/Daily' })
     expect(obs.dailySource).toBe('obsidian')
     expect(obs.templates.folder).toBe('tpl')
-    const onyx = resolveVaultConfig({ onyx: { daily: { folder: 'D' } }, daily_notes: null, templates: null, templater: null }, 'en')
+    const onyx = resolveVaultConfig({ onyx: { daily: { folder: 'D' } }, daily_notes: null, templates: null, templater: null, types: null, appearance: null }, 'en')
     expect(onyx.daily.folder).toBe('D')
     expect(onyx.dailySource).toBe('onyx')
   })

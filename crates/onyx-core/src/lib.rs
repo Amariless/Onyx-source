@@ -30,6 +30,8 @@ use walkdir::WalkDir;
 
 /// Carpeta interna del vault (adjuntos…): nunca se lista como notas.
 pub const INTERNAL_DIR: &str = "_onyx";
+/// Archivos de texto que Onyx edita además de las notas (bases de Obsidian).
+pub const TEXT_EXTS: &[&str] = &["base"];
 /// Papelera, con el mismo nombre que usa Obsidian.
 pub const TRASH_DIR: &str = ".trash";
 
@@ -161,15 +163,17 @@ impl Vault {
         fs::read_to_string(&path).with_context(|| format!("no se pudo leer {rel}"))
     }
 
-    /// Escribe una nota. Si el frontmatter no cambió se conserva su texto
-    /// original exacto (orden, comillas, comentarios). Si el resultado es
-    /// idéntico a lo que hay en disco no se toca el archivo.
+    /// Escribe una nota. `frontmatter: None` deja las propiedades de disco
+    /// tal cual (el editor solo envía el cuerpo). Si cambian, solo se
+    /// reescriben las claves modificadas: el resto conserva su texto exacto
+    /// (orden, comillas, comentarios). Si el resultado es idéntico a lo que
+    /// hay en disco no se toca el archivo.
     ///
     /// Devuelve el contenido anterior cuando el archivo cambió (para el historial).
     pub fn write_note(
         &self,
         rel: &str,
-        frontmatter: &serde_json::Value,
+        frontmatter: Option<&serde_json::Value>,
         body: &str,
     ) -> Result<Option<String>> {
         let path = self.resolve(rel)?;
@@ -177,33 +181,79 @@ impl Vault {
             bail!(VaultError::InvalidPath(rel.to_string()));
         }
         let previous = fs::read_to_string(&path).ok();
-        let has_fm = frontmatter.as_object().is_some_and(|m| !m.is_empty());
-        let header = match &previous {
-            Some(prev) => {
-                let (old_fm, _) = split_frontmatter(prev);
-                if &old_fm == frontmatter
-                    || (!has_fm && old_fm.as_object().is_some_and(|m| m.is_empty()))
-                {
-                    Some(frontmatter_header(prev).to_string())
-                } else {
-                    None
+        let header = match (frontmatter, &previous) {
+            (None, Some(prev)) => frontmatter_header(prev).to_string(),
+            (None, None) => String::new(),
+            (Some(fm), prev) => {
+                let has_fm = fm.as_object().is_some_and(|m| !m.is_empty());
+                let old = prev
+                    .as_deref()
+                    .map(|p| (split_frontmatter(p).0, frontmatter_header(p)));
+                match old {
+                    Some((old_fm, header))
+                        if &old_fm == fm
+                            || (!has_fm && old_fm.as_object().is_some_and(|m| m.is_empty())) =>
+                    {
+                        header.to_string()
+                    }
+                    _ if !has_fm => String::new(),
+                    Some((old_fm, header)) if !header.is_empty() => {
+                        match patch_frontmatter(header, &old_fm, fm) {
+                            Some(h) => h,
+                            None => full_frontmatter(fm)?,
+                        }
+                    }
+                    _ => full_frontmatter(fm)?,
                 }
             }
-            None => None,
-        };
-        let header = match header {
-            Some(h) => h,
-            None if has_fm => {
-                let yaml = serde_yaml::to_string(frontmatter).context("frontmatter inválido")?;
-                format!("---\n{yaml}---\n\n")
-            }
-            None => String::new(),
         };
         let out = format!("{header}{body}");
         if previous.as_deref() == Some(out.as_str()) {
             return Ok(None);
         }
         atomic_write(&path, &out).with_context(|| format!("no se pudo escribir {rel}"))?;
+        Ok(previous)
+    }
+
+    /// Cambia (o quita, con `None`) una propiedad del frontmatter sin tocar
+    /// el cuerpo ni las demás propiedades. Devuelve el contenido anterior.
+    pub fn set_property(
+        &self,
+        rel: &str,
+        key: &str,
+        value: Option<&serde_json::Value>,
+    ) -> Result<Option<String>> {
+        let note = self.read_note(rel)?;
+        let mut fm = match note.frontmatter {
+            serde_json::Value::Object(m) => m,
+            _ => serde_json::Map::new(),
+        };
+        match value {
+            Some(v) => {
+                fm.insert(key.to_string(), v.clone());
+            }
+            None => {
+                fm.shift_remove(key);
+            }
+        }
+        self.write_note(rel, Some(&serde_json::Value::Object(fm)), &note.body)
+    }
+
+    /// Escribe un archivo de texto del vault que no es una nota (bases `.base`).
+    /// Devuelve el contenido anterior si existía y cambió.
+    pub fn write_text(&self, rel: &str, content: &str) -> Result<Option<String>> {
+        let path = self.resolve(rel)?;
+        if !is_text_file(&path) || is_hidden_rel(rel) {
+            bail!(VaultError::InvalidPath(rel.to_string()));
+        }
+        let previous = fs::read_to_string(&path).ok();
+        if previous.as_deref() == Some(content) {
+            return Ok(None);
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        atomic_write(&path, content).with_context(|| format!("no se pudo escribir {rel}"))?;
         Ok(previous)
     }
 
@@ -221,12 +271,27 @@ impl Vault {
         fallback: &str,
         content: &str,
     ) -> Result<String> {
+        self.create_file(dir, title, fallback, "md", content)
+    }
+
+    /// Crea un archivo nuevo (`md` o `base`) cuyo nombre es el título.
+    pub fn create_file(
+        &self,
+        dir: &str,
+        title: &str,
+        fallback: &str,
+        ext: &str,
+        content: &str,
+    ) -> Result<String> {
+        if ext != "md" && !TEXT_EXTS.contains(&ext) {
+            bail!(VaultError::InvalidPath(format!("{title}.{ext}")));
+        }
         let base = sanitize_name(title)
             .or_else(|| sanitize_name(fallback))
             .unwrap_or_else(|| "Untitled".into());
         let dir_path = self.resolve_dir(dir)?;
         fs::create_dir_all(&dir_path)?;
-        let name = unique_name(&base, "md", |n| dir_path.join(n).exists());
+        let name = unique_name(&base, ext, |n| dir_path.join(n).exists());
         let rel = join_rel(dir, &name);
         atomic_write(&self.root.join(&rel), content)?;
         Ok(rel)
@@ -288,9 +353,15 @@ impl Vault {
         let Some(name) = sanitize_name(new_title) else {
             bail!(VaultError::InvalidPath(new_title.to_string()));
         };
-        let new_rel = join_rel(dir_of(rel), &format!("{name}.md"));
+        // las bases (`.base`) se renombran igual pero conservan su extensión
+        let ext = if is_text_file(Path::new(rel)) {
+            "base"
+        } else {
+            "md"
+        };
+        let new_rel = join_rel(dir_of(rel), &format!("{name}.{ext}"));
         let mut moves = vec![(rel.to_string(), new_rel.clone())];
-        if let Some(folder) = self.page_folder(rel) {
+        if let Some(folder) = self.page_folder(rel).filter(|_| ext == "md") {
             let inside = folder == dir_of(rel);
             let new_folder = join_rel(dir_of(&folder), &name);
             if inside {
@@ -677,6 +748,13 @@ pub fn is_note(path: &Path) -> bool {
 }
 
 /// Título de una nota a partir de su ruta: el nombre del archivo.
+/// ¿Es un archivo de texto editable que no es una nota (`.base`)?
+pub fn is_text_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| TEXT_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 pub fn note_title(rel: &str) -> String {
     let name = links::base_name(rel);
     name.strip_suffix(".md")
@@ -766,6 +844,116 @@ pub fn split_frontmatter(raw: &str) -> (serde_json::Value, String) {
     (parsed, raw[len..].to_string())
 }
 
+/// Frontmatter completo generado desde cero (nota sin cabecera previa).
+fn full_frontmatter(fm: &serde_json::Value) -> Result<String> {
+    let mut out = String::from("---\n");
+    if let Some(map) = fm.as_object() {
+        for (k, v) in map {
+            out.push_str(&emit_property(k, v)?);
+        }
+    }
+    out.push_str("---\n\n");
+    Ok(out)
+}
+
+/// Una propiedad en YAML como la escribe Obsidian: `clave: valor`, listas con
+/// `  - elemento` y vacío como `clave:`.
+fn emit_property(key: &str, value: &serde_json::Value) -> Result<String> {
+    let mut map = serde_json::Map::new();
+    map.insert(key.to_string(), value.clone());
+    let yaml = serde_yaml::to_string(&map).context("frontmatter inválido")?;
+    let simple_list = value
+        .as_array()
+        .is_some_and(|a| !a.is_empty() && a.iter().all(|x| !x.is_object() && !x.is_array()));
+    let mut out = String::new();
+    for line in yaml.lines() {
+        if value.is_null() && line.ends_with(": null") {
+            out.push_str(line.trim_end_matches(" null"));
+        } else if simple_list && line.starts_with("- ") {
+            out.push_str("  ");
+            out.push_str(line);
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Reescribe solo las claves que cambiaron de un frontmatter existente: las
+/// demás conservan su texto exacto. `None` si la cabecera no se puede
+/// trocear con seguridad (anclas, claves repetidas…): entonces se regenera.
+fn patch_frontmatter(
+    header: &str,
+    old: &serde_json::Value,
+    new: &serde_json::Value,
+) -> Option<String> {
+    let (old, new) = (old.as_object()?, new.as_object()?);
+    let bom = if header.starts_with('\u{feff}') {
+        "\u{feff}"
+    } else {
+        ""
+    };
+    let rest = &header[bom.len()..];
+    let open_len = if rest.starts_with("---\r\n") { 5 } else { 4 };
+    let nl = if open_len == 5 { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = rest[open_len..].split_inclusive('\n').collect();
+    let close = lines.iter().position(|l| l.trim_end() == "---")?;
+    let (inner, tail) = (&lines[..close], &lines[close..]);
+
+    // trozos: texto previo a la primera clave y un bloque por clave
+    let mut prefix = String::new();
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    for line in inner {
+        let first = line.chars().next().unwrap_or(' ');
+        let starts_key = !first.is_whitespace() && first != '#' && first != '-';
+        if starts_key {
+            blocks.push((String::new(), line.to_string()));
+        } else if let Some(last) = blocks.last_mut() {
+            last.1.push_str(line);
+        } else {
+            prefix.push_str(line);
+        }
+    }
+    let mut values: Vec<serde_json::Value> = Vec::new();
+    for (key, text) in &mut blocks {
+        let parsed: serde_yaml::Mapping = serde_yaml::from_str(text).ok()?;
+        if parsed.len() != 1 {
+            return None;
+        }
+        let (k, v) = parsed.into_iter().next()?;
+        *key = k.as_str()?.to_string();
+        values.push(serde_json::to_value(v).ok()?);
+    }
+    // el troceo debe explicar exactamente lo que había
+    if blocks.len() != old.len()
+        || blocks
+            .iter()
+            .zip(&values)
+            .any(|((k, _), v)| old.get(k) != Some(v))
+    {
+        return None;
+    }
+    let fix_nl = |s: String| if nl == "\n" { s } else { s.replace('\n', nl) };
+    let mut out = format!("{bom}{}{prefix}", &rest[..open_len]);
+    for ((key, text), value) in blocks.iter().zip(&values) {
+        match new.get(key) {
+            Some(v) if v == value => out.push_str(text),
+            Some(v) => out.push_str(&fix_nl(emit_property(key, v).ok()?)),
+            None => {}
+        }
+    }
+    for (key, v) in new {
+        if !old.contains_key(key) {
+            out.push_str(&fix_nl(emit_property(key, v).ok()?));
+        }
+    }
+    for line in tail {
+        out.push_str(line);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,7 +1004,7 @@ mod tests {
         let raw = "---\nzeta: 1   # comentario\nalfa: 'x'\n---\ncuerpo\n";
         put(&v, "n.md", raw);
         let note = v.read_note("n.md").unwrap();
-        v.write_note("n.md", &note.frontmatter, "cuerpo editado\n")
+        v.write_note("n.md", Some(&note.frontmatter), "cuerpo editado\n")
             .unwrap();
         assert_eq!(
             get(&v, "n.md"),
@@ -830,8 +1018,78 @@ mod tests {
         put(&v, "n.md", "---\nzeta: 1\nalfa: 2\n---\n\nx");
         let mut fm = v.read_note("n.md").unwrap().frontmatter;
         fm["alfa"] = serde_json::json!(3);
-        v.write_note("n.md", &fm, "x").unwrap();
+        v.write_note("n.md", Some(&fm), "x").unwrap();
         assert_eq!(get(&v, "n.md"), "---\nzeta: 1\nalfa: 3\n---\n\nx");
+    }
+
+    #[test]
+    fn cambiar_una_propiedad_no_toca_las_demas() {
+        let (_t, v) = vault();
+        let raw = "---\n# cabecera\nzeta: 1   # comentario\nalfa: 'x'\ntags:\n- a\n- b\nestado: borrador\n---\n\ncuerpo\n";
+        put(&v, "n.md", raw);
+        v.set_property("n.md", "estado", Some(&serde_json::json!("listo")))
+            .unwrap();
+        assert_eq!(
+            get(&v, "n.md"),
+            "---\n# cabecera\nzeta: 1   # comentario\nalfa: 'x'\ntags:\n- a\n- b\nestado: listo\n---\n\ncuerpo\n"
+        );
+        v.set_property("n.md", "alfa", None).unwrap();
+        v.set_property("n.md", "autores", Some(&serde_json::json!(["Ana", "Luis"])))
+            .unwrap();
+        v.set_property("n.md", "vacía", Some(&serde_json::Value::Null))
+            .unwrap();
+        v.set_property("n.md", "fecha", Some(&serde_json::json!("2026-10-22")))
+            .unwrap();
+        assert_eq!(
+            get(&v, "n.md"),
+            "---\n# cabecera\nzeta: 1   # comentario\ntags:\n- a\n- b\nestado: listo\nautores:\n  - Ana\n  - Luis\nvacía:\nfecha: 2026-10-22\n---\n\ncuerpo\n"
+        );
+        let fm = v.read_note("n.md").unwrap().frontmatter;
+        assert_eq!(fm["autores"][1], "Luis");
+        assert!(fm["vacía"].is_null());
+    }
+
+    #[test]
+    fn propiedades_con_crlf_y_sin_frontmatter_previo() {
+        let (_t, v) = vault();
+        put(&v, "c.md", "---\r\na: 1\r\nb: 2\r\n---\r\ntexto\r\n");
+        v.set_property("c.md", "b", Some(&serde_json::json!(3)))
+            .unwrap();
+        assert_eq!(get(&v, "c.md"), "---\r\na: 1\r\nb: 3\r\n---\r\ntexto\r\n");
+        put(&v, "s.md", "solo cuerpo\n");
+        v.set_property("s.md", "estado", Some(&serde_json::json!("nuevo")))
+            .unwrap();
+        assert_eq!(get(&v, "s.md"), "---\nestado: nuevo\n---\n\nsolo cuerpo\n");
+        v.set_property("s.md", "estado", None).unwrap();
+        assert_eq!(get(&v, "s.md"), "solo cuerpo\n");
+    }
+
+    #[test]
+    fn sin_frontmatter_en_la_escritura_se_conserva_el_de_disco() {
+        let (_t, v) = vault();
+        put(&v, "n.md", "---\nestado: hecho\n---\nviejo\n");
+        v.write_note("n.md", None, "nuevo\n").unwrap();
+        assert_eq!(get(&v, "n.md"), "---\nestado: hecho\n---\nnuevo\n");
+    }
+
+    #[test]
+    fn bases_se_crean_y_escriben_como_texto() {
+        let (_t, v) = vault();
+        let rel = v
+            .create_file("", "Libros", "x", "base", "views: []\n")
+            .unwrap();
+        assert_eq!(rel, "Libros.base");
+        assert_eq!(
+            v.write_text("Libros.base", "views: []\n").unwrap(),
+            None,
+            "sin cambios no se toca"
+        );
+        assert!(v
+            .write_text("Libros.base", "filters: x\n")
+            .unwrap()
+            .is_some());
+        assert!(v.write_text("nota.txt", "x").is_err());
+        assert!(v.create_file("", "x", "x", "exe", "").is_err());
     }
 
     #[test]
@@ -839,12 +1097,12 @@ mod tests {
         let (_t, v) = vault();
         put(&v, "n.md", "hola\n");
         assert_eq!(
-            v.write_note("n.md", &serde_json::json!({}), "hola\n")
+            v.write_note("n.md", Some(&serde_json::json!({})), "hola\n")
                 .unwrap(),
             None
         );
         assert_eq!(
-            v.write_note("n.md", &serde_json::json!({}), "adiós\n")
+            v.write_note("n.md", Some(&serde_json::json!({})), "adiós\n")
                 .unwrap()
                 .as_deref(),
             Some("hola\n")
@@ -907,10 +1165,10 @@ mod tests {
         assert!(v.read_note("../fuera.md").is_err());
         assert!(v.read_note("/etc/passwd").is_err());
         assert!(v
-            .write_note("a/../../fuera.md", &serde_json::json!({}), "x")
+            .write_note("a/../../fuera.md", Some(&serde_json::json!({})), "x")
             .is_err());
         assert!(
-            v.write_note("nota.exe", &serde_json::json!({}), "x")
+            v.write_note("nota.exe", Some(&serde_json::json!({})), "x")
                 .is_err(),
             "solo .md"
         );

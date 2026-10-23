@@ -3,7 +3,7 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 2 (conocimiento)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 3 (bases de datos)** del [plan](docs/DECISIONES.md).
 
 ## Características
 
@@ -27,6 +27,18 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   completar se añade `✅ fecha` y se crea la siguiente repetición; vista de
   todas las tareas (vencidas, hoy, próximas…)
 - Biblioteca de adjuntos: dónde se usa cada archivo y cuáles sobran
+- Propiedades bajo el título, con tipos como Obsidian (texto, número,
+  casilla, fecha, listas, etiquetas); cambiar una solo reescribe esa clave
+  del frontmatter
+- **Bases de datos tipo Notion** con el formato de Obsidian Bases (`.base`):
+  tabla, tarjetas y lista; filtros, fórmulas, orden, agrupación y celdas
+  editables; también incrustadas (`![[Libros.base]]` o ` ```base `)
+- Consultas Dataview (` ```dataview `: TABLE, LIST, TASK, campos
+  `clave:: valor`) y bloques ` ```tasks ` del plugin Tasks, sin ejecutar JS
+- Tableros Kanban sobre la nota (formato del plugin Kanban): arrastrar
+  tarjetas solo mueve sus líneas
+- Callouts propios (y los definidos en los fragmentos CSS de Obsidian) con
+  selector de tipo
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
@@ -37,7 +49,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Historial local de versiones de cada nota; papelera `.trash/`
 - Búsqueda de texto completo por prefijo (SQLite FTS5, índice incremental)
 - Watcher: los cambios hechos con otras apps se recargan solos
-- Interfaz ES/EN, tema claro/oscuro con tokens `--onyx-*`
+- Interfaz ES/EN; temas (Onyx claro/oscuro, Sepia, Nord, Bosque, alto
+  contraste), color de acento, letra y ancho de página, todo con tokens `--onyx-*`
 - Tests Rust + TS (incluido un corpus de notas reales y tests de propiedades),
   CI en Linux y Windows
 

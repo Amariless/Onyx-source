@@ -5,7 +5,7 @@
 //! las notas): borrarlo y reconstruirlo nunca pierde información.
 
 use anyhow::{Context, Result};
-use onyx_core::facts::{NoteFacts, TaskInfo};
+use onyx_core::facts::{InlineField, NoteFacts, TaskInfo};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use std::path::Path;
 use ts_rs::TS;
 
 /// Versión del esquema: si cambia, el índice se reconstruye desde cero.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 /// Marcadores del fragmento coincidente en los snippets. Son caracteres de
 /// uso privado de Unicode: la UI los convierte en <mark> sin interpretar
@@ -56,7 +56,8 @@ impl SearchIndex {
         if version != SCHEMA_VERSION {
             conn.execute_batch(
                 "DROP TABLE IF EXISTS notes_fts; DROP TABLE IF EXISTS notes_meta;
-                 DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS tasks;",
+                 DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS tasks;
+                 DROP TABLE IF EXISTS props;",
             )?;
         }
         conn.execute_batch(
@@ -98,7 +99,12 @@ impl SearchIndex {
                 done_date TEXT, cancelled_date TEXT,
                 priority TEXT, recurrence TEXT
             );
-            CREATE INDEX IF NOT EXISTS tasks_path ON tasks(path);",
+            CREATE INDEX IF NOT EXISTS tasks_path ON tasks(path);
+            CREATE TABLE IF NOT EXISTS props (
+                path TEXT PRIMARY KEY,
+                frontmatter TEXT NOT NULL,
+                fields TEXT NOT NULL
+            );",
         )
         .context("no se pudo crear el esquema del índice")?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -340,6 +346,66 @@ impl SearchIndex {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Propiedades, campos en línea y etiquetas de todas las notas (para las
+    /// consultas de bases de datos), ordenadas por ruta.
+    pub fn records(&self) -> Result<Vec<IndexedNote>> {
+        let mut tags: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT path, tag FROM tags ORDER BY rowid")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (path, tag) = row?;
+                tags.entry(path).or_default().push(tag);
+            }
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path, frontmatter, fields FROM props ORDER BY path")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, fm, fields) = row?;
+            let fields: Vec<(String, String, u32)> =
+                serde_json::from_str(&fields).unwrap_or_default();
+            out.push(IndexedNote {
+                tags: tags.remove(&path).unwrap_or_default(),
+                frontmatter: serde_json::from_str(&fm).unwrap_or(serde_json::Value::Null),
+                fields: fields
+                    .into_iter()
+                    .map(|(key, value, line)| InlineField { key, value, line })
+                    .collect(),
+                path,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Todos los enlaces del vault, agrupados por nota de origen.
+    pub fn all_links(&self) -> Result<Vec<LinkRow>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT src, kind, target, line, context FROM links ORDER BY src, line")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(LinkRow {
+                src: r.get(0)?,
+                kind: r.get(1)?,
+                target: r.get(2)?,
+                line: r.get(3)?,
+                context: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Notas que contienen la frase exacta (para "menciones sin enlazar").
     pub fn phrase(&self, text: &str, limit: usize) -> Result<Vec<String>> {
         let phrase = text.replace('"', "");
@@ -373,6 +439,15 @@ impl SearchIndex {
     }
 }
 
+/// Lo que el índice guarda de una nota para las consultas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexedNote {
+    pub path: String,
+    pub frontmatter: serde_json::Value,
+    pub fields: Vec<InlineField>,
+    pub tags: Vec<String>,
+}
+
 /// Un enlace guardado en el índice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkRow {
@@ -393,7 +468,7 @@ pub struct TagCount {
 }
 
 fn delete_note(tx: &rusqlite::Transaction, path: &str) -> Result<()> {
-    for table in ["notes_fts", "notes_meta", "tags", "tasks"] {
+    for table in ["notes_fts", "notes_meta", "tags", "tasks", "props"] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE path = ?1"),
             params![path],
@@ -410,7 +485,7 @@ fn write_note(
     body: &str,
     facts: &NoteFacts,
 ) -> Result<()> {
-    for table in ["notes_fts", "tags", "tasks"] {
+    for table in ["notes_fts", "tags", "tasks", "props"] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE path = ?1"),
             params![path],
@@ -420,6 +495,19 @@ fn write_note(
     tx.execute(
         "INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)",
         params![path, title, body],
+    )?;
+    let fields: Vec<(&str, &str, u32)> = facts
+        .fields
+        .iter()
+        .map(|f| (f.key.as_str(), f.value.as_str(), f.line))
+        .collect();
+    tx.execute(
+        "INSERT INTO props (path, frontmatter, fields) VALUES (?1, ?2, ?3)",
+        params![
+            path,
+            serde_json::to_string(&facts.frontmatter)?,
+            serde_json::to_string(&fields)?
+        ],
     )?;
     {
         let mut ins = tx.prepare_cached(
@@ -483,6 +571,8 @@ mod tests {
         links: Vec::new(),
         tags: Vec::new(),
         tasks: Vec::new(),
+        fields: Vec::new(),
+        frontmatter: serde_json::Value::Null,
     };
 
     #[test]
@@ -659,6 +749,27 @@ mod tests {
         t.idx.remove_note("b.md")?;
         assert!(t.idx.links_with_key("destino")?.is_empty());
         assert!(t.idx.tags()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn propiedades_y_campos_para_consultas() -> Result<()> {
+        let t = index()?;
+        let fm = serde_json::json!({"estado": "leído", "paginas": 300});
+        let a = onyx_core::facts::extract("autor:: Ana\n#libro [[Otra]]\n", &fm);
+        t.idx.update_note("a.md", "a", "x", &a, S)?;
+        t.idx.update_note("b.md", "b", "x", &F, S)?;
+        let recs = t.idx.records()?;
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].path, "a.md");
+        assert_eq!(recs[0].frontmatter["paginas"], 300);
+        assert_eq!(recs[0].fields[0].key, "autor");
+        assert_eq!(recs[0].fields[0].value, "Ana");
+        assert_eq!(recs[0].tags, vec!["libro"]);
+        assert!(recs[1].frontmatter.is_null());
+        assert_eq!(t.idx.all_links()?.len(), 1);
+        t.idx.remove_note("a.md")?;
+        assert_eq!(t.idx.records()?.len(), 1);
         Ok(())
     }
 

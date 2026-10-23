@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { daysBetween, formatDate, parseIsoDate, type DateLang, type TaskInfo } from '@onyx/format'
+import { daysBetween, parseIsoDate, type DateLang, type TaskInfo } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
+import { TaskRow } from './query/TaskRow'
 
 interface Props {
   seq: number
@@ -15,7 +16,6 @@ interface Props {
 
 type Group = 'overdue' | 'today' | 'soon' | 'later' | 'nodate' | 'done'
 
-const PRIORITY_ICON: Record<string, string> = { highest: '🔺', high: '⏫', medium: '🔼', low: '🔽', lowest: '⏬' }
 const PRIORITY_RANK: Record<string, number> = { highest: 0, high: 1, medium: 2, low: 4, lowest: 5 }
 
 /** Fecha que manda para agrupar: vencimiento o, si no, la programada. */
@@ -41,7 +41,6 @@ export function TasksView({ seq, lang, onOpen, onToggle, exclude, tr }: Props) {
   const [tasks, setTasks] = useState<TaskInfo[] | null>(null)
   const [filter, setFilter] = useState('')
   const [showDone, setShowDone] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -74,55 +73,9 @@ export function TasksView({ seq, lang, onOpen, onToggle, exclude, tr }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, filter])
 
-  const label = (date: string) => {
-    const d = parseIsoDate(date)
-    if (!d) return date
-    const diff = daysBetween(today, d)
-    if (diff === 0) return tr('tasks.today')
-    if (diff === 1) return tr('tasks.tomorrow')
-    if (diff === -1) return tr('tasks.yesterday')
-    return formatDate(d, Math.abs(diff) < 180 ? 'D MMM' : 'D MMM YYYY', lang)
-  }
-
-  const title = (path: string) => path.split('/').pop()!.replace(/\.md$/i, '')
-
-  const row = (t: TaskInfo) => {
-    const id = `${t.path}:${t.line}`
-    const when = whenOf(t)
-    return (
-      <li key={id} className={`task-row ${t.done ? 'is-done' : ''}`}>
-        <input
-          type="checkbox"
-          checked={t.done}
-          disabled={busy === id}
-          onChange={async () => {
-            setBusy(id)
-            try {
-              await onToggle(t)
-            } finally {
-              setBusy(null)
-            }
-          }}
-          aria-label={t.text}
-        />
-        <span className="task-text">{t.text || '—'}</span>
-        {t.priority ? <span className="task-chip task-priority">{PRIORITY_ICON[t.priority]}</span> : null}
-        {t.recurrence ? (
-          <span className="task-chip task-recur" title={t.recurrence}>
-            🔁
-          </span>
-        ) : null}
-        {when && !t.done ? (
-          <span className={`task-chip task-date ${groupOf(t, today) === 'overdue' ? 'is-overdue' : ''}`}>
-            {t.due ? '📅' : '⏳'} {label(when)}
-          </span>
-        ) : null}
-        <button type="button" className="task-note" onClick={() => onOpen(t.path)} title={t.path}>
-          {title(t.path)}
-        </button>
-      </li>
-    )
-  }
+  const row = (t: TaskInfo) => (
+    <TaskRow key={`${t.path}:${t.line}`} task={t} lang={lang} onToggle={onToggle} onOpen={onOpen} tr={tr} />
+  )
 
   const section = (g: Group, name: I18nKey) =>
     groups[g].length > 0 ? (

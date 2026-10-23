@@ -1,19 +1,41 @@
 import type { Editor } from '@tiptap/core'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
+import type { CalloutType } from './callouts'
 
 export interface SlashEntry {
   id: string
   icon: string
   label: I18nKey
   desc: I18nKey
+  /** Texto propio en lugar de `label` (callouts definidos por el usuario) */
+  text?: string
   keywords: string
   /** Borra el marcador "/…" y aplica la acción. 'pick:*' lo resuelve la vista. */
   apply: (editor: Editor, from: number, to: number) => void | 'pick:image' | 'pick:file'
 }
 
-export function slashEntries(lang: Lang): SlashEntry[] {
+/** Bloque de código con contenido (consultas: ```dataview, ```tasks, ```base). */
+function insertBlock(ed: Editor, language: string, text: string) {
+  ed.chain()
+    .focus()
+    .insertContent({ type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text }] })
+    .run()
+}
+
+export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []): SlashEntry[] {
   const del = (ed: Editor, f: number, to: number) => ed.chain().focus().deleteRange({ from: f, to }).run()
-  void lang
+  const custom: SlashEntry[] = callouts.map((c) => ({
+    id: `callout-${c.id}`,
+    icon: c.icon,
+    label: 'slash.calloutCustom',
+    desc: 'slash.calloutCustom',
+    text: c.title ?? c.id,
+    keywords: `caja callout ${c.id} ${(c.title ?? '').toLowerCase()}`,
+    apply: (ed, f, to) => {
+      del(ed, f, to)
+      ed.chain().focus().insertCallout({ variant: c.id }).run()
+    },
+  }))
   return [
     {
       id: 'h1',
@@ -136,6 +158,7 @@ export function slashEntries(lang: Lang): SlashEntry[] {
         ed.chain().focus().insertCallout({ variant: 'danger' }).run()
       },
     },
+    ...custom,
     {
       id: 'codebox',
       icon: '</>',
@@ -156,6 +179,39 @@ export function slashEntries(lang: Lang): SlashEntry[] {
       apply: (ed, f, to) => {
         del(ed, f, to)
         ed.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+      },
+    },
+    {
+      id: 'base',
+      icon: '▦',
+      label: 'slash.base',
+      desc: 'slash.baseDesc',
+      keywords: 'base datos database tabla notion bases propiedades',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        insertBlock(ed, 'base', `filters:\n  and:\n    - file.inFolder(this.file.folder)\n    - file.path != this.file.path\nviews:\n  - type: table\n    name: ${t(lang, 'base.defaultView')}\n    order:\n      - file.name\n      - file.mtime\n`)
+      },
+    },
+    {
+      id: 'dataview',
+      icon: '⚲',
+      label: 'slash.dataview',
+      desc: 'slash.dataviewDesc',
+      keywords: 'dataview consulta query tabla lista dql',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        insertBlock(ed, 'dataview', `TABLE file.mtime AS "${t(lang, 'base.col.file.mtime')}"\nFROM ""\nSORT file.mtime DESC\nLIMIT 10`)
+      },
+    },
+    {
+      id: 'tasks-query',
+      icon: '☑',
+      label: 'slash.tasksQuery',
+      desc: 'slash.tasksQueryDesc',
+      keywords: 'tareas consulta tasks query pendientes vencidas',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        insertBlock(ed, 'tasks', 'not done\ndue before next week\nsort by due')
       },
     },
     {
@@ -221,7 +277,7 @@ export function SlashMenuView(props: {
         >
           <span className="slash-icon">{entry.icon}</span>
           <span className="slash-texts">
-            <span className="slash-label">{t(lang, entry.label)}</span>
+            <span className="slash-label">{entry.text ?? t(lang, entry.label)}</span>
             <span className="slash-desc">{t(lang, entry.desc)}</span>
           </span>
         </button>

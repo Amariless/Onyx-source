@@ -7,8 +7,10 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
 import { common, createLowlight } from 'lowlight'
-import type { JSX } from 'react'
+import { useState, type JSX } from 'react'
+import { BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
+import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
 import { useEditorEnv } from './editorEnv'
 
 declare module '@tiptap/core' {
@@ -56,7 +58,13 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
   },
 }).configure({ lowlight })
 
-function CodeBlockView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+/** Los bloques de consulta (Dataview, Tasks, Bases) muestran su resultado. */
+function CodeBlockView(props: NodeViewProps): JSX.Element {
+  const lang = String(props.node.attrs.language ?? '').toLowerCase()
+  return QUERY_LANGS.has(lang) ? <QueryBlockView {...props} /> : <PlainCodeView {...props} />
+}
+
+function PlainCodeView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
   const { tr } = useEditorEnv()
   const { language, title } = node.attrs as { language: string | null; title: string | null }
   return (
@@ -141,21 +149,53 @@ export const Callout = Node.create({
 })
 
 function CalloutView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
-  const { tr } = useEditorEnv()
+  const { tr, callouts } = useEditorEnv()
+  const [picking, setPicking] = useState(false)
   const variant = String(node.attrs.variant ?? 'note')
-  const family = calloutFamily(variant)
+  const custom = callouts.find((c) => c.id === variant.toLowerCase())
+  const family = custom ? 'custom' : calloutFamily(variant)
   const fold = node.attrs.fold as string | null
+  /** El nuevo tipo respeta el estilo del archivo (`[!NOTE]` de GitHub o `[!note]`). */
+  const pick = (id: string) => {
+    setPicking(false)
+    const upper = variant === variant.toUpperCase() && /[A-Z]/.test(variant)
+    updateAttributes({ variant: upper ? id.toUpperCase() : id })
+  }
   return (
     <NodeViewWrapper
       data-callout={family}
       className={`${selected ? 'is-selected' : ''} ${fold === '-' ? 'is-folded' : ''}`}
+      style={custom ? ({ '--callout-color': custom.color } as React.CSSProperties) : undefined}
     >
       <div className="callout-header" contentEditable={false}>
-        <span className="callout-icon">{CALLOUT_ICONS[family]}</span>
+        <button type="button" className="callout-icon" title={tr('callout.changeType')} onClick={() => setPicking((x) => !x)}>
+          {custom?.icon ?? CALLOUT_ICONS[family]}
+        </button>
+        {picking ? (
+          <div className="callout-picker" role="menu" onMouseLeave={() => setPicking(false)}>
+            {[
+              ...BUILTIN_CALLOUTS.map((c) => ({ ...c, label: c.id, color: null as string | null })),
+              ...callouts.map((c) => ({ id: c.id, icon: c.icon, label: c.title ?? c.id, color: c.color as string | null })),
+            ].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="menuitem"
+                data-callout={c.color ? 'custom' : c.id}
+                style={c.color ? ({ '--callout-color': c.color } as React.CSSProperties) : undefined}
+                className={c.id === variant.toLowerCase() ? 'is-active' : ''}
+                onClick={() => pick(c.id)}
+              >
+                <span className="callout-picker-icon">{c.icon}</span>
+                {c.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <input
           className="callout-title"
           type="text"
-          placeholder={tr('callout.titlePlaceholder')}
+          placeholder={custom?.title ?? tr('callout.titlePlaceholder')}
           value={(node.attrs.title as string | null) ?? ''}
           onChange={(e) => updateAttributes({ title: e.target.value || null })}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
@@ -409,6 +449,8 @@ function WikiEmbedView({ node, selected }: NodeViewProps): JSX.Element {
   let body: JSX.Element
   if (!resolved) {
     body = <span className="embed-missing">{env.tr('embed.missing', { name: target })}</span>
+  } else if (/\.base$/i.test(resolved)) {
+    body = <EmbeddedBase path={resolved} view={target.split('#')[1]?.trim() || undefined} />
   } else if (fileKind(resolved) === 'note') {
     body = (
       <span className="embed-card embed-note" onClick={() => env.openLink(target)}>

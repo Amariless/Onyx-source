@@ -67,10 +67,11 @@ usados y detecta sus formatos** para aplicarlos directamente al abrir notas:
 
 | Plugin de Obsidian | Formato que Onyx detecta | Equivalente nativo | Fase |
 |---|---|---|---|
-| Dataview | ` ```dataview `, campos `clave:: valor`, frontmatter | Consultas y vistas sobre propiedades (bases de datos) | 3 |
-| Bases (core) | archivos `.base` (YAML) | Bases de datos tipo Notion: filas = notas | 3 |
-| Tasks | `- [ ] … 📅 2026-10-30 ⏫ 🔁` | Tareas con fecha, prioridad, recurrencia (2 ✓) y bloques de consulta ` ```tasks ` (3) | 2–3 |
-| Kanban | frontmatter `kanban-plugin: basic` | Vista kanban de la nota (mismo archivo) | 3 |
+| Dataview | ` ```dataview `, campos `clave:: valor`, frontmatter | Consultas TABLE/LIST/TASK (sin DataviewJS) | 3 ✓ |
+| Bases (core) | archivos `.base` (YAML), ` ```base `, `![[x.base]]` | Bases de datos tipo Notion: filas = notas | 3 ✓ |
+| Tasks | `- [ ] … 📅 2026-10-30 ⏫ 🔁` | Tareas con fecha, prioridad, recurrencia y bloques de consulta ` ```tasks ` | 2–3 ✓ |
+| Kanban | frontmatter `kanban-plugin: basic` | Vista kanban de la nota (mismo archivo) | 3 ✓ |
+| Callouts de los temas | `.callout[data-callout="x"]` en `.obsidian/snippets/*.css` | Callouts propios con icono y color | 3 ✓ |
 | Templater / Templates | carpeta de plantillas, `{{date}}`, `<% tp.date.now(…) %>`, `tp.file.*` | Plantillas nativas con variables (sin ejecutar JS) | 2 ✓ |
 | Daily notes / Calendar / Periodic | config `.obsidian/daily-notes.json` | Diario y calendario | 2 ✓ |
 | Music ABC (abcjs) | ` ```music-abc ` | Bloque partitura con reproducción | 4 |
@@ -92,8 +93,8 @@ plugins (fase 7) con una forma parecida a la de Obsidian para portar fácil.
 | 1 | Editor WYSIWYG MVP + adjuntos ✓ |
 | 0.5 | Endurecimiento: formato sin pérdidas con diff mínimo, Markdown de Obsidian nativo, nombre = título, enlaces transaccionales, watcher e índice incremental, historial, seguridad (CSP, XSS, scope) ✓ |
 | 1.5 | Sensación Notion: asa de bloque (arrastrar, +, convertir en, duplicar, mover, eliminar), menú flotante de formato, autocompletado `[[`/`![[`, paleta de comandos (Ctrl+P), selector de notas (Ctrl+O), pegar Markdown como formato y copiar como Markdown ✓ |
-| **2** | **Conocimiento** ← *actual*: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
-| 3 | Bases de datos sobre propiedades (`.base`, Dataview, Kanban) + callouts personalizados + temas capa 1 |
+| 2 | Conocimiento: árbol de páginas con subpáginas (folder notes fuera/dentro, arrastrar para mover, renombrar arrastra la carpeta), enlaces entrantes y menciones sin enlazar, etiquetas, diario con calendario (config de Daily notes), plantillas (Templates + Templater básico), tareas formato Tasks (✅ al completar, recurrencia, vista de tareas), biblioteca de adjuntos con huérfanos ✓ |
+| **3** | **Bases de datos** ← *actual*: panel de propiedades (tipos de Obsidian, `types.json`), bases `.base` (tabla, tarjetas, lista; filtros, fórmulas, orden, grupos, celdas editables, incrustadas), consultas Dataview y Tasks, Kanban, callouts personalizados, temas capa 1 ✓ |
 | 4 | Bloques especiales (ABC, Mermaid, KaTeX), transclusión `![[nota#sección]]`, columnas |
 | 5 | Git/GitHub integrado con resolvedor de conflictos |
 | 6 | Pulido → 1.0 (grafo, import Notion, instaladores, auto-update, E2E) |
@@ -107,6 +108,29 @@ Templater) Onyx la usa **y la edita** (las dos apps crean las mismas notas en
 el mismo sitio); si no, la de Onyx en `_onyx/config.json`. La primera vez
 que se usa el diario se fijan los valores por defecto (`Diario/`,
 `YYYY-MM-DD`) para que cambiar el idioma de la app no los mueva.
+
+## Propiedades y consultas (2026-10-22)
+
+- **Propiedades**: cambiar una solo reescribe las líneas de esa clave del
+  frontmatter (orden, comillas y comentarios del resto intactos). El editor
+  guarda el cuerpo sin tocar las propiedades salvo que se editen en el panel.
+  Los tipos son los de Obsidian (`.obsidian/types.json` si existe; si no,
+  `propertyTypes` en `_onyx/config.json`).
+- **Un solo motor de consultas** (TS, `packages/format/src/query/`) para
+  Bases y Dataview: intérprete propio, sin `eval` ni JS de terceros. El
+  índice (Rust) entrega propiedades, campos en línea, etiquetas y enlaces
+  resueltos de cada archivo (`note_records`); las consultas se evalúan en la
+  UI, así funcionan igual en móvil.
+- Los bloques ` ```dataview `/` ```tasks `/` ```base ` siguen siendo código en
+  disco: Obsidian los entiende igual; Onyx muestra el resultado.
+- **Kanban**: el modelo guarda el texto original de cada tarjeta; mover o
+  editar una tarjeta solo cambia sus líneas.
+- **Callouts propios**: `callouts` en `_onyx/config.json` (`id`, `icon`,
+  `color`, `title`) más los de los fragmentos CSS activos de Obsidian. Se
+  escriben como Obsidian: el contenido justo bajo `> [!tipo] Título`.
+- **Temas capa 1**: tokens `--onyx-*` (colores, acento, `--onyx-font-size`,
+  `--onyx-font-editor`, `--onyx-page-width`). La apariencia es de la app
+  (no del vault). Capa 2 (CSS libre) y temas de Obsidian: fase 6.
 
 ## Reglas del repositorio
 

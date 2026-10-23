@@ -42,7 +42,7 @@ describe('bloques', () => {
     turnInto(ed, at(), 'paragraph')
     expect(md(ed)).toBe('hola\n')
     turnInto(ed, at(), 'callout')
-    expect(md(ed)).toBe('> [!NOTE]\n>\n> hola\n')
+    expect(md(ed)).toBe('> [!NOTE]\n> hola\n')
     turnInto(ed, at(), 'paragraph')
     turnInto(ed, at(), 'code')
     expect(md(ed)).toBe('```\nhola\n```\n')

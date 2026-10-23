@@ -4,4 +4,12 @@
  * Configuración del vault leída de sus archivos: la propia de Onyx
  * (`_onyx/config.json`) y la de Obsidian (diario, plantillas, Templater).
  */
-export type VaultConfig = { onyx: Record<string, unknown> | null, daily_notes: Record<string, unknown> | null, templates: Record<string, unknown> | null, templater: Record<string, unknown> | null, };
+export type VaultConfig = { onyx: Record<string, unknown> | null, daily_notes: Record<string, unknown> | null, templates: Record<string, unknown> | null, templater: Record<string, unknown> | null, 
+/**
+ * Tipos de propiedades de Obsidian (`.obsidian/types.json`)
+ */
+types: Record<string, unknown> | null, 
+/**
+ * Apariencia de Obsidian (fragmentos CSS activos…)
+ */
+appearance: Record<string, unknown> | null, };

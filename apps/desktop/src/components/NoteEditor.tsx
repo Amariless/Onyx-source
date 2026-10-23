@@ -3,6 +3,7 @@ import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap
 import {
   baseName,
   fileKind,
+  isKanban,
   noteName,
   openMarkdown,
   relativeTo,
@@ -12,6 +13,7 @@ import {
   serializeMarkdown,
   type MarkdownSource,
   type OnyxDoc,
+  type PropType,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
@@ -21,9 +23,13 @@ import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
 import { editorActions } from '../editorActions'
+import type { CalloutType } from '../callouts'
+import type { QueryActions } from '../queryData'
 import { BlockHandle } from './BlockHandle'
 import { FormatMenu } from './FormatMenu'
+import { KanbanView } from './KanbanView'
 import { LinkedRefs } from './LinkedRefs'
+import { PropertiesPanel } from './PropertiesPanel'
 
 /** Documento ProseMirror (inmutable). */
 type PMNode = Editor['state']['doc']
@@ -55,6 +61,14 @@ interface Props {
   onVaultTouched: () => void
   /** Registra la inserción de plantillas en la nota abierta. */
   registerInsert?: (fn: InsertTemplate) => void
+  /** La nota se guardó en disco (las consultas vuelven a calcularse). */
+  onSaved: () => void
+  /** Datos y acciones para las consultas incrustadas */
+  query: QueryActions
+  /** Cambia el tipo declarado de una propiedad (`types.json`) */
+  onSetPropertyType: (key: string, type: PropType) => void
+  /** Tipos de callout propios */
+  callouts: readonly CalloutType[]
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -81,7 +95,7 @@ function pastedName(file: File, prefix: string): string {
  */
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
-  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert } = props
+  const { refsSeq, onOpenNote, onOpenTag, onVaultTouched, registerInsert, onSaved, query, onSetPropertyType, callouts } = props
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -97,8 +111,13 @@ export function NoteEditor(props: Props) {
   /** Último documento ProseMirror (inmutable): permite guardar aunque el editor ya no exista. */
   const latestDoc = useRef<PMNode | null>(null)
   const saving = useRef<Promise<void>>(Promise.resolve())
-  /** Las propiedades cambiaron (plantilla insertada) aunque el cuerpo no. */
+  /** Las propiedades cambiaron (panel, plantilla insertada) aunque el cuerpo no. */
   const fmDirty = useRef(false)
+  /** Propiedades en pantalla (copia de `disk.current.frontmatter`). */
+  const [frontmatter, setFrontmatter] = useState<Record<string, unknown>>({})
+  /** Tablero Kanban (`kanban-plugin`): se ve como tablero salvo que se pida el Markdown. */
+  const [kanbanBody, setKanbanBody] = useState<string | null>(null)
+  const [asMarkdown, setAsMarkdown] = useState(false)
 
   const [titleInput, setTitleInput] = useState(noteName(path))
   useEffect(() => setTitleInput(noteName(path)), [path])
@@ -114,7 +133,10 @@ export function NoteEditor(props: Props) {
   }
   const slashRef = useRef<SlashState | null>(null)
   const [slash, setSlash] = useState<SlashState | null>(null)
-  const slashEntriesMemo = useCallback(() => slashEntries(lang), [lang])
+  const slashEntriesMemo = useCallback(() => slashEntries(lang, callouts), [lang, callouts])
+  // el teclado del editor se configura una vez: lee siempre la lista actual
+  const slashListRef = useRef(slashEntriesMemo)
+  slashListRef.current = slashEntriesMemo
   const setSlashState = useCallback((s: SlashState | null) => {
     slashRef.current = s
     setSlash(s)
@@ -145,8 +167,10 @@ export function NoteEditor(props: Props) {
         return
       }
       onStatus('saving')
+      // las propiedades solo viajan si se tocaron: si no, el disco manda
+      const fm = fmDirty.current ? (disk.current.frontmatter as Record<string, unknown>) : null
       fmDirty.current = false
-      await api.writeNote(path, disk.current.frontmatter, md)
+      await api.writeNote(path, fm, md)
       // la próxima comparación se hace contra lo recién escrito
       disk.current.md = md
       disk.current.source = openMarkdown(md).source
@@ -154,8 +178,9 @@ export function NoteEditor(props: Props) {
         dirty.current = false
         onStatus('saved')
       }
+      onSaved()
     },
-    [path, onStatus],
+    [path, onStatus, onSaved],
   )
 
   const runSave = useCallback(() => {
@@ -260,7 +285,7 @@ export function NoteEditor(props: Props) {
         if (!ed) return false
         const s = slashRef.current
         if (s) {
-          const filtered = filterSlash(slashEntriesMemo(), s.query)
+          const filtered = filterSlash(slashListRef.current(), s.query)
           if (event.key === 'ArrowDown' && filtered.length > 0) {
             setSlashState({ ...s, sel: (s.sel + 1) % filtered.length })
             return true
@@ -327,6 +352,8 @@ export function NoteEditor(props: Props) {
     const note = await api.readNote(path)
     const { doc, source } = openMarkdown(note.body)
     disk.current = { frontmatter: note.frontmatter, md: note.body, source }
+    setFrontmatter(note.frontmatter ?? {})
+    setKanbanBody(note.body)
     suppressUpdate.current = true
     editor.commands.setContent(doc as unknown as JSONContent)
     suppressUpdate.current = false
@@ -362,7 +389,14 @@ export function NoteEditor(props: Props) {
     ;(async () => {
       if (dirty.current) return
       const note = await api.readNote(path)
-      if (note.body === disk.current.md) return
+      if (note.body === disk.current.md) {
+        // solo cambiaron las propiedades (p. ej. desde una base de datos)
+        if (!fmDirty.current) {
+          disk.current.frontmatter = note.frontmatter
+          setFrontmatter(note.frontmatter ?? {})
+        }
+        return
+      }
       await loadFromDisk()
       onStatus('reloaded')
       window.setTimeout(() => onStatus('saved'), 2000)
@@ -469,6 +503,7 @@ export function NoteEditor(props: Props) {
       const added = Object.keys(frontmatter).filter((k) => !(k in current))
       if (added.length > 0) {
         disk.current.frontmatter = { ...current, ...Object.fromEntries(added.map((k) => [k, frontmatter[k]])) }
+        setFrontmatter(disk.current.frontmatter as Record<string, unknown>)
         fmDirty.current = true
       }
       const doc = parseMarkdown(body)
@@ -488,6 +523,38 @@ export function NoteEditor(props: Props) {
     })
   }, [editor, registerInsert, scheduleSave])
 
+  /** Cambio en el panel de propiedades: se guarda con el resto de la nota. */
+  const changeProps = useCallback(
+    (next: Record<string, unknown>) => {
+      disk.current.frontmatter = next
+      setFrontmatter(next)
+      fmDirty.current = true
+      if (!latestDoc.current && editor) latestDoc.current = editor.state.doc
+      scheduleSave()
+    },
+    [editor, scheduleSave],
+  )
+
+  /** El tablero escribe el cuerpo entero (solo cambian las líneas tocadas). */
+  const writeKanban = useCallback(
+    async (body: string) => {
+      try {
+        await flushNow()
+        onStatus('saving')
+        await api.writeNote(path, null, body)
+        await loadFromDisk()
+        onStatus('saved')
+        onSaved()
+      } catch (e) {
+        console.error('onyx: error guardando el tablero', e)
+        onStatus('dirty')
+      }
+    },
+    [path, flushNow, loadFromDisk, onStatus, onSaved],
+  )
+
+  const kanban = isKanban(frontmatter) && !asMarkdown && kanbanBody !== null
+
   editorActions.openTag = onOpenTag
 
   // fuente del autocompletado de [[ (una sola nota abierta a la vez)
@@ -497,13 +564,13 @@ export function NoteEditor(props: Props) {
   linkSource.emptyLabel = tr('suggest.empty')
 
   const env = useMemo<EditorEnv>(
-    () => ({ notePath: path, files, fileSet: new Set(files), lang, tr, openLink: onOpenLink }),
-    [path, files, lang, tr, onOpenLink],
+    () => ({ notePath: path, files, fileSet: new Set(files), lang, tr, openLink: onOpenLink, query, callouts }),
+    [path, files, lang, tr, onOpenLink, query, callouts],
   )
 
   return (
     <EditorEnvContext.Provider value={env}>
-      <div className={`editor-wrap ${ready ? 'is-ready' : ''}`} ref={wrapRef}>
+      <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
         <div className="editor-content">
           <input
             className="note-title-input"
@@ -522,11 +589,29 @@ export function NoteEditor(props: Props) {
             aria-label={tr('note.untitled')}
           />
           {titleError ? <p className="note-duplicate">{titleError}</p> : null}
-          <LinkedRefs path={path} seq={refsSeq} onOpen={onOpenNote} onChanged={onVaultTouched} tr={tr} />
-          <EditorContent editor={editor} />
-          {editor ? <FormatMenu editor={editor} tr={tr} /> : null}
+          {isKanban(frontmatter) ? (
+            <div className="kanban-switch">
+              <button type="button" className="btn-ghost btn-small" onClick={() => setAsMarkdown((x) => !x)}>
+                {asMarkdown ? `▦ ${tr('kanban.asBoard')}` : `≡ ${tr('kanban.asMarkdown')}`}
+              </button>
+            </div>
+          ) : (
+            <PropertiesPanel
+              frontmatter={frontmatter}
+              types={query.propertyTypes}
+              onChange={changeProps}
+              onSetType={onSetPropertyType}
+              tr={tr}
+            />
+          )}
+          {kanban ? null : <LinkedRefs path={path} seq={refsSeq} onOpen={onOpenNote} onChanged={onVaultTouched} tr={tr} />}
+          {kanban ? <KanbanView body={kanbanBody} onChange={writeKanban} onOpenLink={onOpenLink} tr={tr} /> : null}
+          <div style={kanban ? { display: 'none' } : undefined}>
+            <EditorContent editor={editor} />
+          </div>
+          {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>
-        <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />
+        {kanban ? null : <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />}
         {slash && editor ? (
           <SlashMenuView
             x={slash.x}

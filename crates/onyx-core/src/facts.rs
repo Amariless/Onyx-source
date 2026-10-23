@@ -52,12 +52,25 @@ pub struct TaskInfo {
     pub recurrence: Option<String>,
 }
 
+/// Un campo en línea de Dataview: `clave:: valor`, `[clave:: valor]` o `(clave:: valor)`.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, TS)]
+#[ts(export, export_to = "../../../packages/format/src/generated/")]
+pub struct InlineField {
+    pub key: String,
+    pub value: String,
+    pub line: u32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NoteFacts {
     pub links: Vec<FactLink>,
     /// Etiquetas sin `#`, sin duplicados (insensible a mayúsculas), en orden
     pub tags: Vec<String>,
     pub tasks: Vec<TaskInfo>,
+    /// Campos en línea de Dataview, en orden
+    pub fields: Vec<InlineField>,
+    /// Propiedades del frontmatter (para las consultas)
+    pub frontmatter: serde_json::Value,
 }
 
 /// Extrae los hechos de una nota. `body` es el cuerpo (sin frontmatter) y
@@ -131,9 +144,112 @@ pub fn extract(body: &str, frontmatter: &serde_json::Value) -> NoteFacts {
             task.line = i as u32;
             facts.tasks.push(task);
         }
+        for (key, value) in inline_fields(line) {
+            facts.fields.push(InlineField {
+                key,
+                value,
+                line: i as u32,
+            });
+        }
     }
     facts.tags = tags;
+    facts.frontmatter = frontmatter.clone();
     facts
+}
+
+// ── campos en línea (Dataview) ─────────────────────────────────────────────
+
+/// Clave válida de un campo: sin corchetes, paréntesis ni código; se quita el
+/// formato (`**Clave**:: valor`).
+fn field_key(raw: &str) -> Option<String> {
+    let key = raw.trim().trim_matches(['*', '_', '~']).trim();
+    let ok = !key.is_empty()
+        && key.chars().count() <= 100
+        && !key.contains(['[', ']', '(', ')', '`', ':', '>', '#'])
+        && !key.starts_with("http");
+    ok.then(|| key.to_string())
+}
+
+/// Campos de una línea de prosa. Los de corchetes (`[clave:: valor]`) pueden
+/// ir en cualquier parte; si no hay, la línea entera puede ser `clave:: valor`
+/// (también dentro de una viñeta, una tarea o una cita).
+pub fn inline_fields(line: &str) -> Vec<(String, String)> {
+    // el código inline no cuenta: se tapa con espacios conservando posiciones
+    let mut masked: Vec<u8> = line.as_bytes().to_vec();
+    let mut i = 0;
+    while i < masked.len() {
+        if masked[i] == b'`' {
+            let run = masked[i..].iter().take_while(|&&c| c == b'`').count();
+            let closing = "`".repeat(run);
+            if let Some(p) = line[i + run..].find(&closing) {
+                let end = i + run + p + run;
+                masked[i..end].fill(b' ');
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let text = String::from_utf8_lossy(&masked).into_owned();
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let (open, close) = match bytes[i] {
+            b'[' if bytes.get(i + 1) != Some(&b'[') => (b'[', b']'),
+            b'(' => (b'(', b')'),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let Some(sep) = text[i + 1..].find("::").map(|p| i + 1 + p) else {
+            break;
+        };
+        let Some(key) = field_key(&text[i + 1..sep]) else {
+            i += 1;
+            continue;
+        };
+        // el valor termina en el cierre que equilibra (admite `[[enlaces]]`)
+        let mut depth = 1;
+        let mut j = sep + 2;
+        while j < bytes.len() {
+            if bytes[j] == open {
+                depth += 1;
+            } else if bytes[j] == close {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if j >= bytes.len() {
+            i += 1;
+            continue;
+        }
+        out.push((key, line[sep + 2..j].trim().to_string()));
+        i = j + 1;
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    let body = line.trim_start_matches([' ', '\t', '>']);
+    let body = match task_parts(body) {
+        Some((_, _, rest)) => rest,
+        None => body
+            .strip_prefix(['-', '*', '+'])
+            .filter(|r| r.starts_with(' '))
+            .unwrap_or(body),
+    };
+    if let Some(sep) = body.find("::") {
+        if let Some(key) = field_key(&body[..sep]) {
+            if !body[..sep].contains("://") {
+                out.push((key, body[sep + 2..].trim().to_string()));
+            }
+        }
+    }
+    out
 }
 
 /// Clave con la que se buscan los enlaces que pueden apuntar a un archivo.
@@ -617,6 +733,28 @@ mod tests {
         let f = facts(md);
         assert_eq!(f.tags, vec!["si", "despues"]);
         assert!(f.tasks.is_empty());
+    }
+
+    #[test]
+    fn campos_en_linea_de_dataview() {
+        let body = "Autor:: Ana Pérez\n- **Estado**:: leído\n- [ ] Llamar [due:: 2026-10-30] y (prioridad:: alta)\nVer [enlace:: [[Nota|alias]]] aquí\n`código:: no`\nhttps://ejemplo.com::x\n```\nfalso:: dentro de código\n```\n> cita:: sí\n";
+        let f = extract(body, &serde_json::json!({}));
+        let got: Vec<(&str, &str, u32)> = f
+            .fields
+            .iter()
+            .map(|x| (x.key.as_str(), x.value.as_str(), x.line))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("Autor", "Ana Pérez", 0),
+                ("Estado", "leído", 1),
+                ("due", "2026-10-30", 2),
+                ("prioridad", "alta", 2),
+                ("enlace", "[[Nota|alias]]", 3),
+                ("cita", "sí", 9),
+            ]
+        );
     }
 
     #[test]

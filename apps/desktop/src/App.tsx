@@ -9,7 +9,10 @@ import {
   dateOfDailyNote,
   dirOf,
   expandTemplate,
+  frontmatterBlock,
   isoDate,
+  newBaseText,
+  newKanbanText,
   isTemplate,
   noteName,
   resolveVaultConfig,
@@ -18,12 +21,14 @@ import {
   type MoveOutcome,
   type NoteSummary,
   type PageNode,
+  type PropType,
   type ResolvedConfig,
   type TagCount,
   type TaskInfo,
 } from '@onyx/format'
 import { api, errorText, isCmdError, setVaultRoot, type VaultInfo } from './api'
 import { AssetsView } from './components/AssetsView'
+import { BasePage } from './components/BasePage'
 import { Calendar } from './components/Calendar'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { HistoryDialog } from './components/HistoryDialog'
@@ -35,6 +40,9 @@ import { TagView } from './components/TagView'
 import { TasksView } from './components/TasksView'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
+import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
+import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
+import type { QueryActions } from './queryData'
 
 const win = getCurrentWindow()
 
@@ -42,8 +50,16 @@ type Palette = 'notes' | 'commands' | 'templates-insert' | 'templates-new'
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('onyx.lang') as Lang) || detectLang())
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    localStorage.getItem('onyx.theme') === 'light' ? 'light' : 'dark',
+  const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
+  const theme = themeOf(appearance.theme).scheme
+  /** Claro/oscuro rápido (barra de estado, paleta): el tema Onyx de ese esquema. */
+  const setTheme = useCallback(
+    (next: 'dark' | 'light' | ((t: 'dark' | 'light') => 'dark' | 'light')) =>
+      setAppearance((a) => {
+        const scheme = typeof next === 'function' ? next(themeOf(a.theme).scheme) : next
+        return { ...a, theme: scheme === 'dark' ? 'onyx-dark' : 'onyx-light' }
+      }),
+    [],
   )
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -55,6 +71,8 @@ export function App() {
   const [config, setConfig] = useState<ResolvedConfig>(() => resolveVaultConfig(null, lang))
   /** Sube cada vez que el vault cambia: las vistas vuelven a pedir sus datos. */
   const [dataSeq, setDataSeq] = useState(0)
+  /** Sube con cada guardado propio: las consultas incrustadas se recalculan. */
+  const [savedSeq, setSavedSeq] = useState(0)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [view, setView] = useState<MainView>('note')
@@ -77,9 +95,9 @@ export function App() {
   selectedRef.current = selected
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('onyx.theme', theme)
-  }, [theme])
+    applyAppearance(appearance)
+    saveAppearance(appearance)
+  }, [appearance])
   useEffect(() => {
     localStorage.setItem('onyx.lang', lang)
     document.documentElement.lang = lang
@@ -99,6 +117,7 @@ export function App() {
   }, [])
 
   const rawConfig = useRef<Awaited<ReturnType<typeof api.readVaultConfig>> | null>(null)
+  const [callouts, setCallouts] = useState<CalloutType[]>([])
   const refreshConfig = useCallback(async () => {
     try {
       rawConfig.current = await api.readVaultConfig()
@@ -106,6 +125,15 @@ export function App() {
       rawConfig.current = null
     }
     setConfig(resolveVaultConfig(rawConfig.current, lang))
+    // callouts propios: los de Onyx mandan sobre los de los fragmentos de Obsidian
+    const own = configCallouts(rawConfig.current?.onyx?.callouts)
+    let fromCss: CalloutType[] = []
+    try {
+      fromCss = (await api.cssSnippets()).flatMap((s) => parseSnippetCallouts(s.css))
+    } catch {
+      fromCss = []
+    }
+    setCallouts([...own, ...fromCss.filter((c) => !own.some((o) => o.id === c.id))])
   }, [lang])
 
   useEffect(() => {
@@ -211,7 +239,7 @@ export function App() {
       if (!file) return
       const found = resolveWiki(from, file, files)
       if (found) {
-        if (found.toLowerCase().endsWith('.md')) await selectNote(found)
+        if (/\.(md|base)$/i.test(found)) await selectNote(found)
         return
       }
       await newNote(file.split('/').pop() ?? file)
@@ -442,6 +470,21 @@ export function App() {
     [config, refreshConfig, flash, tr, showError],
   )
 
+  const saveCallouts = useCallback(
+    async (list: CalloutType[]) => {
+      try {
+        await api.writeVaultConfig('onyx', {
+          callouts: list.map(({ id, icon, color, title }) => ({ id, icon, color, ...(title ? { title } : {}) })),
+        })
+        await refreshConfig()
+        flash(tr('settings.saved'))
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [refreshConfig, flash, tr, showError],
+  )
+
   // ── tareas ───────────────────────────────────────────────────────────
 
   /** Marca/desmarca una tarea desde la vista de tareas (edita solo su línea). */
@@ -458,7 +501,7 @@ export function App() {
           return
         }
         lines.splice(task.line, 1, ...toggleTaskLine(line, isoDate(new Date())))
-        await api.writeNote(task.path, note.frontmatter, lines.join('\n'))
+        await api.writeNote(task.path, null, lines.join('\n'))
         if (selectedRef.current === task.path) setReloadSeq((s) => s + 1)
         await refreshNotes()
       } catch (e) {
@@ -484,6 +527,99 @@ export function App() {
     },
     [flush],
   )
+
+  // ── bases de datos y consultas ───────────────────────────────────────
+
+  const bumpSaved = useCallback(() => setSavedSeq((s) => s + 1), [])
+
+  const propertyTypes = useMemo((): Record<string, string> => {
+    const obs = rawConfig.current?.types?.types
+    const onyx = rawConfig.current?.onyx?.propertyTypes
+    const pick = obs && typeof obs === 'object' ? obs : onyx && typeof onyx === 'object' ? onyx : {}
+    return Object.fromEntries(Object.entries(pick as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) as Record<
+      string,
+      string
+    >
+    // la configuración cruda cambia junto con `config`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config])
+
+  /** Tipo de una propiedad: en `.obsidian/types.json` si el vault lo usa; si no, en la config de Onyx. */
+  const setPropertyType = useCallback(
+    async (key: string, type: PropType) => {
+      try {
+        const next = { ...propertyTypes, [key]: type }
+        if (rawConfig.current?.types) await api.writeVaultConfig('types', { types: next })
+        else await api.writeVaultConfig('onyx', { propertyTypes: next })
+        await refreshConfig()
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [propertyTypes, refreshConfig, showError],
+  )
+
+  const queryActions = useMemo<QueryActions>(
+    () => ({
+      seq: dataSeq + savedSeq,
+      lang,
+      tr,
+      openNote: (p) => void selectNote(p),
+      toggleTask,
+      setProperty: async (path, key, value, remove = false) => {
+        try {
+          if (selectedRef.current === path) await flush()
+          await api.setProperty(path, key, value, remove)
+          if (selectedRef.current === path) setReloadSeq((s) => s + 1)
+          bumpSaved()
+        } catch (e) {
+          showError(e)
+        }
+      },
+      createNote: async (title, dir, frontmatter) => {
+        try {
+          const path = await api.createNote(title, tr('note.untitled'), dir, frontmatterBlock(frontmatter ?? {}))
+          await refreshNotes()
+          flash(tr('base.created', { name: noteName(path) }))
+          return path
+        } catch (e) {
+          showError(e)
+          return null
+        }
+      },
+      propertyTypes,
+      readText: (path) => api.readText(path),
+      writeText: async (path, text) => {
+        try {
+          await api.writeText(path, text)
+          bumpSaved()
+        } catch (e) {
+          showError(e)
+        }
+      },
+    }),
+    [dataSeq, savedSeq, lang, tr, selectNote, toggleTask, flush, bumpSaved, showError, refreshNotes, flash, propertyTypes],
+  )
+
+  /** Base de datos nueva (`.base`, formato de Obsidian Bases). */
+  const newBase = useCallback(
+    async (dir = '') => {
+      try {
+        const path = await api.createFile(tr('base.untitled'), tr('base.untitled'), dir, 'base', newBaseText(tr('base.defaultView'), dir || undefined))
+        await refreshNotes()
+        await selectNote(path)
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [tr, refreshNotes, selectNote, showError],
+  )
+
+  /** Tablero Kanban nuevo (formato del plugin Kanban). */
+  const newKanban = useCallback(async () => {
+    const lanes = [tr('kanban.todo'), tr('kanban.doing'), tr('kanban.done')]
+    await newNote(tr('kanban.untitled'), '', newKanbanText(lanes, lanes[2]))
+  }, [tr, newNote])
 
   // Búsqueda (FTS5 por prefijo en el núcleo) con debounce; sin query, el árbol.
   const [searchResults, setSearchResults] = useState<SidebarItem[] | null>(null)
@@ -522,7 +658,14 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [newNote, openDaily])
 
-  const tree = useMemo(() => buildPageTree(notes.map((n) => n.path)), [notes])
+  const tree = useMemo(
+    () =>
+      buildPageTree([
+        ...notes.map((n) => n.path),
+        ...files.filter((f) => /\.base$/i.test(f) && !f.startsWith('_onyx/')),
+      ]),
+    [notes, files],
+  )
 
   const later = (fn: () => void) => () => setTimeout(fn)
   const commands: PaletteCommand[] = [
@@ -540,6 +683,8 @@ export function App() {
     { id: 'tasks', label: tr('cmd.tasks'), run: () => void openView('tasks') },
     { id: 'assets', label: tr('cmd.assets'), run: () => void openView('assets') },
     { id: 'newFromTemplate', label: tr('cmd.newFromTemplate'), run: later(() => setPalette('templates-new')) },
+    { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
+    { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
     { id: 'theme', label: tr('cmd.toggleTheme'), run: () => setTheme((x) => (x === 'dark' ? 'light' : 'dark')) },
     { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => (l === 'es' ? 'en' : 'es')) },
     { id: 'settings', label: tr('cmd.settings'), run: () => setShowSettings(true) },
@@ -611,6 +756,17 @@ export function App() {
         </div>
       )
     }
+    if (/\.base$/i.test(selected)) {
+      return (
+        <BasePage
+          key={selected}
+          path={selected}
+          reloadSeq={reloadSeq}
+          q={queryActions}
+          onRename={(title) => renameNote(selected, title)}
+        />
+      )
+    }
     return (
       <NoteEditor
         key={selected}
@@ -628,6 +784,10 @@ export function App() {
         onOpenNote={(p) => void selectNote(p)}
         onOpenTag={(tag) => void openTag(tag)}
         onVaultTouched={() => void refreshNotes()}
+        onSaved={bumpSaved}
+        query={queryActions}
+        onSetPropertyType={(key, type) => void setPropertyType(key, type)}
+        callouts={callouts}
       />
     )
   }
@@ -690,8 +850,10 @@ export function App() {
         <SettingsMenu
           lang={lang}
           onLang={setLang}
-          theme={theme}
-          onTheme={setTheme}
+          appearance={appearance}
+          onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
+          callouts={callouts}
+          onSaveCallouts={(list) => void saveCallouts(list)}
           vaultRoot={vault.root}
           onChangeVault={chooseVault}
           onClose={() => setShowSettings(false)}

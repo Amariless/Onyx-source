@@ -14,8 +14,8 @@ use onyx_core::facts::{self, NoteFacts, TaskInfo};
 use onyx_core::history::{History, Snapshot};
 use onyx_core::links::{resolve_markdown, resolve_wiki};
 use onyx_core::{
-    is_hidden_rel, is_note, note_title, text::plain_text, ChangedNotes, MoveOutcome, NoteContent,
-    NoteSummary, Vault, VaultError,
+    is_hidden_rel, is_note, is_text_file, note_title, text::plain_text, ChangedNotes, MoveOutcome,
+    NoteContent, NoteSummary, Vault, VaultError,
 };
 use onyx_search::{FileStamp, LinkRow, SearchHit, SearchIndex, TagCount};
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
@@ -76,6 +76,53 @@ pub struct AssetUsage {
     pub used_by: Vec<String>,
 }
 
+/// Lo que las consultas (Bases, Dataview) saben de un archivo del vault.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct NoteRecord {
+    pub path: String,
+    /// Tamaño en bytes
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Creación y última modificación (ms desde 1970)
+    #[ts(type = "number")]
+    pub ctime: i64,
+    #[ts(type = "number")]
+    pub mtime: i64,
+    #[ts(type = "Record<string, unknown>")]
+    pub frontmatter: serde_json::Value,
+    /// Campos en línea de Dataview (`clave:: valor`)
+    pub fields: Vec<RecordField>,
+    pub tags: Vec<String>,
+    pub links: Vec<RecordLink>,
+}
+
+/// Un campo en línea de Dataview: `clave:: valor`, `[clave:: valor]` o `(clave:: valor)`.
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct RecordField {
+    pub key: String,
+    pub value: String,
+    pub line: u32,
+}
+
+/// Enlace saliente ya resuelto (`path` es null si no existe).
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct RecordLink {
+    pub target: String,
+    pub path: Option<String>,
+    pub embed: bool,
+}
+
+/// Un fragmento CSS activo de Obsidian (`.obsidian/snippets/*.css`).
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct CssSnippet {
+    pub name: String,
+    pub css: String,
+}
+
 /// Configuración del vault leída de sus archivos: la propia de Onyx
 /// (`_onyx/config.json`) y la de Obsidian (diario, plantillas, Templater).
 #[derive(Serialize, Clone, Debug, TS)]
@@ -89,6 +136,12 @@ pub struct VaultConfig {
     pub templates: Option<serde_json::Value>,
     #[ts(type = "Record<string, unknown> | null")]
     pub templater: Option<serde_json::Value>,
+    /// Tipos de propiedades de Obsidian (`.obsidian/types.json`)
+    #[ts(type = "Record<string, unknown> | null")]
+    pub types: Option<serde_json::Value>,
+    /// Apariencia de Obsidian (fragmentos CSS activos…)
+    #[ts(type = "Record<string, unknown> | null")]
+    pub appearance: Option<serde_json::Value>,
 }
 
 /// Archivo de configuración para cada clave de `VaultConfig`.
@@ -98,6 +151,8 @@ fn config_file(kind: &str) -> Option<&'static str> {
         "daily_notes" => Some(".obsidian/daily-notes.json"),
         "templates" => Some(".obsidian/templates.json"),
         "templater" => Some(".obsidian/plugins/templater-obsidian/data.json"),
+        "types" => Some(".obsidian/types.json"),
+        "appearance" => Some(".obsidian/appearance.json"),
         _ => None,
     }
 }
@@ -352,12 +407,15 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
             let mut changed = Vec::new();
             for rel in rels {
                 let path = session.vault.root().join(&rel);
-                if !is_note(&path) {
+                let note = is_note(&path);
+                if !note && !is_text_file(&path) {
                     changed.push(rel); // adjuntos: la UI refresca vistas previas
                     continue;
                 }
                 if !path.exists() {
-                    session.unindex(&rel);
+                    if note {
+                        session.unindex(&rel);
+                    }
                     changed.push(rel);
                     continue;
                 }
@@ -371,7 +429,9 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
                     continue;
                 }
                 drop(writes);
-                session.index_note(&rel);
+                if note {
+                    session.index_note(&rel);
+                }
                 changed.push(rel);
             }
             if !changed.is_empty() {
@@ -475,12 +535,12 @@ async fn read_note(state: State<'_, AppState>, path: String) -> CmdResult<NoteCo
 async fn write_note(
     state: State<'_, AppState>,
     path: String,
-    frontmatter: serde_json::Value,
+    frontmatter: Option<serde_json::Value>,
     body: String,
 ) -> CmdResult<()> {
     let s = state.current()?;
     blocking(move || {
-        if let Some(previous) = s.vault.write_note(&path, &frontmatter, &body)? {
+        if let Some(previous) = s.vault.write_note(&path, frontmatter.as_ref(), &body)? {
             s.keep_previous(&path, &previous);
             s.remember_write(&path);
             s.index_note(&path);
@@ -786,7 +846,7 @@ async fn link_mention(
             format!("[[{name}|{found}]]")
         };
         let body = format!("{}{link}{}", &note.body[..start], &note.body[end..]);
-        if let Some(previous) = s.vault.write_note(&src, &note.frontmatter, &body)? {
+        if let Some(previous) = s.vault.write_note(&src, None, &body)? {
             s.keep_previous(&src, &previous);
             s.remember_write(&src);
             s.index_note(&src);
@@ -823,10 +883,10 @@ async fn asset_library(state: State<'_, AppState>) -> CmdResult<Vec<AssetUsage>>
         let set: HashSet<&str> = files.iter().map(String::as_str).collect();
         let mut out = Vec::new();
         let config = config_file("onyx").unwrap_or_default();
-        for path in files
-            .iter()
-            .filter(|f| !is_note(std::path::Path::new(f)) && f.as_str() != config)
-        {
+        for path in files.iter().filter(|f| {
+            let p = std::path::Path::new(f);
+            !is_note(p) && !is_text_file(p) && f.as_str() != config
+        }) {
             let name = onyx_core::links::base_name(path).to_string();
             let size = fs::metadata(s.vault.root().join(path)).map_or(0, |m| m.len());
             let mut used_by: Vec<String> = s
@@ -876,6 +936,8 @@ async fn read_vault_config(state: State<'_, AppState>) -> CmdResult<VaultConfig>
             daily_notes: read("daily_notes"),
             templates: read("templates"),
             templater: read("templater"),
+            types: read("types"),
+            appearance: read("appearance"),
         })
     })
     .await
@@ -890,12 +952,182 @@ async fn write_vault_config(
 ) -> CmdResult<()> {
     let s = state.current()?;
     blocking(move || {
-        let Some(file) = config_file(&kind).filter(|_| kind != "templater") else {
+        let writable = ["onyx", "daily_notes", "templates", "types"];
+        let Some(file) = config_file(&kind).filter(|_| writable.contains(&kind.as_str())) else {
             return Err(anyhow!(VaultError::InvalidPath(kind)));
         };
         s.vault.merge_json(file, &patch)?;
         s.remember_write(file);
         Ok(())
+    })
+    .await
+}
+
+/// Todos los archivos del vault con sus propiedades, etiquetas y enlaces
+/// resueltos: la materia prima de las bases de datos y las consultas.
+#[tauri::command]
+async fn note_records(state: State<'_, AppState>) -> CmdResult<Vec<NoteRecord>> {
+    let s = state.current()?;
+    blocking(move || {
+        let files = s.files();
+        let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let (notes, links) = {
+            let idx = s.index.lock().unwrap();
+            (idx.records()?, idx.all_links()?)
+        };
+        let mut by_path: HashMap<String, onyx_search::IndexedNote> =
+            notes.into_iter().map(|n| (n.path.clone(), n)).collect();
+        let mut links_by: HashMap<String, Vec<RecordLink>> = HashMap::new();
+        for row in &links {
+            let path = s.resolve_row(row, &files, &set);
+            links_by
+                .entry(row.src.clone())
+                .or_default()
+                .push(RecordLink {
+                    target: row.target.clone(),
+                    path,
+                    embed: row.kind == "embed" || row.kind == "image",
+                });
+        }
+        let ms = |t: Option<SystemTime>| {
+            t.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as i64)
+        };
+        let config = config_file("onyx").unwrap_or_default();
+        let mut out = Vec::with_capacity(files.len());
+        for path in files.iter().filter(|f| f.as_str() != config) {
+            let meta = fs::metadata(s.vault.root().join(path)).ok();
+            let mtime = ms(meta.as_ref().and_then(|m| m.modified().ok()));
+            let ctime = ms(meta.as_ref().and_then(|m| m.created().ok()));
+            let note = by_path.remove(path);
+            let (frontmatter, fields, tags) = match note {
+                Some(n) => (
+                    n.frontmatter,
+                    n.fields
+                        .into_iter()
+                        .map(|f| RecordField {
+                            key: f.key,
+                            value: f.value,
+                            line: f.line,
+                        })
+                        .collect(),
+                    n.tags,
+                ),
+                None => (serde_json::Value::Null, Vec::new(), Vec::new()),
+            };
+            out.push(NoteRecord {
+                path: path.clone(),
+                size: meta.as_ref().map_or(0, |m| m.len()),
+                ctime: if ctime == 0 { mtime } else { ctime },
+                mtime,
+                frontmatter: if frontmatter.is_object() {
+                    frontmatter
+                } else {
+                    serde_json::json!({})
+                },
+                fields,
+                tags,
+                links: links_by.remove(path).unwrap_or_default(),
+            });
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// Cambia (o quita) una propiedad del frontmatter de una nota.
+#[tauri::command]
+async fn set_property(
+    state: State<'_, AppState>,
+    path: String,
+    key: String,
+    value: Option<serde_json::Value>,
+    remove: Option<bool>,
+) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        let value = (!remove.unwrap_or(false)).then(|| value.unwrap_or(serde_json::Value::Null));
+        if let Some(previous) = s.vault.set_property(&path, &key, value.as_ref())? {
+            s.keep_previous(&path, &previous);
+            s.remember_write(&path);
+            s.index_note(&path);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Escribe un archivo de texto que no es una nota (bases `.base`).
+#[tauri::command]
+async fn write_text(state: State<'_, AppState>, path: String, content: String) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        let existed = s.vault.resolve(&path)?.exists();
+        if let Some(previous) = s.vault.write_text(&path, &content)? {
+            s.keep_previous(&path, &previous);
+        }
+        s.remember_write(&path);
+        if !existed {
+            s.refresh_files();
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Crea un archivo nuevo (`md` o `base`) cuyo nombre es el título.
+#[tauri::command]
+async fn create_file(
+    state: State<'_, AppState>,
+    dir: String,
+    title: String,
+    fallback: String,
+    ext: String,
+    content: Option<String>,
+) -> CmdResult<String> {
+    let s = state.current()?;
+    blocking(move || {
+        let rel = s.vault.create_file(
+            &dir,
+            &title,
+            &fallback,
+            &ext,
+            content.as_deref().unwrap_or(""),
+        )?;
+        s.remember_write(&rel);
+        s.refresh_files();
+        if is_note(std::path::Path::new(&rel)) {
+            s.index_note(&rel);
+        }
+        Ok(rel)
+    })
+    .await
+}
+
+/// Fragmentos CSS activos de Obsidian (para leer sus callouts personalizados).
+#[tauri::command]
+async fn css_snippets(state: State<'_, AppState>) -> CmdResult<Vec<CssSnippet>> {
+    let s = state.current()?;
+    blocking(move || {
+        let enabled = s
+            .vault
+            .read_json(".obsidian/appearance.json")
+            .and_then(|a| a.get("enabledCssSnippets").cloned())
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for name in enabled.iter().filter_map(|v| v.as_str()) {
+            if name.contains(['/', '\\']) || name.starts_with('.') {
+                continue;
+            }
+            if let Ok(css) = s.vault.read_raw(&format!(".obsidian/snippets/{name}.css")) {
+                out.push(CssSnippet {
+                    name: name.to_string(),
+                    css,
+                });
+            }
+        }
+        Ok(out)
     })
     .await
 }
@@ -942,7 +1174,12 @@ pub fn run() {
             read_text,
             parse_frontmatter,
             read_vault_config,
-            write_vault_config
+            write_vault_config,
+            note_records,
+            set_property,
+            write_text,
+            create_file,
+            css_snippets
         ])
         .run(tauri::generate_context!())
         .expect("error ejecutando Onyx");
@@ -967,5 +1204,7 @@ mod tests {
         MentionHit::export_all().unwrap();
         AssetUsage::export_all().unwrap();
         VaultConfig::export_all().unwrap();
+        NoteRecord::export_all().unwrap();
+        CssSnippet::export_all().unwrap();
     }
 }

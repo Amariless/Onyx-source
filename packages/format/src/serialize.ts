@@ -276,7 +276,19 @@ function stringify(tree: Root, markers: Markers): string {
     proc = makeProcessor(markers)
     processors.set(id, proc)
   }
-  return proc.stringify(tree)
+  const out = proc.stringify(tree)
+  return out.includes('[!') ? tightCallouts(out) : out
+}
+
+/**
+ * Callouts como los escribe Obsidian: el contenido va justo debajo de la
+ * línea `> [!tipo] Título`, sin la línea `>` vacía que pone remark entre el
+ * marcador y el primer bloque.
+ */
+function tightCallouts(md: string): string {
+  return md.replace(/^((?:> ?)*> )(\[![^\]\n]+\][^\n]*)\n((?:> ?)*>)[ \t]*\n/gm, (all, prefix: string, marker: string, blank: string) =>
+    blank === prefix.trimEnd() ? `${prefix}${marker}\n` : all,
+  )
 }
 
 const raw = (value: string) => ({ type: 'html', value }) as RootContent & BlockContent & PhrasingContent

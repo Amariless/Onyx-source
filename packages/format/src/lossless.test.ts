@@ -147,6 +147,15 @@ describe('Markdown de Obsidian → nodos visuales', () => {
     expect(c?.attrs).toEqual({ variant: 'faq', fold: '-', title: 'Pregunta' })
     expect(serializeMarkdown(parseMarkdown('> [!faq]- Pregunta\n> respuesta'))).toContain('[!faq]- Pregunta')
   })
+
+  it('el contenido del callout va pegado a su marcador (como Obsidian)', () => {
+    const doc = parseMarkdown('> [!receta] Tortilla\n> Huevos y patatas.\n>\n> - sal\n')
+    const c = doc.content[0]!
+    const edited = { ...doc, content: [{ ...c, attrs: { ...c.attrs, variant: 'warning' } }] }
+    expect(serializeMarkdown(edited)).toBe('> [!warning] Tortilla\n> Huevos y patatas.\n>\n> - sal\n')
+    const nested = parseMarkdown('> [!note] Fuera\n> > [!tip] Dentro\n> > texto\n')
+    expect(serializeMarkdown(nested)).toBe('> [!note] Fuera\n> > [!tip] Dentro\n> > texto\n')
+  })
 })
 
 describe('diff mínimo', () => {

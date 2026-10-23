@@ -174,7 +174,9 @@ export function Sidebar(props: Props) {
             title={node.path ?? node.folder ?? ''}
           >
             {dirtyPaths.has(node.path ?? '') ? <span className="dirty-dot" title={tr('status.dirty')} /> : null}
-            <span className="tree-icon">{node.path ? (hasChildren ? '📑' : '📄') : '📁'}</span>
+            <span className="tree-icon">
+              {node.path ? (/\.base$/i.test(node.path) ? '▦' : hasChildren ? '📑' : '📄') : '📁'}
+            </span>
             <span className="tree-name">{node.name}</span>
           </button>
           <span className="tree-actions">

@@ -5,6 +5,8 @@ import {
   resolveFrom,
   type AssetUsage,
   type Backlink,
+  type CssSnippet,
+  type NoteRecord,
   type ChangedNotes,
   type MentionHit,
   type TagCount,
@@ -74,8 +76,20 @@ export const api = {
   listNotes: () => invoke<NoteSummary[]>('list_notes'),
   listFiles: () => invoke<string[]>('list_files'),
   readNote: (path: string) => invoke<NoteContent>('read_note', { path }),
-  writeNote: (path: string, frontmatter: unknown, body: string) =>
+  /** Escribe el cuerpo; `frontmatter: null` conserva las propiedades de disco tal cual. */
+  writeNote: (path: string, frontmatter: Record<string, unknown> | null, body: string) =>
     invoke<void>('write_note', { path, frontmatter, body }),
+  /** Cambia (o quita) una propiedad sin tocar el resto de la nota. */
+  setProperty: (path: string, key: string, value: unknown, remove = false) =>
+    invoke<void>('set_property', { path, key, value, remove }),
+  /** Escribe un archivo de texto que no es nota (bases `.base`). */
+  writeText: (path: string, content: string) => invoke<void>('write_text', { path, content }),
+  /** Crea un archivo (`md` o `base`) cuyo nombre es el título. */
+  createFile: (title: string, fallback: string, dir: string, ext: 'md' | 'base', content = '') =>
+    invoke<string>('create_file', { dir, title, fallback, ext, content }),
+  /** Archivos del vault con propiedades, etiquetas y enlaces (para las consultas). */
+  noteRecords: () => invoke<NoteRecord[]>('note_records'),
+  cssSnippets: () => invoke<CssSnippet[]>('css_snippets'),
   /** Crea una nota (vacía o con `content`) cuyo nombre de archivo es el título. */
   createNote: (title: string, fallback: string, dir = '', content?: string) =>
     invoke<string>('create_note', { dir, title, fallback, content: content ?? null }),
@@ -120,7 +134,7 @@ export const api = {
   readText: (path: string) => invoke<string>('read_text', { path }),
   parseFrontmatter: (raw: string) => invoke<NoteContent>('parse_frontmatter', { raw }),
   readVaultConfig: () => invoke<VaultConfig>('read_vault_config'),
-  writeVaultConfig: (kind: 'onyx' | 'daily_notes' | 'templates', patch: Record<string, unknown>) =>
+  writeVaultConfig: (kind: 'onyx' | 'daily_notes' | 'templates' | 'types', patch: Record<string, unknown>) =>
     invoke<void>('write_vault_config', { kind, patch }),
 
   listSnapshots: (path: string) => invoke<Snapshot[]>('list_snapshots', { path }),

@@ -8,7 +8,7 @@
  * regulares aproximadas: el de verdad está en Rust (onyx-core/facts.rs).
  */
 import { mockConvertFileSrc, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
-import { addDays, isoDate, parseTaskLine, parseTaskMeta, resolveWiki } from '@onyx/format'
+import { addDays, frontmatterBlock, isoDate, parseTaskLine, parseTaskMeta, parseYamlObject, resolveWiki } from '@onyx/format'
 
 const fixtures = import.meta.glob('../../../packages/format/fixtures/vault/*.md', {
   query: '?raw',
@@ -49,6 +49,47 @@ files.set(
 files.set('Plantillas/Reunión.md', '---\ntipo: reunión\n---\n## Reunión del {{date:D/M/YYYY}}\n\nAsistentes: \n\n- [ ] Enviar el acta 📅 {{date}}\n')
 files.set(`Diario/${day(-1)}.md`, `# Ayer\n\nNada especial. Mencioné el Proyecto Onyx.\n`)
 files.set('_onyx/assets/images/foto.png', '')
+// fase 3: propiedades, bases de datos, consultas, Kanban y callouts propios
+files.set('Libros/Dune.md', '---\nautor: Frank Herbert\nestado: leído\npaginas: 600\nnota: 9\nleido: 2026-03-14\ntags:\n  - libro\n  - scifi\n---\n\nUn clásico. Valoración:: excelente\n')
+files.set('Libros/Neuromante.md', '---\nautor: William Gibson\nestado: pendiente\npaginas: 300\ntags: [libro]\n---\n\n- [ ] Comprarlo 📅 ' + day(2) + '\n')
+files.set('Libros/Solaris.md', '---\nautor: Stanisław Lem\nestado: leyendo\npaginas: 220\nnota: 8\ntags: [libro]\n---\n\nVoy por la mitad. [prestado:: Ana]\n')
+files.set(
+  'Biblioteca.base',
+  '# Mis libros\nfilters:\n  and:\n    - file.hasTag("libro")\nformulas:\n  paginas_dia: paginas / 30\nproperties:\n  note.estado:\n    displayName: Estado\nviews:\n  - type: table\n    name: Todos\n    order:\n      - file.name\n      - autor\n      - estado\n      - paginas\n      - nota\n    sort:\n      - property: paginas\n        direction: DESC\n  - type: cards\n    name: Galería\n    order:\n      - file.name\n      - autor\n',
+)
+files.set(
+  'Panel.md',
+  [
+    '# Panel',
+    '',
+    'Libros que no he terminado:',
+    '',
+    '```dataview',
+    'TABLE autor AS "Autor", paginas',
+    'FROM #libro',
+    'WHERE estado != "leído"',
+    'SORT paginas DESC',
+    '```',
+    '',
+    '```tasks',
+    'not done',
+    'due before in 7 days',
+    'sort by due',
+    '```',
+    '',
+    '![[Biblioteca.base]]',
+    '',
+    '> [!receta] Tortilla',
+    '> Huevos y patatas.',
+    '',
+  ].join('\n'),
+)
+files.set(
+  'Tablero.md',
+  '---\n\nkanban-plugin: basic\n\n---\n\n## Pendiente\n\n- [ ] Escribir el capítulo 2\n- [ ] Revisar [[Otra nota]]\n\n## En curso\n\n- [ ] Diseñar la portada #idea\n\n## Hecho\n\n**Complete**\n- [x] Capítulo 1\n\n\n%% kanban:settings\n```\n{"kanban-plugin":"basic"}\n```\n%%',
+)
+files.set('.obsidian/appearance.json', JSON.stringify({ enabledCssSnippets: ['callouts'] }))
+files.set('.obsidian/snippets/callouts.css', '.callout[data-callout="receta"] {\n  --callout-color: 232, 89, 12;\n  --callout-icon: lucide-chef-hat;\n}\n')
 files.set('_onyx/assets/docs/viejo.pdf', '')
 
 const writes: { path: string; body: string }[] = []
@@ -60,22 +101,16 @@ function split(raw: string) {
   return m ? { header: m[0], body: raw.slice(m[0].length) } : { header: '', body: raw }
 }
 
-/** YAML mínimo `clave: valor` / `clave: [a, b]` (suficiente para el simulador). */
+/** Frontmatter de una cabecera `---…---` (el de verdad lo lee Rust con serde_yaml). */
 function yaml(header: string): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const line of header.split('\n')) {
-    const m = /^(\w[\w-]*):\s*(.*)$/.exec(line.trim())
-    if (!m) continue
-    const v = m[2].trim()
-    out[m[1]] = v.startsWith('[') ? v.slice(1, -1).split(',').map((x) => x.trim()) : v
-  }
+  const inner = header.replace(/^---\r?\n/, '').replace(/\r?\n---[\s\S]*$/, '')
+  const out = parseYamlObject(inner)
+  // como serde_yaml → JSON: las fechas quedan como texto
+  for (const [k, v] of Object.entries(out)) if (v instanceof Date) out[k] = v.toISOString().slice(0, 10)
   return out
 }
 
-function toYaml(fm: Record<string, unknown>): string {
-  const lines = Object.entries(fm).map(([k, v]) => `${k}: ${Array.isArray(v) ? `[${v.join(', ')}]` : String(v)}`)
-  return lines.length ? `---\n${lines.join('\n')}\n---\n\n` : ''
-}
+const toYaml = frontmatterBlock
 
 const title = (p: string) => p.split('/').pop()!.replace(/\.md$/, '')
 const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
@@ -199,7 +234,7 @@ mockIPC(
         }
         case 'write_note': {
           const { header } = split(files.get(a.path) ?? '')
-          const same = JSON.stringify(yaml(header)) === JSON.stringify(a.frontmatter ?? {})
+          const same = a.frontmatter === null || JSON.stringify(yaml(header)) === JSON.stringify(a.frontmatter ?? {})
           files.set(a.path, (same ? header : toYaml(a.frontmatter ?? {})) + a.body)
           writes.push({ path: a.path, body: a.body })
           console.info('[mock] write_note', a.path)
@@ -219,7 +254,8 @@ mockIPC(
           return `.trash/${a.path}`
         }
         case 'rename_note': {
-          const next = `${dirOf(a.path) ? `${dirOf(a.path)}/` : ''}${a.newTitle}.md`
+          const ext = a.path.endsWith('.base') ? 'base' : 'md'
+          const next = `${dirOf(a.path) ? `${dirOf(a.path)}/` : ''}${a.newTitle}.${ext}`
           if (files.has(next) && next.toLowerCase() !== a.path.toLowerCase()) return err('exists', next)
           return applyMoves(pageMoves(a.path, next))
         }
@@ -280,7 +316,7 @@ mockIPC(
           return notes().flatMap(tasksOf)
         case 'asset_library':
           return [...files.keys()]
-            .filter((p) => !isNote(p) && !p.startsWith('.') && p !== '_onyx/config.json')
+            .filter((p) => !isNote(p) && !p.endsWith('.base') && !p.startsWith('.') && p !== '_onyx/config.json')
             .map((p) => {
               const name = p.split('/').pop()!
               const used_by = notes().filter((n) => linksOf(n).some((l) => resolves(n, l) === p))
@@ -294,10 +330,75 @@ mockIPC(
             daily_notes: read('.obsidian/daily-notes.json'),
             templates: read('.obsidian/templates.json'),
             templater: null,
+            types: read('.obsidian/types.json'),
+            appearance: read('.obsidian/appearance.json'),
           }
         }
+        case 'css_snippets': {
+          const enabled: string[] = files.has('.obsidian/appearance.json')
+            ? (JSON.parse(files.get('.obsidian/appearance.json')!).enabledCssSnippets ?? [])
+            : []
+          return enabled.filter((n) => files.has(`.obsidian/snippets/${n}.css`)).map((name) => ({ name, css: files.get(`.obsidian/snippets/${name}.css`)! }))
+        }
+        case 'note_records':
+          return [...files.keys()]
+            .filter((f) => !f.startsWith('.') && f !== '_onyx/config.json')
+            .sort()
+            .map((path) => {
+              const note = isNote(path)
+              const { header, body } = split(files.get(path) ?? '')
+              const fields: { key: string; value: string; line: number }[] = []
+              if (note) {
+                body.split('\n').forEach((line, i) => {
+                  const inline = [...line.matchAll(/[[(]([^[\]()]+?)::\s*([^\])]*)[\])]/g)]
+                  if (inline.length) for (const m of inline) fields.push({ key: m[1].trim(), value: m[2].trim(), line: i })
+                  else {
+                    const m = /^(?:[-*+]\s+)?([^:[\]()`#]+?)::\s*(.*)$/.exec(line.replace(/^.*?([\p{L}][\p{L}\s]*::)/u, '$1'))
+                    if (m) fields.push({ key: m[1].trim(), value: m[2].trim(), line: i })
+                  }
+                })
+              }
+              return {
+                path,
+                size: (files.get(path) ?? '').length,
+                ctime: Date.now() - 86400000 * 30,
+                mtime: Date.now() - 86400000 * (path.length % 7),
+                frontmatter: note ? yaml(header) : {},
+                fields,
+                tags: note ? tagsOf(path) : [],
+                links: note
+                  ? linksOf(path).map((l) => ({ target: l.target, path: resolves(path, l), embed: /!\[/.test(split(files.get(path)!).body.split('\n')[l.line]) }))
+                  : [],
+              }
+            })
+        case 'set_property': {
+          const { header, body } = split(files.get(a.path) ?? '')
+          const fm = yaml(header)
+          if (a.remove) delete fm[a.key]
+          else fm[a.key] = a.value
+          files.set(a.path, toYaml(fm) + body)
+          writes.push({ path: a.path, body: `${a.key}=${JSON.stringify(a.value)}` })
+          return null
+        }
+        case 'write_text':
+          files.set(a.path, a.content)
+          writes.push({ path: a.path, body: a.content })
+          return null
+        case 'create_file': {
+          const base = (a.title || a.fallback).replace(/[\\/:*?"<>|#^[\]]/g, ' ').trim()
+          const dir = a.dir ? `${a.dir}/` : ''
+          let name = `${dir}${base}.${a.ext}`
+          for (let n = 1; files.has(name); n++) name = `${dir}${base} ${n}.${a.ext}`
+          files.set(name, a.content ?? '')
+          return name
+        }
         case 'write_vault_config': {
-          const file = { onyx: '_onyx/config.json', daily_notes: '.obsidian/daily-notes.json', templates: '.obsidian/templates.json' }[
+          const file = {
+            onyx: '_onyx/config.json',
+            daily_notes: '.obsidian/daily-notes.json',
+            templates: '.obsidian/templates.json',
+            types: '.obsidian/types.json',
+          }[
             a.kind as 'onyx'
           ]
           const current = files.has(file) ? JSON.parse(files.get(file)!) : {}
