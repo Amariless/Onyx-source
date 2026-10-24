@@ -49,3 +49,19 @@ describe('grafo', () => {
     expect(solo.nodes.map((n) => n.id)).toEqual(['Sola.md'])
   })
 })
+
+describe('grafo: dirección y subpáginas', () => {
+  it('cada arista sabe quién enlaza a quién', () => {
+    const g = buildGraph(records, base)
+    const ab = g.links.find((l) => [l.source, l.target].sort().join() === 'A.md,B.md')!
+    expect(ab.both).toBe(true)
+    const cd = g.links.find((l) => l.source === 'C.md')!
+    expect(cd).toMatchObject({ target: 'D.md', both: false })
+  })
+  it('una página se une con sus subpáginas aunque no las enlace', () => {
+    const recs = [rec('Unity C#.md'), rec('Unity C#/Matemáticas.md'), rec('Unity C#/Paradigmas.md')]
+    expect(buildGraph(recs, base).links).toHaveLength(0)
+    const g = buildGraph(recs, { ...base, subpages: true })
+    expect(g.links.map((l) => `${l.source}>${l.target}`).sort()).toEqual(['Unity C#.md>Unity C#/Matemáticas.md', 'Unity C#.md>Unity C#/Paradigmas.md'])
+  })
+})

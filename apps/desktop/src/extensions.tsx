@@ -8,10 +8,10 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { DOMSerializer } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
-import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
+import { BG_COLORS, baseName, COLOR_NAMES, fileKind, noteName, resolveFrom, resolveWiki, splitWikiTarget, TEXT_COLORS, type ColorName } from '@onyx/format'
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { createPortal } from 'react-dom'
-import { BUILTIN_CALLOUTS } from './callouts'
+import { asideColor, asideVariant, BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
 import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
 import { Transclusion } from './components/Transclusion'
@@ -19,6 +19,7 @@ import { useEditorEnv } from './editorEnv'
 import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from './specialBlocks'
 import { usePlugins } from './plugins/host'
 import { PageGlyph } from './icons'
+import { editorActions } from './editorActions'
 import { PluginBlockView } from './plugins/PluginBlock'
 import { webEmbedOf } from './webEmbed'
 import { AudioPlayer } from './components/AudioPlayer'
@@ -264,7 +265,12 @@ function LanguagePicker({
     setPos({ top, left: Math.max(8, Math.min(anchor.right - 240, window.innerWidth - 248)) })
   }, [anchor])
   useEffect(() => setSel(0), [q])
+  // solo las flechas desplazan la lista hasta la opción: con la rueda, el
+  // ratón va resaltando opciones y desplazarla también la hacía «engancharse»
+  const byKey = useRef(false)
   useEffect(() => {
+    if (!byKey.current) return
+    byKey.current = false
     box.current?.querySelector('.lang-item.is-active')?.scrollIntoView({ block: 'nearest' })
   }, [sel])
   return createPortal(
@@ -278,9 +284,11 @@ function LanguagePicker({
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
             e.preventDefault()
+            byKey.current = true
             setSel((s) => Math.min(items.length - 1, s + 1))
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
+            byKey.current = true
             setSel((s) => Math.max(0, s - 1))
           } else if (e.key === 'Enter') {
             e.preventDefault()
@@ -415,7 +423,73 @@ function removeColumn(editor: NodeViewProps['editor'], pos: number) {
 /** El próximo desplegable que se cree (`/desplegable`) empieza con el cursor en su título. */
 export const toggleFocus = { next: false }
 
-function CalloutView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
+/**
+ * Destacado (el «callout» de Notion): icono a la izquierda, fondo suave y el
+ * contenido al lado, sin título. Un clic en el icono cambia icono y color.
+ */
+function AsideView({ node, updateAttributes, selected }: NodeViewProps): JSX.Element {
+  const { tr } = useEditorEnv()
+  const color = asideColor(String(node.attrs.variant ?? '')) ?? null
+  const icon = ((node.attrs.title as string | null) ?? '').trim() || '💡'
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as globalThis.Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', down, true)
+    return () => window.removeEventListener('pointerdown', down, true)
+  }, [open])
+  const style = color ? ({ '--aside-bg': BG_COLORS[color], '--aside-fg': TEXT_COLORS[color] } as React.CSSProperties) : undefined
+  return (
+    <NodeViewWrapper data-callout="aside" className={`aside-block ${color ? 'has-color' : ''} ${selected ? 'is-selected' : ''}`} style={style}>
+      <div className="aside-icon-wrap" contentEditable={false} ref={box}>
+        <button
+          type="button"
+          className="aside-icon"
+          title={tr('aside.change')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <PageGlyph icon={{ icon, color: null }} size={20} />
+        </button>
+        {open ? (
+          <div className="aside-menu" role="dialog">
+            <input
+              className="aside-emoji"
+              autoFocus
+              value={(node.attrs.title as string | null) ?? ''}
+              placeholder="💡"
+              aria-label={tr('aside.icon')}
+              onChange={(e) => updateAttributes({ title: e.target.value.trim() || null })}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setOpen(false)}
+            />
+            <div className="aside-colors">
+              {([null, ...COLOR_NAMES.filter((c) => c !== 'gray')] as (ColorName | null)[]).map((c) => (
+                <button
+                  key={c ?? 'gray'}
+                  type="button"
+                  className={`aside-color ${c === color ? 'is-active' : ''}`}
+                  style={{ background: c ? BG_COLORS[c] : 'var(--onyx-hover)', borderColor: c ? TEXT_COLORS[c] : undefined }}
+                  title={c ?? 'gray'}
+                  onClick={() => updateAttributes({ variant: asideVariant(c) })}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <NodeViewContent className="callout-body aside-body" />
+    </NodeViewWrapper>
+  )
+}
+
+function CalloutView(props: NodeViewProps): JSX.Element {
+  return asideColor(String(props.node.attrs.variant ?? '')) !== undefined ? <AsideView {...props} /> : <BoxView {...props} />
+}
+
+function BoxView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
   const { tr, callouts } = useEditorEnv()
   const isToggle = String(node.attrs.variant ?? '').toLowerCase() === 'toggle'
   const titleRef = useRef<HTMLInputElement>(null)
@@ -769,17 +843,17 @@ function linkLabel(attrs: Record<string, unknown>): string {
   const alias = attrs.alias as string | null
   if (alias) return alias
   const target = String(attrs.target ?? '')
-  const hash = target.indexOf('#')
-  const file = (hash === -1 ? target : target.slice(0, hash)).replace(/\.md$/i, '')
+  const [rawFile, sub] = splitWikiTarget(target)
+  const file = rawFile.replace(/\.md$/i, '')
   const name = file.split('/').pop() ?? file
-  const section = hash === -1 ? '' : target.slice(hash + 1).replace(/#/g, ' › ')
+  const section = sub.replace(/#/g, ' › ')
   return section ? (name ? `${name} › ${section}` : section) : name
 }
 
 function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const target = String(node.attrs.target ?? '')
-  const file = target.split('#')[0]
+  const [file, section] = splitWikiTarget(target)
   const resolved = file ? resolveWiki(env.notePath, file, env.files) : env.notePath
   return (
     <NodeViewWrapper
@@ -787,7 +861,7 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
       className={`wikilink ${resolved ? '' : 'is-missing'} ${selected ? 'is-selected' : ''}`}
       // las notas enlazadas se previsualizan al pasar el ratón (NoteEditor)
       data-preview={resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? resolved : undefined}
-      data-section={target.includes('#') ? target.slice(target.indexOf('#')) : undefined}
+      data-section={section ? `#${section}` : undefined}
       title={resolved ? undefined : env.tr('link.create', { name: file })}
       onClick={(e: React.MouseEvent) => {
         e.preventDefault()
@@ -795,7 +869,22 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
       }}
     >
       {resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? (
-        <PageGlyph icon={env.icons.get(resolved)} size={14} className="wikilink-icon" />
+        // el icono es un botón aparte: cambia el icono de la página (como en Notion)
+        <span
+          className="wikilink-icon-btn"
+          title={env.tr('icon.change')}
+          onMouseDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            editorActions.pickPageIcon(resolved, e.currentTarget.getBoundingClientRect())
+          }}
+        >
+          <PageGlyph icon={env.icons.get(resolved)} size={14} className="wikilink-icon" />
+        </span>
       ) : null}
       {linkLabel(node.attrs)}
     </NodeViewWrapper>
@@ -835,8 +924,7 @@ function WikiEmbedView({ node, selected }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const target = String(node.attrs.target ?? '')
   const alias = node.attrs.alias as string | null
-  const [file, ...rest] = target.split('#')
-  const subpath = rest.join('#')
+  const [file, subpath] = splitWikiTarget(target)
   // `![[#Sección]]`: sección de la propia nota
   const resolved = file.trim() ? resolveWiki(env.notePath, file, env.files) : env.notePath
   const width = alias && /^\d+(x\d+)?$/.test(alias) ? Number(alias.split('x')[0]) : undefined

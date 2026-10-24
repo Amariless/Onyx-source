@@ -37,9 +37,10 @@ interface Settings {
   attachments: boolean
   orphans: boolean
   missing: boolean
+  subpages: boolean
 }
 
-const DEFAULTS: Settings = { local: false, depth: 1, tags: false, attachments: false, orphans: true, missing: false }
+const DEFAULTS: Settings = { local: false, depth: 1, tags: false, attachments: false, orphans: true, missing: false, subpages: true }
 
 function loadSettings(): Settings {
   try {
@@ -113,18 +114,19 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
             attachments: settings.attachments,
             orphans: settings.orphans,
             missing: settings.missing,
+            subpages: settings.subpages,
             local,
             exclude,
           })
         : null,
     // `local` se recrea en cada render: se compara por sus valores
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [records, settings.tags, settings.attachments, settings.orphans, settings.missing, local?.path, local?.depth, exclude],
+    [records, settings.tags, settings.attachments, settings.orphans, settings.missing, settings.subpages, local?.path, local?.depth, exclude],
   )
 
   // si los puntos y las líneas son los mismos, no se rehace la simulación
   const stable = useRef<{ sig: string; graph: typeof graph }>({ sig: '', graph: null })
-  const sig = graph ? `${graph.nodes.map((n) => `${n.id}:${n.kind}`).join('|')}#${graph.links.map((l) => `${l.source}>${l.target}`).join('|')}` : ''
+  const sig = graph ? `${graph.nodes.map((n) => `${n.id}:${n.kind}`).join('|')}#${graph.links.map((l) => `${l.source}>${l.target}${l.both ? '=' : ''}`).join('|')}` : ''
   if (sig !== stable.current.sig) stable.current = { sig, graph }
   const shown = stable.current.graph
 
@@ -133,6 +135,8 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   view.current.filter = filter.trim().toLowerCase()
   view.current.current = current
   const drawRef = useRef<() => void>(() => {})
+  const legend = useRef({ parents: '', children: '' })
+  legend.current = { parents: tr('graph.parents'), children: tr('graph.children') }
   // los clics usan siempre las acciones actuales sin rehacer la simulación
   const actions = useRef({ onOpen, onOpenTag })
   actions.current = { onOpen, onOpenTag }
@@ -149,11 +153,22 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const links: Link[] = graph.links.map((l) => ({ source: byId.get(l.source)!, target: byId.get(l.target)! }))
     const neighbors = new Map<string, Set<string>>()
+    /** Quién apunta a cada nodo (sus «padres»: lo enlazan o lo tienen de subpágina) */
+    const incoming = new Map<string, Set<string>>()
+    const outgoing = new Map<string, Set<string>>()
+    const addTo = (m: Map<string, Set<string>>, k: string, v: string) => {
+      if (!m.has(k)) m.set(k, new Set())
+      m.get(k)!.add(v)
+    }
     for (const l of graph.links) {
-      if (!neighbors.has(l.source)) neighbors.set(l.source, new Set())
-      if (!neighbors.has(l.target)) neighbors.set(l.target, new Set())
-      neighbors.get(l.source)!.add(l.target)
-      neighbors.get(l.target)!.add(l.source)
+      addTo(neighbors, l.source, l.target)
+      addTo(neighbors, l.target, l.source)
+      addTo(outgoing, l.source, l.target)
+      addTo(incoming, l.target, l.source)
+      if (l.both) {
+        addTo(outgoing, l.target, l.source)
+        addTo(incoming, l.source, l.target)
+      }
     }
     let colors = palette()
     let width = 0
@@ -184,24 +199,27 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         const s = l.source as Node
         const t = l.target as Node
         const on = focus && (s === focus || t === focus)
-        ctx.strokeStyle = on ? colors.accent : colors.node
+        // hacia un padre en el color de los padres; hacia una hija, en el suyo
+        const other = s === focus ? t : s
+        ctx.strokeStyle = !on ? colors.node : incoming.get(focus!.id)?.has(other.id) ? colors.accent : colors.tag
         ctx.globalAlpha = focus && !on ? 0.08 : on ? 0.9 : 0.35
         ctx.beginPath()
         ctx.moveTo(s.x!, s.y!)
         ctx.lineTo(t.x!, t.y!)
         ctx.stroke()
       }
+      // padres (lo enlazan) e hijas (las enlaza) del punto señalado, en colores distintos
+      const parents = focus ? incoming.get(focus.id) : null
+      const children = focus ? outgoing.get(focus.id) : null
+      const roleColor = (n: Node) => (!focus || n === focus ? null : parents?.has(n.id) ? colors.accent : children?.has(n.id) ? colors.tag : null)
       for (const n of nodes) {
         const r = radius(n)
         ctx.globalAlpha = lit(n) || match(n) ? 1 : 0.2
         ctx.fillStyle =
           n === focus || n.id === v.current || match(n)
             ? colors.accent
-            : n.kind === 'tag'
-              ? colors.tag
-              : n.kind === 'file'
-                ? colors.file
-                : colors.node
+            : (roleColor(n) ??
+              (n.kind === 'tag' ? colors.tag : n.kind === 'file' ? colors.file : colors.node))
         ctx.beginPath()
         ctx.arc(n.x!, n.y!, n.kind === 'missing' ? r * 0.8 : r, 0, Math.PI * 2)
         if (n.kind === 'missing') {
@@ -210,20 +228,92 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         } else {
           ctx.fill()
         }
-      }
-      // etiquetas: al acercarse, las más conectadas, y las resaltadas
-      ctx.font = `${12 / Math.max(v.k, 0.6)}px ${colors.font}`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'top'
-      ctx.fillStyle = colors.text
-      for (const n of nodes) {
-        const show =
-          n === focus || near?.has(n.id) || match(n) || n.id === v.current || labelAll || v.k > 1.4 || n.degree > 8 / v.k
-        if (!show) continue
-        ctx.globalAlpha = lit(n) || match(n) ? 1 : 0.25
-        ctx.fillText(n.label, n.x!, n.y! + radius(n) + 2)
+        if (n === focus) {
+          // anillo: se ve cuál es el señalado aunque haya otros resaltados
+          ctx.lineWidth = 2 / v.k
+          ctx.strokeStyle = colors.accent
+          ctx.globalAlpha = 0.45
+          ctx.beginPath()
+          ctx.arc(n.x!, n.y!, r + 4 / v.k, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.lineWidth = 1 / v.k
+        }
       }
       ctx.restore()
+
+      // etiquetas, en pantalla (siempre del mismo tamaño): primero las más
+      // importantes y nunca dos encima de otra; la del punto señalado va encima
+      // de él (debajo quedaba tapada por el ratón), más grande y con fondo
+      const cx = width / 2 + v.x
+      const cy = height / 2 + v.y
+      const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
+      const fits = (b: (typeof placed)[number]) => !placed.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
+      const rank = (n: Node) =>
+        n === focus ? 0 : n.id === v.current ? 1 : match(n) ? 2 : parents?.has(n.id) ? 3 : children?.has(n.id) ? 4 : 10 - Math.min(5, n.degree / 4)
+      const wanted = nodes
+        .filter((n) => n === focus || near?.has(n.id) || match(n) || n.id === v.current || labelAll || v.k > 1.4 || n.degree > 8 / v.k)
+        .sort((a, b) => rank(a) - rank(b))
+      ctx.textAlign = 'center'
+      for (const n of wanted) {
+        const sx = cx + n.x! * v.k
+        const sy = cy + n.y! * v.k
+        const r = radius(n) * v.k
+        const isFocus = n === focus
+        const size = isFocus ? 14 : 12
+        ctx.font = `${isFocus ? 650 : parents?.has(n.id) || children?.has(n.id) ? 550 : 400} ${size}px ${colors.font}`
+        const w = ctx.measureText(n.label).width
+        // debajo del punto; si choca con otra, encima o a un lado
+        const spots: [number, number][] = isFocus
+          ? [[sx, sy - r - 8 - size - 6]]
+          : [
+              [sx, sy + r + 3],
+              [sx, sy - r - 3 - size],
+              [sx + r + 6 + w / 2, sy - size / 2],
+              [sx - r - 6 - w / 2, sy - size / 2],
+            ]
+        const boxOf = ([x, t]: [number, number]) => ({ x0: x - w / 2 - 4, y0: t - 2, x1: x + w / 2 + 4, y1: t + size + 4 })
+        const spot = isFocus ? spots[0] : spots.find((p) => fits(boxOf(p)))
+        if (!spot) continue
+        const box = boxOf(spot)
+        const top = spot[1]
+        placed.push(box)
+        ctx.globalAlpha = lit(n) || match(n) ? 1 : 0.25
+        if (isFocus) {
+          ctx.fillStyle = colors.bg
+          ctx.globalAlpha = 0.92
+          ctx.beginPath()
+          if (ctx.roundRect) ctx.roundRect(box.x0 - 4, box.y0, box.x1 - box.x0 + 8, box.y1 - box.y0 + 2, 6)
+          else ctx.rect(box.x0 - 4, box.y0, box.x1 - box.x0 + 8, box.y1 - box.y0 + 2)
+          ctx.fill()
+          ctx.globalAlpha = 1
+        }
+        ctx.textBaseline = 'top'
+        ctx.fillStyle = isFocus ? colors.text : (roleColor(n) ?? colors.text)
+        ctx.fillText(n.label, spot[0], top + 1)
+      }
+      // leyenda mientras se señala un punto con padres o hijas
+      if (focus && (parents?.size || children?.size)) {
+        ctx.globalAlpha = 1
+        ctx.font = `12px ${colors.font}`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        let x = 14
+        const y = height - 16
+        for (const [label, color, count] of [
+          [legend.current.parents, colors.accent, parents?.size ?? 0],
+          [legend.current.children, colors.tag, children?.size ?? 0],
+        ] as const) {
+          if (!count) continue
+          ctx.fillStyle = color
+          ctx.beginPath()
+          ctx.arc(x + 4, y, 4, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = colors.text
+          const text = `${label} (${count})`
+          ctx.fillText(text, x + 13, y)
+          x += 13 + ctx.measureText(text).width + 16
+        }
+      }
       ctx.globalAlpha = 1
     }
     drawRef.current = draw
@@ -274,7 +364,8 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       let bestD = Infinity
       for (const n of nodes) {
         const d = Math.hypot(n.x! - p.x, n.y! - p.y)
-        if (d < Math.max(radius(n) + 4 / v.k, 6 / v.k) && d < bestD) {
+        // zona generosa alrededor de cada punto (con el cursor de mano cuesta apuntar)
+        if (d < Math.max(radius(n) + 9 / v.k, 14 / v.k) && d < bestD) {
           best = n
           bestD = d
         }
@@ -471,7 +562,7 @@ function GraphOptions({
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }) {
   const ref = useOutsideClose<HTMLDivElement>(onClose)
-  const toggle = (key: 'tags' | 'attachments' | 'orphans' | 'missing', label: I18nKey, desc: I18nKey) => (
+  const toggle = (key: 'tags' | 'attachments' | 'orphans' | 'missing' | 'subpages', label: I18nKey, desc: I18nKey) => (
     <label className="graph-toggle">
       <span className="graph-toggle-texts">
         <span className="graph-toggle-label">{tr(label)}</span>
@@ -487,6 +578,7 @@ function GraphOptions({
       {toggle('attachments', 'graph.attachments', 'graph.attachmentsDesc')}
       {toggle('missing', 'graph.missing', 'graph.missingDesc')}
       {toggle('orphans', 'graph.orphans', 'graph.orphansDesc')}
+      {toggle('subpages', 'graph.subpages', 'graph.subpagesDesc')}
       <div className="context-sep" />
       <div className="menu-label">{tr('graph.depth')}</div>
       <div className={`graph-depth ${local && settings.local ? '' : 'is-off'}`}>

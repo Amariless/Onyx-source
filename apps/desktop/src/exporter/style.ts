@@ -120,6 +120,8 @@ td > p, th > p { margin: 0; }
 .callout { display: flex; gap: 10px; padding: 14px 16px 14px 12px; margin: 0.7em 0; border-radius: 6px; background: color-mix(in srgb, var(--c, #787774) 9%, var(--bg)); border: 1px solid color-mix(in srgb, var(--c, #787774) 22%, transparent); break-inside: avoid; }
 .callout-icon { flex: none; width: 22px; height: 22px; color: var(--c); display: grid; place-items: center; padding-top: 2px; }
 .callout-icon svg { width: 18px; height: 18px; }
+.callout-icon.is-emoji { font-size: 19px; line-height: 1; padding-top: 0; }
+.callout-icon .link-to-page-icon { width: auto; height: auto; font-size: inherit; }
 .callout-content { flex: 1; min-width: 0; }
 .callout-title { font-weight: 650; color: var(--c); margin-bottom: 2px; }
 .callout-content > :first-child { margin-top: 0; }

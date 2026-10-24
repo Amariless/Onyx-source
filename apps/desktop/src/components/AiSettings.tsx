@@ -61,7 +61,7 @@ export function AiSettings({ lang, onSaved, tr }: Props) {
       {s.provider !== 'none' ? (
         <>
           <p className="settings-hint">{tr(s.provider === 'ollama' ? 'ai.privacyLocal' : 'ai.privacyCloud')}</p>
-          <label className="settings-field">
+          <div className="settings-field">
             <span className="settings-label">{tr('ai.model')}</span>
             <input
               value={s.model}
@@ -70,9 +70,9 @@ export function AiSettings({ lang, onSaved, tr }: Props) {
               onChange={(e) => setS({ ...s, model: e.target.value })}
               onBlur={() => void save(s)}
             />
-          </label>
+          </div>
           {s.provider !== 'anthropic' ? (
-            <label className="settings-field">
+            <div className="settings-field">
               <span className="settings-label">{tr('ai.url')}</span>
               <input
                 value={s.base_url}
@@ -81,7 +81,7 @@ export function AiSettings({ lang, onSaved, tr }: Props) {
                 onChange={(e) => setS({ ...s, base_url: e.target.value })}
                 onBlur={() => void save(s)}
               />
-            </label>
+            </div>
           ) : null}
           {needsKey || s.provider === 'ollama' ? (
             <div className="settings-field">

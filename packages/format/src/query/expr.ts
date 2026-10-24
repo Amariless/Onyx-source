@@ -1,4 +1,5 @@
 import { formatDate, isoWeek, type DateLang } from '../dates'
+import { splitWikiTarget, wikiFile } from '../paths'
 import {
   addDuration,
   compare,
@@ -408,7 +409,7 @@ export function evaluate(ast: Ast, scope: Scope): Value {
     case 'link': {
       const bar = ast.target.indexOf('|')
       const target = (bar === -1 ? ast.target : ast.target.slice(0, bar)).trim()
-      return new Link(target, scope.ctx.resolve(target.split('#')[0], scope.ctx.from), bar === -1 ? null : ast.target.slice(bar + 1))
+      return new Link(target, scope.ctx.resolve(wikiFile(target), scope.ctx.from), bar === -1 ? null : ast.target.slice(bar + 1))
     }
     case 'id': {
       const v = scope.get(ast.name)
@@ -898,7 +899,7 @@ export const FUNCS: Record<string, Func> = {
   meta: (a) => {
     const v = a[0]
     if (!(v instanceof Link)) return null
-    return { path: v.path ?? v.target, display: v.display, embed: v.embed, type: 'file', subpath: v.target.split('#')[1] ?? null }
+    return { path: v.path ?? v.target, display: v.display, embed: v.embed, type: 'file', subpath: splitWikiTarget(v.target)[1] || null }
   },
   // lógica
   if: (a) => (truthy(a[0] ?? null) ? (a[1] ?? null) : (a[2] ?? null)),

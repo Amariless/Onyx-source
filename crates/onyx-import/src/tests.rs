@@ -270,3 +270,17 @@ fn piezas() {
         vec!["Name", "A, b", "x\"y"]
     );
 }
+
+/// Importa un export real (para revisarlo a mano):
+/// `ONYX_NOTION_EXPORT=export.zip ONYX_NOTION_OUT=carpeta cargo test -p onyx-import export_real`
+#[test]
+fn export_real() {
+    let (Ok(src), Ok(out)) = (
+        std::env::var("ONYX_NOTION_EXPORT"),
+        std::env::var("ONYX_NOTION_OUT"),
+    ) else {
+        return;
+    };
+    let report = import_notion(Path::new(&src), Path::new(&out), "").unwrap();
+    eprintln!("{report:?}");
+}

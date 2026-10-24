@@ -266,6 +266,12 @@ function makeProcessor(markers: Markers) {
       fences: true,
       listItemIndent: 'one',
       rule: '-',
+      // un `#` de texto que se leería como etiqueta va escapado (`\#FF5733`):
+      // si fuera una etiqueta sería un nodo `tag`, no texto
+      unsafe: [
+        { character: '#', before: '[\\s(]', after: '[^\\s#]', inConstruct: 'phrasing' },
+        { character: '#', atBreak: true, after: '[^\\s#]', inConstruct: 'phrasing' },
+      ],
     })
     .freeze()
 }

@@ -454,7 +454,7 @@ input[type='color'] {
 .onyx-page .onyx-code {
   background: var(--onyx-code-bg);
   border: 1px solid var(--onyx-border);
-  border-radius: var(--onyx-radius-s);
+  border-radius: var(--onyx-radius);
   margin: 0.7em 0;
   overflow: hidden;
 }
@@ -511,7 +511,7 @@ input[type='color'] {
   min-width: 100%;
   box-sizing: border-box;
   padding: 12px 14px;
-  white-space: pre;
+  white-space: pre !important;
   font-family: var(--onyx-font-mono);
   font-size: 13px;
   line-height: 1.55;

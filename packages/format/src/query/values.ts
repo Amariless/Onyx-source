@@ -1,5 +1,5 @@
 import { addMonths, formatDate, isoDate, type DateLang } from '../dates'
-import { noteName } from '../paths'
+import { noteName, wikiFile } from '../paths'
 
 /**
  * Valores del motor de consultas (Bases de Obsidian, Dataview y los bloques
@@ -39,7 +39,7 @@ export class Link {
     readonly embed = false,
   ) {}
   get label(): string {
-    return this.display || noteName(this.path ?? this.target.split('#')[0]) || this.target
+    return this.display || noteName(this.path ?? wikiFile(this.target)) || this.target
   }
 }
 
@@ -194,7 +194,7 @@ export function fromJson(v: unknown, link: (target: string) => string | null): V
   if (typeof v === 'boolean' || typeof v === 'number') return v
   if (typeof v === 'string') {
     const w = WIKI.exec(v.trim())
-    if (w) return new Link(w[1].trim(), link(w[1].split('#')[0].trim()), w[2] ?? null, v.trim().startsWith('!'))
+    if (w) return new Link(w[1].trim(), link(wikiFile(w[1]).trim()), w[2] ?? null, v.trim().startsWith('!'))
     if (/^\d{4}-\d{2}-\d{2}/.test(v)) return parseDate(v) ?? v
     return v
   }

@@ -24,7 +24,14 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 const stem = (path: string) => baseName(path).replace(/\.(md|base|pdf)$/i, '')
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
 
-export function buildPageTree(notes: readonly string[]): PageNode[] {
+/**
+ * Orden propio de las páginas de cada carpeta (`order` en la configuración
+ * del proyecto: carpeta → nombres, '' = primer nivel). Lo que no aparece va
+ * después, por orden alfabético.
+ */
+export type PageOrder = Readonly<Record<string, readonly string[]>>
+
+export function buildPageTree(notes: readonly string[], order: PageOrder = {}): PageNode[] {
   const notesIn = new Map<string, string[]>()
   const subdirs = new Map<string, Set<string>>()
   const lower = new Set(notes.map((n) => n.toLowerCase()))
@@ -75,7 +82,9 @@ export function buildPageTree(notes: readonly string[]): PageNode[] {
       if (merged.has(note) || (own?.inside && own.path === note)) continue
       nodes.push({ name: stem(note), path: note, folder: null, children: [] })
     }
-    return nodes.sort((a, b) => collator.compare(a.name, b.name))
+    const listed = new Map((order[dir] ?? []).map((n, i) => [n.toLowerCase(), i]))
+    const rank = (n: PageNode) => listed.get(n.name.toLowerCase()) ?? Infinity
+    return nodes.sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name))
   }
   return build('')
 }

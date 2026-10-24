@@ -45,7 +45,7 @@ describe('diario', () => {
   it('la barra lateral y el diario se leen de la configuración', () => {
     const cfg = resolveVaultConfig(null, 'es')
     expect(cfg.sidebar).toEqual({ journal: false, calendar: true, tasks: false, graph: true, tags: true, pagesName: null, pagesAt: null })
-    expect(cfg.project).toEqual({ name: null, icon: null })
+    expect(cfg.project).toEqual({ name: null, icon: null, description: null })
     expect(cfg.sections).toEqual([])
     const own = resolveVaultConfig(
       {
@@ -78,7 +78,7 @@ describe('diario', () => {
       } as never,
       'es',
     )
-    expect(cfg.project).toEqual({ name: 'Coso', icon: { icon: 'LiRocket', color: '#f00' } })
+    expect(cfg.project).toEqual({ name: 'Coso', icon: { icon: 'LiRocket', color: '#f00' }, description: null })
     expect(cfg.folderIcons).toEqual({ Diario: { icon: 'TiCalendar', color: null } })
     expect(cfg.sections).toEqual([{ id: 's1', name: 'Trabajo', items: ['Plan.md'] }])
     expect(cfg.favorites).toEqual(['A.md'])

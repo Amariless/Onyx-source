@@ -64,6 +64,30 @@ pub fn scan_links(md: &str) -> Vec<LinkRef> {
     out
 }
 
+/// ¿Un `#` seguido de `next` es parte del nombre (y no el separador de un
+/// título)? Lo es al final, ante un espacio, otro `#` o el `|` del alias:
+/// `[[C#]]`, `[[C# avanzado]]`, `[[C##Título]]`.
+pub fn hash_in_name(next: Option<char>) -> bool {
+    match next {
+        None => true,
+        Some(c) => c == '#' || c == '|' || c.is_whitespace(),
+    }
+}
+
+/// Largo del nombre dentro de un wikilink (`Nota#Título|alias` → `Nota`).
+pub fn wiki_file_len(inner: &str) -> usize {
+    let mut it = inner.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if c == '|' {
+            return i;
+        }
+        if c == '#' && !hash_in_name(it.peek().map(|&(_, n)| n)) {
+            return i;
+        }
+    }
+    inner.len()
+}
+
 fn fence_run(s: &str) -> Option<(u8, usize)> {
     let b = s.as_bytes();
     let ch = *b.first()?;
@@ -95,7 +119,7 @@ fn scan_line(line: &str, base: usize, out: &mut Vec<LinkRef>) {
                 match line[inner_start..].find("]]") {
                     Some(len) if !line[inner_start..inner_start + len].contains('[') => {
                         let inner = &line[inner_start..inner_start + len];
-                        let file_len = inner.find(['|', '#']).unwrap_or(inner.len());
+                        let file_len = wiki_file_len(inner);
                         let file = &inner[..file_len];
                         let lead = file.len() - file.trim_start().len();
                         let target = file.trim();
@@ -239,11 +263,17 @@ pub fn resolve_wiki(from: &str, target: &str, files: &[String]) -> Option<String
     let absolute = target.trim().starts_with('/');
     let target = target.trim().trim_start_matches('/');
     let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
-    let wanted = if has_ext || target.to_ascii_lowercase().ends_with(".md") {
-        target.to_string()
-    } else {
-        format!("{target}.md")
-    };
+    if target.to_ascii_lowercase().ends_with(".md") {
+        return resolve_name(from, target, files, absolute);
+    }
+    // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
+    has_ext
+        .then(|| resolve_name(from, target, files, absolute))
+        .flatten()
+        .or_else(|| resolve_name(from, &format!("{target}.md"), files, absolute))
+}
+
+fn resolve_name(from: &str, wanted: &str, files: &[String], absolute: bool) -> Option<String> {
     let lower = wanted.to_lowercase();
     // 1. relativo a la carpeta de la nota, 2. desde la raíz, 3. por nombre
     let from_dir = dir_of(from);
@@ -321,13 +351,15 @@ fn is_external(dest: &str) -> bool {
 /// Destino Markdown para `target` desde la nota `from`, en el estilo original.
 pub fn markdown_dest(from: &str, target: &str, original: &LinkRef) -> String {
     let rel = relative_to(from, target);
-    if original.angle {
+    // un `#` del nombre se leería como fragmento: siempre escapado
+    if original.angle && !rel.contains('#') {
         rel
-    } else if original.target.contains('%') || rel.contains([' ', '(', ')']) {
+    } else if original.target.contains('%') || rel.contains([' ', '(', ')', '#']) {
         rel.replace('%', "%25")
             .replace(' ', "%20")
             .replace('(', "%28")
             .replace(')', "%29")
+            .replace('#', "%23")
     } else {
         rel
     }
@@ -534,5 +566,26 @@ mod tests {
     fn percent_decode_utf8() {
         assert_eq!(percent_decode("a%20b%C3%B1"), "a bñ");
         assert_eq!(percent_decode("100%"), "100%");
+    }
+
+    #[test]
+    fn almohadilla_en_el_nombre() {
+        assert_eq!(wiki_file_len("Unity C#"), "Unity C#".len());
+        assert_eq!(wiki_file_len("Unity C##Variables"), "Unity C#".len());
+        assert_eq!(wiki_file_len("C# avanzado#Intro|x"), "C# avanzado".len());
+        assert_eq!(wiki_file_len("Nota#Título"), 4);
+        assert_eq!(wiki_file_len("C#|alias"), 2);
+        let refs = scan_links("Ver [[Programación con Unity C#]] y [[Unity C##Variables|vars]].");
+        let targets: Vec<&str> = refs.iter().map(|r| r.target.as_str()).collect();
+        assert_eq!(targets, vec!["Programación con Unity C#", "Unity C#"]);
+        let files = vec!["Notas/S.O.L.I.D.md".to_string(), "Unity C#.md".to_string()];
+        assert_eq!(
+            resolve_wiki("a.md", "S.O.L.I.D", &files).as_deref(),
+            Some("Notas/S.O.L.I.D.md")
+        );
+        assert_eq!(
+            resolve_wiki("a.md", "Unity C#", &files).as_deref(),
+            Some("Unity C#.md")
+        );
     }
 }

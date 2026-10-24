@@ -86,7 +86,12 @@ fn strip_inline(t: &str) -> String {
             if let Some(end) = find(&chars, i + 2, "]]") {
                 let inner: String = chars[i + 2..end].iter().collect();
                 let shown = inner.split_once('|').map(|(_, a)| a).unwrap_or(&inner);
-                out.push_str(shown.split('#').next().unwrap_or(shown));
+                // sin alias: el nombre de la nota (sin `#Título`)
+                if shown.len() == inner.len() {
+                    out.push_str(&inner[..crate::links::wiki_file_len(&inner)]);
+                } else {
+                    out.push_str(shown);
+                }
                 if out.ends_with('!') {
                     out.pop();
                 }

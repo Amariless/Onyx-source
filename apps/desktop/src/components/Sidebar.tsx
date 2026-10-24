@@ -35,6 +35,7 @@ import {
 } from 'lucide-react'
 import {
   ancestorsOf,
+  baseName,
   childFolderOf,
   findNode,
   type IconChoice,
@@ -85,6 +86,8 @@ interface Props {
   /** «Exportar…» de una página */
   onExport: (node: PageNode) => void
   onMovePage: (path: string, toDir: string) => void
+  /** Nuevo orden de las páginas de una carpeta; `move`: página que llega de otra carpeta */
+  onReorder: (dir: string, names: string[], move?: string) => void
   /** Cambiar el icono de una página o carpeta (abre el selector) */
   onPickIcon: (target: IconTarget, anchor: DOMRect) => void
   onCopyLink: (path: string) => void
@@ -152,6 +155,7 @@ const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(
 export function Sidebar(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
+  const { onReorder } = props
   const { onHistory, onExport, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
   const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
@@ -163,6 +167,32 @@ export function Sidebar(props: Props) {
   const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; id: string | null } | null>(null)
   const [newMenu, setNewMenu] = useState<DOMRect | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  // reordenar: soltar en el borde de arriba o de abajo de una página la deja
+  // antes o después de ella (en el centro, dentro, como subpágina)
+  const [dropEdge, setDropEdge] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
+  const dragging = useRef<string | null>(null)
+  /** Carpeta y hermanas de un nodo del árbol */
+  const placeOf = (target: PageNode): { dir: string; siblings: PageNode[] } | null => {
+    const walk = (nodes: PageNode[], dir: string): { dir: string; siblings: PageNode[] } | null => {
+      if (nodes.includes(target)) return { dir, siblings: nodes }
+      for (const n of nodes) {
+        const hit = n.children.length ? walk(n.children, n.folder ?? '') : null
+        if (hit) return hit
+      }
+      return null
+    }
+    return walk(tree, '')
+  }
+  const reorderAt = (target: PageNode, side: 'before' | 'after', path: string) => {
+    const place = placeOf(target)
+    if (!place) return
+    const name = baseName(path).replace(/\.(md|base|pdf)$/i, '')
+    const fromHere = place.siblings.some((s) => s.path === path)
+    const names = place.siblings.map((s) => s.name).filter((n) => !(fromHere && n.toLowerCase() === name.toLowerCase()))
+    const at = names.findIndex((n) => n === target.name)
+    names.splice(side === 'before' ? at : at + 1, 0, name)
+    onReorder(place.dir, names, fromHere ? undefined : path)
+  }
   /** Sección sobre la que se arrastra otra (y de qué lado caería) */
   const [sectionDrop, setSectionDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
   /** Línea (o sección) que se está renombrando en su sitio */
@@ -354,7 +384,7 @@ export function Sidebar(props: Props) {
     return (
       <div key={id} className="tree-branch" role="treeitem" aria-expanded={hasChildren ? open : undefined}>
         <div
-          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${hasChildren ? 'has-children' : ''}`}
+          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${dropEdge?.id === id ? `is-drop-${dropEdge.side}` : ''} ${hasChildren ? 'has-children' : ''}`}
           style={{ paddingLeft: 4 + depth * 14 }}
           data-node={id}
           tabIndex={-1}
@@ -374,16 +404,50 @@ export function Sidebar(props: Props) {
             if (!node.path) return
             e.dataTransfer.setData(DRAG_TYPE, node.path)
             e.dataTransfer.effectAllowed = 'move'
+            dragging.current = node.path
           }}
-          {...dropProps(
-            id,
-            (path) => onMovePage(path, dropFolder(node, tree)),
-            (p) => {
-              // ni sobre sí misma ni dentro de sus propias subpáginas
-              const target = dropFolder(node, tree)
-              return p === node.path || target === folderOf(p) || target.startsWith(`${folderOf(p)}/`)
-            },
-          )}
+          onDragEnd={() => {
+            dragging.current = null
+            setDropEdge(null)
+          }}
+          onDragOver={(e: React.DragEvent<HTMLDivElement>) => {
+            if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            const r = e.currentTarget.getBoundingClientRect()
+            const y = (e.clientY - r.top) / r.height
+            const moving = dragging.current
+            // una página no se coloca junto a sí misma ni dentro de sus subpáginas
+            const own = !!moving && (moving === node.path || (node.path ?? node.folder ?? '').startsWith(`${folderOf(moving)}/`))
+            const side = y < 0.3 ? 'before' : y > 0.7 ? 'after' : null
+            if (side && !own) {
+              setDropTarget(null)
+              setDropEdge((d) => (d?.id === id && d.side === side ? d : { id, side }))
+            } else {
+              setDropEdge((d) => (d?.id === id ? null : d))
+              setDropTarget(id)
+            }
+          }}
+          onDragLeave={() => {
+            setDropTarget((t) => (t === id ? null : t))
+            setDropEdge((d) => (d?.id === id ? null : d))
+          }}
+          onDrop={(e: React.DragEvent<HTMLDivElement>) => {
+            const path = e.dataTransfer.getData(DRAG_TYPE)
+            const edge = dropEdge?.id === id ? dropEdge.side : null
+            setDropTarget(null)
+            setDropEdge(null)
+            dragging.current = null
+            if (!path) return
+            e.preventDefault()
+            if (edge) {
+              if (path !== node.path) reorderAt(node, edge, path)
+              return
+            }
+            const target = dropFolder(node, tree)
+            if (path === node.path || target === folderOf(path) || target.startsWith(`${folderOf(path)}/`)) return
+            onMovePage(path, target)
+          }}
           onContextMenu={(e) => {
             e.preventDefault()
             setMenu({ x: e.clientX, y: e.clientY, node })

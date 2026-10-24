@@ -217,11 +217,11 @@ export function JournalSettings({ config, notes, templates, folders, lang, onSav
               </div>
             </>
           ) : (
-            <label className="field">
+            <div className="field">
               <span className="field-label">{tr('journal.customFormat')}</span>
-              <input className="text-input" value={custom} onChange={(e) => setCustom(e.target.value)} spellCheck={false} placeholder="YYYY/MM/DD-MM-YYYY" />
+              <input aria-label={tr('journal.customFormat')} className="text-input" value={custom} onChange={(e) => setCustom(e.target.value)} spellCheck={false} placeholder="YYYY/MM/DD-MM-YYYY" />
               <span className="field-hint">{tr('journal.customHint')}</span>
-            </label>
+            </div>
           )}
           <label className="check-row">
             <input

@@ -26,27 +26,45 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
   const showTimer = useRef<number | undefined>(undefined)
   const hideTimer = useRef<number | undefined>(undefined)
 
+  // la vista se queda quieta mientras el ratón siga en el mismo enlace: los
+  // `mouseover` de sus partes (icono, texto) y los re-renders del editor no la
+  // vuelven a cargar (antes parpadeaba sin parar)
+  const shown = useRef<string | null>(null)
+  const envRef = useRef(env)
+  envRef.current = env
+
+  const hide = () => {
+    shown.current = null
+    setTarget(null)
+  }
+
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
+    const keyOf = (link: HTMLElement) => `${link.dataset.preview}#${link.dataset.section ?? ''}`
     const over = (e: MouseEvent) => {
       const link = (e.target as HTMLElement).closest<HTMLElement>('.wikilink[data-preview]')
       // con un botón pulsado (seleccionando, arrastrando) no se abre
       if (!link || e.buttons !== 0) return
       window.clearTimeout(hideTimer.current)
+      if (shown.current === keyOf(link)) return
       window.clearTimeout(showTimer.current)
       showTimer.current = window.setTimeout(() => {
+        shown.current = keyOf(link)
         setTarget({ path: link.dataset.preview!, section: link.dataset.section ?? '', rect: link.getBoundingClientRect() })
       }, SHOW_MS)
     }
     const out = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.wikilink[data-preview]')) return
+      const link = (e.target as HTMLElement).closest('.wikilink[data-preview]')
+      if (!link) return
+      // de una parte del enlace a otra: sigue dentro
+      if (e.relatedTarget instanceof Node && link.contains(e.relatedTarget)) return
       window.clearTimeout(showTimer.current)
-      hideTimer.current = window.setTimeout(() => setTarget(null), HIDE_MS)
+      hideTimer.current = window.setTimeout(hide, HIDE_MS)
     }
     const down = () => {
       window.clearTimeout(showTimer.current)
-      setTarget(null)
+      hide()
     }
     wrap.addEventListener('mouseover', over)
     wrap.addEventListener('mouseout', out)
@@ -60,18 +78,19 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
     }
   }, [wrapRef])
 
+  const path = target?.path
   useEffect(() => {
-    if (!target) return
+    if (!path) return
     let alive = true
     setBody(null)
-    env
-      .readNote(target.path)
+    envRef.current
+      .readNote(path)
       .then((b) => alive && setBody(b))
       .catch(() => alive && setBody(''))
     return () => {
       alive = false
     }
-  }, [target, env])
+  }, [path])
 
   if (!target) return null
   const md = body === null ? null : (noteSection(body, target.section) ?? body)
@@ -88,14 +107,14 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
       style={style}
       onMouseEnter={() => window.clearTimeout(hideTimer.current)}
       onMouseLeave={() => {
-        hideTimer.current = window.setTimeout(() => setTarget(null), HIDE_MS)
+        hideTimer.current = window.setTimeout(hide, HIDE_MS)
       }}
     >
       <button
         type="button"
         className="link-preview-title"
         onClick={() => {
-          setTarget(null)
+          hide()
           env.query.openNote(target.path)
         }}
       >

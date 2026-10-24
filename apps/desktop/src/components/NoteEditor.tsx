@@ -27,7 +27,7 @@ import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
 import { clickBelowEnd, editorActions } from '../editorActions'
 import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
-import { codeEditingLabels } from '../codeEditing'
+import { codeEditingLabels, unfence } from '../codeEditing'
 import type { CalloutType } from '../callouts'
 import type { AiBridge } from '../ai'
 import type { QueryActions } from '../queryData'
@@ -301,7 +301,8 @@ export function NoteEditor(props: Props) {
   /** Inserta la referencia a un adjunto ya guardado en el proyecto. */
   const insertIngested = useCallback(
     (editor: Editor, res: IngestResult, at?: { from: number; to: number }) => {
-      const rel = relativeTo(path, res.asset.path)
+      // un `#` del nombre iría como fragmento: se escapa
+      const rel = relativeTo(path, res.asset.path).replaceAll('#', '%23')
       const kind = fileKind(res.asset.path)
       let chain = editor.chain().focus()
       if (at) chain = chain.deleteRange({ from: at.from, to: at.to })
@@ -452,6 +453,13 @@ export function NoteEditor(props: Props) {
           return true
         }
         const text = data.getData('text/plain')
+        // dentro de una caja de código se pega el texto tal cual (sin las ``` de
+        // un bloque copiado entero)
+        if (view.state.selection.$from.parent.type.spec.code) {
+          if (!text) return false
+          view.dispatch(view.state.tr.insertText(unfence(text.replace(/\r\n?/g, '\n'))).scrollIntoView())
+          return true
+        }
         // una ruta de archivo del equipo (copiada en el explorador): el archivo
         const paths = localPaths(data.getData('text/uri-list') || text)
         if (paths.length && !view.state.selection.$from.parent.type.spec.code) {
@@ -488,8 +496,12 @@ export function NoteEditor(props: Props) {
         return false
       },
       // copiar desde Onyx deja Markdown en el portapapeles: pegar en Obsidian/GitHub funciona
-      clipboardTextSerializer: (slice) =>
-        serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, ''),
+      clipboardTextSerializer: (slice) => {
+        // un trozo de una sola caja de código: su texto, sin ```lenguaje alrededor
+        const only = slice.content.childCount === 1 ? slice.content.firstChild : null
+        if (only?.type.spec.code && (slice.openStart > 0 || slice.openEnd > 0)) return only.textContent
+        return serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, '')
+      },
       handleDrop: (view, event) => {
         const dropped = event.dataTransfer?.files
         const ed = editorRef.current
@@ -524,7 +536,13 @@ export function NoteEditor(props: Props) {
     setFrontmatter(note.frontmatter ?? {})
     setKanbanBody(note.body)
     suppressUpdate.current = true
-    editor.commands.setContent(doc as unknown as JSONContent)
+    // fuera del historial: Ctrl+Z nunca «deshace» la carga y deja la página
+    // vacía (que luego se guardaría así)
+    editor
+      .chain()
+      .setMeta('addToHistory', false)
+      .setContent(doc as unknown as JSONContent)
+      .run()
     suppressUpdate.current = false
     latestDoc.current = editor.state.doc
     dirty.current = false
@@ -863,7 +881,7 @@ export function NoteEditor(props: Props) {
   editorActions.insertFile = (vaultPath) => {
     const ed = editorRef.current
     if (!ed) return
-    const rel = relativeTo(path, vaultPath)
+    const rel = relativeTo(path, vaultPath).replaceAll('#', '%23')
     const name = baseName(vaultPath)
     const node =
       fileKind(vaultPath) === 'file'
@@ -992,6 +1010,7 @@ export function NoteEditor(props: Props) {
             y={slash.y}
             bottom={slash.bottom}
             entries={filterSlash(slashEntriesMemo(), slash.query)}
+            query={slash.query}
             selected={slash.sel}
             lang={lang}
             onHover={(i) => setSlashState({ ...slash, sel: i })}
@@ -1034,7 +1053,7 @@ export function NoteEditor(props: Props) {
           <div className="dialog-overlay" role="dialog" aria-modal="true">
             <div className="dialog">
               <h2>{tr('rename.title')}</h2>
-              <label className="dialog-label">
+              <div className="dialog-label">
                 {tr('rename.label')}
                 <input
                   autoFocus
@@ -1046,7 +1065,7 @@ export function NoteEditor(props: Props) {
                     if (e.key === 'Escape') setRenameTarget(null)
                   }}
                 />
-              </label>
+              </div>
               {renameMsg ? <p className="dialog-msg">{renameMsg}</p> : null}
               <div className="dialog-actions">
                 <button className="btn-ghost" onClick={() => setRenameTarget(null)}>

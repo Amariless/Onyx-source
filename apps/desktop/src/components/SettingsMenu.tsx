@@ -19,6 +19,7 @@ import {
 import { appVersion, findUpdate, type Update } from '../updater'
 import { PluginsSettings } from './PluginsSettings'
 import { AiSettings } from './AiSettings'
+import { setAiEnabled, useAiEnabled } from '../ai'
 import { IconPicker } from './IconPicker'
 import { JournalSettings, type JournalSave } from './JournalSettings'
 import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
@@ -107,6 +108,7 @@ export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
   const { callouts, onSaveCallouts, onOpenSync, onImport, onExport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
   const [section, setSection] = useState<SettingsSection>(props.section ?? 'general')
+  const aiOn = useAiEnabled()
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
   useEffect(() => {
@@ -288,11 +290,11 @@ export function SettingsMenu(props: Props) {
       case 'templates':
         return (
           <>
-            <label className="field">
+            <div className="field">
               <span className="field-label">{tr('settings.templatesFolder')}</span>
-              <input className="text-input" value={tplFolder} onChange={(e) => setTplFolder(e.target.value)} spellCheck={false} />
+              <input aria-label={tr('settings.templatesFolder')} className="text-input" value={tplFolder} onChange={(e) => setTplFolder(e.target.value)} spellCheck={false} />
               <span className="field-hint">{tr('settings.templatesCount', { n: templates.length })}</span>
-            </label>
+            </div>
             {tplFolder !== config.templates.folder ? (
               <div className="settings-save">
                 <button type="button" className="btn-primary btn-small" onClick={() => props.onSaveTemplatesFolder(tplFolder)}>
@@ -317,7 +319,12 @@ export function SettingsMenu(props: Props) {
           </>
         )
       case 'ai':
-        return <AiSettings lang={lang} onSaved={(s) => onAiSaved(s.provider !== 'none')} tr={tr} />
+        return (
+          <>
+            <Toggle label={tr('ai.enable')} hint={tr('ai.enableHint')} checked={aiOn} onChange={setAiEnabled} />
+            {aiOn ? <AiSettings lang={lang} onSaved={(s) => onAiSaved(s.provider !== 'none')} tr={tr} /> : null}
+          </>
+        )
       case 'plugins':
         return <PluginsSettings lang={lang} onChanged={onPluginsChanged} tr={tr} />
       case 'callouts':

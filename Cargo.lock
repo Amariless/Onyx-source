@@ -3000,8 +3000,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "htmd",
+ "markup5ever_rcdom",
  "onyx-core",
  "serde",
+ "serde_json",
  "serde_yaml",
  "tempfile",
  "ts-rs",

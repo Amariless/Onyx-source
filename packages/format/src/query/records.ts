@@ -1,7 +1,7 @@
 import type { DateLang } from '../dates'
 import type { NoteRecord } from '../generated/NoteRecord'
 import type { TaskInfo } from '../generated/TaskInfo'
-import { baseName, dirOf, noteName, resolveWiki } from '../paths'
+import { baseName, dirOf, noteName, resolveWiki, wikiFile } from '../paths'
 import { childScope, objField, type Dialect, type EvalCtx, type Scope } from './expr'
 import { DateV, fromInline, fromJson, Lazy, Link, parseDate, type Obj, type Value } from './values'
 
@@ -63,7 +63,7 @@ export class Dataset {
   }
 
   resolve(target: string, from: string): string | null {
-    const clean = target.split('#')[0].trim()
+    const clean = wikiFile(target).trim()
     if (!clean) return from || null
     return resolveWiki(from, clean, this.files)
   }

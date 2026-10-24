@@ -296,6 +296,8 @@ const sampleConflicts = () => [
 
 // proyecto abierto (null = pantalla de proyectos)
 const vaultOpen: { root: string | null } = { root: '/vault-simulado' }
+/** Orden de la lista de proyectos (vacío = el de siempre) */
+const vaultOrder: string[] = []
 
 // papelera: lo borrado guarda sus archivos para poder restaurarlos
 const trash = new Map<string, { original: string; deleted: string; group: string | null; files: Map<string, string>; dir: boolean }>()
@@ -305,6 +307,37 @@ const plugins = { enabled: new Set(['contador']), data: null as unknown }
 const pluginList = () => [
   { id: 'contador', ...pluginManifest, enabled: plugins.enabled.has('contador'), error: null },
 ]
+files.set('Unity C#.md', '# Variables\n\nTexto de C#.\n')
+files.set(
+  'Importado.md',
+  [
+    'Ver [[Unity C#]] y [[Unity C##Variables|sus variables]].',
+    '',
+    '> [!aside] 💡',
+    '> En Java las strings son objetos.',
+    '',
+    '> [!aside-blue] 📌',
+    '> Un destacado azul.',
+    '',
+    '- \\#FF5733 no es una etiqueta',
+    '',
+  ].join('\n'),
+)
+files.set(
+  'Código.md',
+  [
+    'Texto antes.',
+    '',
+    '```csharp',
+    'public class Jugador : MonoBehaviour { [SerializeField] private float velocidad = 5f; private Rigidbody2D cuerpo; void Update() { cuerpo.linearVelocity = new Vector2(Input.GetAxis("Horizontal") * velocidad, cuerpo.linearVelocity.y); } }',
+    '    int vida = 3;',
+    '    // comentario',
+    '```',
+    '',
+    'Texto después.',
+    '',
+  ].join('\n'),
+)
 files.set('Con plugin.md', 'Un bloque dibujado por un plugin:\n\n```contador\nhola mundo desde un plugin\n```\n')
 
 // IA simulada: responde en trozos por el Channel, como el backend real
@@ -333,12 +366,19 @@ mockIPC(
           return null
         case 'list_vaults': {
           const project = (files.has('_onyx/config.json') ? JSON.parse(files.get('_onyx/config.json')!) : {}).project ?? {}
-          return [
-            { root: '/vault-simulado', name: project.name || 'vault-simulado', exists: true, icon: project.icon ?? null, icon_color: project.iconColor ?? null },
-            { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null },
-            { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false, icon: null, icon_color: null },
+          const all = [
+            { root: '/vault-simulado', name: project.name || 'vault-simulado', exists: true, icon: project.icon ?? null, icon_color: project.iconColor ?? null, description: project.description ?? null },
+            { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null, description: 'Notas del trabajo' },
+            { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false, icon: null, icon_color: null, description: null },
           ]
+          return vaultOrder.length ? vaultOrder.map((r) => all.find((v) => v.root === r)!).filter(Boolean) : all
         }
+        case 'reorder_vaults':
+          vaultOrder.splice(0, vaultOrder.length, ...(a.roots as string[]))
+          return null
+        case 'open_vault_folder':
+          ;(window as unknown as { __onyxOpened?: string }).__onyxOpened = a.root
+          return null
         case 'forget_vault':
           return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true, icon: null, icon_color: null }]
         case 'default_vaults_dir':

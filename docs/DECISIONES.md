@@ -367,6 +367,51 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Desplegables**: título algo más grande y en negrilla, y una guía vertical
   bajo la flecha que marca lo que está dentro.
 
+## Quinta ronda: importar de Notion de verdad y comodidades (2026-10-24)
+
+- **`#` en los nombres**: se admite al final de una palabra («Programación
+  con Unity C#», «C# avanzado»). En un `[[wikilink]]` el `#` solo separa un
+  título si va pegado a más texto: `[[C#]]`, `[[C##Variables]]`,
+  `[[Nota#Título]]`. Un `#` pegado a texto en un nombre («Tema #3») se
+  quita al nombrar. La regla vive en `splitWikiTarget` (TS) y
+  `links::wiki_file_len` (Rust). Los enlaces Markdown escapan el `#` (`%23`).
+  Un nombre con puntos («S.O.L.I.D») se resuelve aunque parezca extensión.
+- **`\#` no es etiqueta** (como en Obsidian) y el texto que se leería como
+  etiqueta se guarda escapado: antes `\#FF5733` se volvía etiqueta y perdía
+  la barra.
+- **Importar de Notion**:
+  - Los nombres salen del título de cada página (`# Título`), no del nombre
+    de archivo de Notion, que pierde caracteres; las carpetas, igual.
+  - Notion no escapa el `#` de los enlaces: se prueba la ruta entera y luego
+    cortando en cada `#`.
+  - Cada bloque de Notion con su equivalente: destacado → `> [!aside] 💡`
+    (bloque nuevo de Onyx, con color: `[!aside-blue]`), desplegable →
+    `> [!toggle]-`, título desplegable → título (se pliega), columnas →
+    `[!multi-column]`, colores de texto y fondo, tareas, ecuaciones,
+    marcadores, subrayado. Del export Markdown se recuperan los `<aside>` y
+    los desplegables (viñeta + línea de espacios + contenido sangrado).
+  - Icono y portada de cada página (solo vienen en el export HTML): los
+    iconos de Notion se traducen a Lucide con su color.
+  - El orden de las subpáginas (el de sus enlaces en la página) se guarda en
+    `order` de `_onyx/config.json`; la barra lateral lo respeta y se cambia
+    arrastrando una página al borde de arriba o de abajo de otra.
+- **Proyectos**: orden manual arrastrando (abrir uno ya no lo sube),
+  descripción, «Abrir en carpeta», portada gris sin color y color propio
+  aunque el icono sea una imagen.
+- **IA**: interruptor general en Ajustes → IA; apagada no aparece en menús,
+  atajos ni paleta.
+- **Editor**: la carga de la nota no entra en el historial (Ctrl+Z podía
+  dejar la página vacía); Ctrl+A dentro del código elige solo el código;
+  pegar en el código no añade ```; copiar un trozo de código copia solo el
+  texto; «/co» encuentra «Código» (el menú «/» ordena por relevancia); el
+  icono de un enlace a página cambia el icono; la vista previa de enlaces ya
+  no parpadea.
+- **Grafo**: zona de clic mayor, el nombre del punto señalado encima (no
+  bajo el ratón), padres e hijas en colores distintos con leyenda, nombres
+  que no se pisan y aristas de subpáginas (opción, activa por defecto).
+- **Build local**: `~/Documentos/Programas/Onyx/Onyx.AppImage` con su propio
+  lanzador (sin AppImageLauncher, que la movería a `~/Applications`).
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

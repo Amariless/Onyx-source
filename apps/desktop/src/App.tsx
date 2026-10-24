@@ -41,6 +41,7 @@ import {
   noteName,
   resolveVaultConfig,
   resolveWiki,
+  wikiFile,
   toggleTaskLine,
   type Backlink,
   type MoveOutcome,
@@ -81,7 +82,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { AiDialog } from './components/AiDialog'
-import type { AiBridge } from './ai'
+import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
 import { editorActions } from './editorActions'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
@@ -385,7 +386,11 @@ export function App() {
       .then((s) => setAiConfigured(s.provider !== 'none'))
       .catch(() => {})
   }, [vault])
-  editorActions.openAi = () => setShowAi(true)
+  const aiOn = useAiEnabled()
+  editorActions.pickPageIcon = (path, anchor) => setIconPick({ target: { kind: 'page', path }, anchor })
+  editorActions.openAi = () => {
+    if (aiOn) setShowAi(true)
+  }
 
   // actualizaciones: se buscan en segundo plano poco después de abrir
   const [update, setUpdate] = useState<Update | null>(null)
@@ -640,7 +645,7 @@ export function App() {
   /** `[[wikilink]]`: abre la nota; si no existe, la crea (como Obsidian). */
   const openLink = useCallback(
     async (target: string) => {
-      const file = target.split('#')[0].trim()
+      const file = wikiFile(target).trim()
       const from = selectedRef.current ?? ''
       if (!file) return
       const found = resolveWiki(from, file, files)
@@ -857,6 +862,15 @@ export function App() {
     [refreshConfig, showError],
   )
 
+  /** Orden propio de las páginas de una carpeta (arrastrando en la barra lateral). */
+  const reorderPages = useCallback(
+    async (dir: string, names: string[], move?: string) => {
+      if (move) await movePage(move, dir)
+      await saveOnyx({ order: { ...config.order, [dir]: names } })
+    },
+    [movePage, saveOnyx, config.order],
+  )
+
   /** Icono de una carpeta (en la configuración: las carpetas no tienen frontmatter). */
   const setFolderIcon = useCallback(
     (folder: string, icon: IconChoice | null) => {
@@ -871,11 +885,18 @@ export function App() {
 
   /** Nombre visible e icono del proyecto (`project` en su configuración). */
   const saveProject = useCallback(
-    async (patch: { name?: string | null; icon?: IconChoice | null }) => {
+    async (patch: { name?: string | null; icon?: IconChoice | null; description?: string | null }) => {
       const cur = config.project
       const name = patch.name !== undefined ? patch.name : cur.name
       const icon = patch.icon !== undefined ? patch.icon : cur.icon
-      await saveOnyx({ project: { ...(name ? { name } : {}), ...(icon ? { icon: icon.icon, ...(icon.color ? { iconColor: icon.color } : {}) } : {}) } })
+      const description = patch.description !== undefined ? patch.description : cur.description
+      await saveOnyx({
+        project: {
+          ...(name ? { name } : {}),
+          ...(icon ? { icon: icon.icon, ...(icon.color ? { iconColor: icon.color } : {}) } : {}),
+          ...(description ? { description } : {}),
+        },
+      })
       void refreshProjects()
     },
     [config.project, saveOnyx, refreshProjects],
@@ -1285,8 +1306,8 @@ export function App() {
         ...notes.map((n) => n.path),
         // bases y PDF fuera de `_onyx/`: se abren como páginas
         ...files.filter((f) => /\.(base|pdf)$/i.test(f) && !f.startsWith('_onyx/')),
-      ]),
-    [notes, files],
+      ], config.order),
+    [notes, files, config.order],
   )
   useEffect(() => {
     if (view !== 'note' || !selected) return
@@ -1443,7 +1464,7 @@ export function App() {
       else if (key === 'f' && e.shiftKey) setShowSearch(true)
       else if (key === 'd' && e.shiftKey && config.sidebar.journal) void openDaily()
       else if (key === 'g' && !e.shiftKey) openView('graph')
-      else if (key === 'j' && !e.shiftKey) setShowAi(true)
+      else if (key === 'j' && !e.shiftKey && aiEnabled()) setShowAi(true)
       else if (key === '\\' && !e.shiftKey) setCollapsed((c) => !c)
       else return
       e.preventDefault()
@@ -1499,7 +1520,7 @@ export function App() {
     ...(selectedNode ? [{ id: 'exportPage', label: tr('export.menu'), run: () => setExportReq({ roots: [selectedNode], name: selectedNode.name }) }] : []),
     { id: 'closeProject', label: tr('project.close'), run: () => void closeProject() },
     { id: 'trash', label: tr('trash.title'), run: () => setShowTrash(true) },
-    { id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) },
+    ...(aiOn ? [{ id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) }] : []),
     ...plugins.commands.map((c) => ({
       id: `plugin:${c.pluginId}:${c.id}`,
       label: `${c.pluginName}: ${c.name}`,
@@ -1556,6 +1577,11 @@ export function App() {
               .catch(showError)
           }
           onDelete={requestDeleteProject}
+          onReorder={(roots) => {
+            setProjects((list) => roots.flatMap((r) => list.filter((p) => p.root === r)))
+            void api.reorderVaults(roots).catch(showError)
+          }}
+          onOpenFolder={(root) => void api.openVaultFolder(root).catch(showError)}
           error={error}
           tr={tr}
         />
@@ -1663,6 +1689,8 @@ export function App() {
           projectName={name}
           projectIcon={config.project.icon}
           onRenameProject={(n) => void saveProject({ name: n })}
+          projectDescription={config.project.description}
+          onDescribeProject={(d) => void saveProject({ description: d || null })}
           onPickProjectIcon={(anchor) => setIconPick({ target: { kind: 'project' }, anchor })}
           notes={notes}
           recent={recent}
@@ -1784,6 +1812,7 @@ export function App() {
           onHistory={(path) => setHistoryFor(path)}
           onExport={(node) => setExportReq({ roots: [node], name: node.name })}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
+          onReorder={(dir, names, move) => void reorderPages(dir, names, move)}
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
           sections={config.sections}
           pagesName={config.sidebar.pagesName}
@@ -1976,6 +2005,7 @@ export function App() {
           onClose={() => setIconPick(null)}
           customIcons={files.filter((f) => f.startsWith('_onyx/icons/'))}
           onUpload={uploadIcon}
+          colorHint={iconPick.target.kind === 'project' ? tr('project.colorHint') : undefined}
           tr={tr}
         />
       ) : null}
@@ -2024,7 +2054,7 @@ export function App() {
 
       {showSync ? <SyncPanel sync={sync} vaultName={name} lang={lang} onClose={() => setShowSync(false)} tr={tr} /> : null}
 
-      {showAi ? (
+      {showAi && aiOn ? (
         <AiDialog
           bridge={isNote ? aiBridge.current : null}
           configured={aiConfigured}
@@ -2140,7 +2170,7 @@ export function App() {
         <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={() => setRenaming(null)}>
           <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
             <h2>{tr('rename.noteTitle')}</h2>
-            <label className="dialog-label">
+            <div className="dialog-label">
               {tr('rename.label')}
               <input
                 autoFocus
@@ -2156,7 +2186,7 @@ export function App() {
                   if (e.key === 'Escape') setRenaming(null)
                 }}
               />
-            </label>
+            </div>
             {renaming.error ? <p className="dialog-msg">{renaming.error}</p> : null}
             <div className="dialog-actions">
               <button className="btn-ghost" onClick={() => setRenaming(null)}>

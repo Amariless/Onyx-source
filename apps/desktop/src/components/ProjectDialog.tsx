@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileArchive, FolderOpen, Gem, Sparkles, X } from 'lucide-react'
+import { FileArchive, FolderOpen, FolderPlus, Gem, X } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
 import { isMobile } from '../platform'
@@ -37,6 +37,13 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, t
       .then(setFallback)
       .catch(() => {})
   }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   const where = parent || fallback
   const ready = mode === 'new' ? name.trim().length > 0 && (start !== 'notion' || !!source) : url.trim().length > 0
   const submit = async () => {
@@ -47,8 +54,9 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, t
     if (ok) onClose()
   }
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={onClose}>
-      <div className="dialog project-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    // sin cerrar al hacer clic fuera: se perdería lo escrito (se cierra con la X o Cancelar)
+    <div className="dialog-overlay" role="dialog" aria-modal="true">
+      <div className="dialog project-dialog">
         <header className="dialog-head">
           <h2>{tr(mode === 'new' ? 'project.new' : 'project.clone')}</h2>
           <button type="button" className="sb-icon-btn" onClick={onClose} aria-label={tr('settings.close')}>
@@ -66,10 +74,10 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, t
               <div className="project-starts" role="radiogroup" aria-label={tr('project.start')}>
                 {(
                   [
-                    ['empty', Sparkles, 'project.startEmpty', 'project.startEmptyDesc'],
+                    ['empty', FolderPlus, 'project.startEmpty', 'project.startEmptyDesc'],
                     ['notion', FileArchive, 'project.startNotion', 'project.startNotionDesc'],
                     ...(onUseFolder ? [['obsidian', Gem, 'project.startObsidian', 'project.startObsidianDesc']] : []),
-                  ] as [Start, typeof Sparkles, I18nKey, I18nKey][]
+                  ] as [Start, typeof FolderPlus, I18nKey, I18nKey][]
                 ).map(([id, Icon, label, desc]) => (
                   <button
                     key={id}
@@ -116,30 +124,31 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, t
                       </div>
                     </div>
                   ) : null}
-                  <label className="field">
+                  <div className="field">
                     <span className="field-label">{tr('project.name')}</span>
-                    <input autoFocus value={name} placeholder={tr('project.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
-                  </label>
+                    <input aria-label={tr('project.name')} autoFocus value={name} placeholder={tr('project.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
+                  </div>
                 </>
               )}
             </>
           ) : (
             <>
               <p className="field-hint">{tr('welcome.cloneDesc')}</p>
-              <label className="field">
+              <div className="field">
                 <span className="field-label">{tr('project.repoUrl')}</span>
                 <input
+                  aria-label={tr('project.repoUrl')}
                   autoFocus
                   value={url}
                   placeholder="https://github.com/usuario/notas.git"
                   onChange={(e) => setUrl(e.target.value)}
                   spellCheck={false}
                 />
-              </label>
-              <label className="field">
+              </div>
+              <div className="field">
                 <span className="field-label">{tr('welcome.cloneToken')}</span>
-                <input type="password" value={token} onChange={(e) => setToken(e.target.value)} spellCheck={false} autoComplete="off" />
-              </label>
+                <input aria-label={tr('welcome.cloneToken')} type="password" value={token} onChange={(e) => setToken(e.target.value)} spellCheck={false} autoComplete="off" />
+              </div>
             </>
           )}
           <div className="field" hidden={mode === 'new' && start === 'obsidian'}>

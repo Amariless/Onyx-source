@@ -118,6 +118,10 @@ export const api = {
   /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
   listVaults: () => invoke<VaultEntry[]>('list_vaults'),
   forgetVault: (root: string) => invoke<VaultEntry[]>('forget_vault', { root }),
+  /** Guarda el orden de la lista de proyectos */
+  reorderVaults: (roots: string[]) => invoke<VaultEntry[]>('reorder_vaults', { roots }),
+  /** Abre la carpeta del proyecto en el explorador de archivos */
+  openVaultFolder: (root: string) => invoke<void>('open_vault_folder', { root }),
   /** Borra el proyecto del disco (carpeta y caché); no se puede deshacer */
   deleteVault: (root: string) => invoke<VaultEntry[]>('delete_vault', { root }),
   /** Cierra el proyecto abierto (vuelve a la lista de proyectos) */

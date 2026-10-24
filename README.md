@@ -89,14 +89,15 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Grafo de notas (global y local, Ctrl+G) como el de Obsidian, estable al
   refrescar, con sus opciones explicadas en un desplegable
 - Importar desde Notion (.zip o .rar, «Markdown y CSV» o «HTML», chats
-  incluidos): páginas, subpáginas, enlaces, imágenes y bases de datos (pasan a
+  incluidos): páginas en su orden, subpáginas, enlaces, imágenes, destacados,
+  desplegables, columnas, colores, iconos y portadas, y bases de datos (pasan a
   Bases con sus propiedades); como proyecto nuevo o dentro del abierto
 - Exportar como en Notion: Markdown y CSV, HTML o PDF, con o sin subpáginas
   (una página, o el proyecto entero desde Ajustes)
 - Actualizaciones automáticas firmadas en las versiones publicadas
 - **Asistente de IA** (Ctrl+J o ✨ al seleccionar): mejorar, corregir, resumir,
   traducir o continuar, con Claude, Ollama local o un servidor compatible con
-  OpenAI
+  OpenAI; se puede apagar entera desde Ajustes
 - **Plugins** propios con una API parecida a la de Obsidian, aislados y con
   permisos (ver [`docs/plugins.md`](docs/plugins.md))
 - **Android**: APK instalable (`scripts/build-android.sh`); la interfaz se

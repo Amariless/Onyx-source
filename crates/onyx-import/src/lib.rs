@@ -11,7 +11,10 @@
 //!
 //! Nunca se sobrescribe nada: todo va a una carpeta nueva del vault.
 
+mod notion;
+
 use anyhow::{anyhow, Context, Result};
+use notion::PageMeta;
 use onyx_core::{sanitize_name, unique_name};
 use serde::Serialize;
 use serde_yaml::{Mapping, Value};
@@ -76,6 +79,8 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
         folder: folder.clone(),
         ..Default::default()
     };
+    // orden de Notion: el de los enlaces a las subpáginas dentro de cada página
+    let mut order: Vec<(String, Vec<String>)> = Vec::new();
     for orig in &files {
         let Some(new) = plan.paths.get(orig) else {
             continue; // `_all.csv` duplicados
@@ -87,7 +92,14 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
         let full = src.root.join(orig);
         if orig.ends_with(".md") {
             let text = String::from_utf8_lossy(&fs::read(&full)?).to_string();
-            fs::write(&dest, plan.convert_page(orig, new, &text))?;
+            fs::write(
+                &dest,
+                plan.convert_page(orig, new, &text, src.meta.get(orig)),
+            )?;
+            let children = plan.child_order(orig, new, &text);
+            if !children.is_empty() {
+                order.push((new.trim_end_matches(".md").to_string(), children));
+            }
             report.notes += 1;
         } else if orig.ends_with(".csv") {
             let csv =
@@ -99,7 +111,35 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
             report.files += 1;
         }
     }
+    if !order.is_empty() {
+        save_order(vault, &order)?;
+    }
     Ok(report)
+}
+
+/// Guarda el orden de las páginas en la configuración del proyecto
+/// (`_onyx/config.json` → `order`), sin tocar lo demás.
+fn save_order(vault: &Path, order: &[(String, Vec<String>)]) -> Result<()> {
+    let path = vault.join("_onyx").join("config.json");
+    let mut config: serde_json::Value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let map = config.as_object_mut().expect("objeto");
+    let entry = map.entry("order").or_insert_with(|| serde_json::json!({}));
+    if !entry.is_object() {
+        *entry = serde_json::json!({});
+    }
+    let saved = entry.as_object_mut().expect("objeto");
+    for (dir, names) in order {
+        saved.insert(dir.clone(), serde_json::json!(names));
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(&path, serde_json::to_string_pretty(&config)?)?;
+    Ok(())
 }
 
 // ── origen: carpeta, zip o rar (con comprimidos dentro) ─────────────────────
@@ -108,6 +148,8 @@ struct Source {
     root: PathBuf,
     /// Carpeta temporal a borrar al terminar (si hubo que extraer o convertir)
     temp: Option<PathBuf>,
+    /// Icono y portada de las páginas que venían en HTML (ruta del `.md`)
+    meta: HashMap<String, PageMeta>,
 }
 
 #[derive(PartialEq)]
@@ -145,6 +187,7 @@ impl Source {
             return Ok(Source {
                 root: path.to_path_buf(),
                 temp: None,
+                meta: HashMap::new(),
             });
         }
         let stamp = std::time::SystemTime::now()
@@ -152,9 +195,10 @@ impl Source {
             .as_nanos();
         let temp = std::env::temp_dir().join(format!("onyx-import-{}-{stamp}", std::process::id()));
         fs::create_dir_all(&temp)?;
-        let source = Source {
+        let mut source = Source {
             root: temp.clone(),
             temp: Some(temp.clone()),
+            meta: HashMap::new(),
         };
         if path.is_dir() {
             // Carpeta con HTML: se convierte sobre una copia, nunca en el original
@@ -175,7 +219,7 @@ impl Source {
                 fs::remove_file(&z)?;
             }
         }
-        html_to_markdown(&temp)?;
+        source.meta = html_to_markdown(&temp)?;
         Ok(source)
     }
 }
@@ -296,10 +340,9 @@ fn unrar(rar_path: &Path, dest: &Path) -> Result<()> {
 /// Convierte las páginas `.html` en `.md` (mismo nombre) y los enlaces a
 /// páginas `.html` en enlaces `.md`, para que el resto del importador las trate igual
 /// que un export «Markdown y CSV».
-fn html_to_markdown(root: &Path) -> Result<()> {
-    let converter = htmd::HtmlToMarkdown::builder()
-        .skip_tags(vec!["head", "script", "style"])
-        .build();
+fn html_to_markdown(root: &Path) -> Result<HashMap<String, PageMeta>> {
+    let converter = notion::converter();
+    let mut metas = HashMap::new();
     let rel = |p: &Path| {
         p.strip_prefix(root)
             .ok()
@@ -315,12 +358,18 @@ fn html_to_markdown(root: &Path) -> Result<()> {
         let markdown = converter
             .convert(&text)
             .map_err(|e| anyhow!("convirtiendo {}: {e}", html.display()))?;
+        let meta = notion::page_meta(&text);
+        if meta != PageMeta::default() {
+            if let Some(r) = rel(&md) {
+                metas.insert(r, meta);
+            }
+        }
         fs::write(&md, markdown)?;
         fs::remove_file(&html)?;
         converted += 1;
     }
     if converted == 0 {
-        return Ok(());
+        return Ok(metas);
     }
     for md in find_files(root, &["md"]).collect::<Vec<_>>() {
         let dir = rel(&md).map(|r| parent_of(&r)).unwrap_or_default();
@@ -338,7 +387,7 @@ fn html_to_markdown(root: &Path) -> Result<()> {
             fs::write(&md, fixed)?;
         }
     }
-    Ok(())
+    Ok(metas)
 }
 
 /// `[x](Pagina%20id.html#a)` → `[x](Pagina%20id.md#a)` cuando `is_page` dice
@@ -351,7 +400,14 @@ fn html_links_to_md(text: &str, is_page: impl Fn(&str) -> bool) -> String {
         rest = &rest[i + 2..];
         let end = rest.find([')', ' ']).unwrap_or(rest.len());
         let target = &rest[..end];
-        let (path, frag) = target.split_at(target.find('#').unwrap_or(target.len()));
+        // el fragmento empieza tras «.html»: Notion no escapa el `#` de «C#»
+        let lower_all = target.to_ascii_lowercase();
+        let cut = lower_all
+            .rfind(".html")
+            .map(|i| i + 5)
+            .or_else(|| lower_all.rfind(".htm").map(|i| i + 4))
+            .unwrap_or_else(|| target.find('#').unwrap_or(target.len()));
+        let (path, frag) = target.split_at(cut);
         let lower = path.to_ascii_lowercase();
         let is_html = lower.ends_with(".html") || lower.ends_with(".htm");
         if is_html && !lower.contains("://") && is_page(path) {
@@ -458,6 +514,29 @@ impl Plan {
         let mut ids = HashMap::new();
         let mut csv_all = HashMap::new();
 
+        // nombres de las páginas: su título (`# Título`), que conserva lo que el
+        // nombre de archivo de Notion pierde («S.O.L.I.D» → «S O L I D»)
+        let mut titles: HashMap<String, String> = HashMap::new();
+        let mut dir_titles: HashMap<(String, String), String> = HashMap::new();
+        for f in files.iter().filter(|f| f.ends_with(".md")) {
+            let Some(title) = fs::read(root.join(f))
+                .ok()
+                .and_then(|b| first_heading(&String::from_utf8_lossy(&b)))
+            else {
+                continue;
+            };
+            let Some(name) = sanitize_name(&title) else {
+                continue;
+            };
+            let file = f.rsplit('/').next().unwrap_or(f);
+            let base = split_id(split_ext(file).0).0.to_string();
+            if !same_letters(&base, &name) {
+                continue; // el primer título es del contenido, no de la página
+            }
+            titles.insert(f.clone(), name.clone());
+            dir_titles.insert((parent_of(f), base), name);
+        }
+
         let mut claim = |parent: &str, name: &str, ext: &str| -> String {
             let set = taken.entry(parent.to_string()).or_default();
             let n = unique_name(name, ext, |c| set.contains(&c.to_lowercase()));
@@ -474,7 +553,10 @@ impl Plan {
                 parent = match dirs.get(&key) {
                     Some(p) => p.clone(),
                     None => {
-                        let name = claim(&parent, &clean(comps[i]), "");
+                        let orig_parent = comps[..i].join("/");
+                        let base = split_id(comps[i]).0.to_string();
+                        let title = dir_titles.get(&(orig_parent, base)).cloned();
+                        let name = claim(&parent, &title.unwrap_or_else(|| clean(comps[i])), "");
                         let p = join(&parent, &name);
                         dirs.insert(key, p.clone());
                         p
@@ -498,7 +580,10 @@ impl Plan {
             }
             let stem = stem.trim_end_matches("_all");
             let (new_name, new_ext) = match ext_l.as_str() {
-                "md" => (clean(stem), "md"),
+                "md" => (
+                    titles.get(orig).cloned().unwrap_or_else(|| clean(stem)),
+                    "md",
+                ),
                 "csv" => (clean(stem), "base"),
                 _ => {
                     // adjuntos: nombre tal cual (Notion no les pone id)
@@ -548,9 +633,31 @@ impl Plan {
         root.join(self.csv_all.get(orig).map(String::as_str).unwrap_or(orig))
     }
 
+    /// Subpáginas de `orig` en el orden en que la página las enlaza (así las
+    /// ordena Notion): sus nombres nuevos, para la configuración.
+    fn child_order(&self, orig: &str, new: &str, text: &str) -> Vec<String> {
+        let folder = new.trim_end_matches(".md");
+        let dir = parent_of(orig);
+        let mut out: Vec<String> = Vec::new();
+        let mut rest = text;
+        while let Some(link) = next_link(rest) {
+            if let Some(target) = self.resolve_href(&dir, link.href) {
+                let page = target.ends_with(".md") || target.ends_with(".base");
+                let name = note_stem(&target);
+                if page && parent_of(&target) == folder && !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+            rest = &rest[link.end..];
+        }
+        out
+    }
+
     /// Página de Notion → nota de Onyx.
-    fn convert_page(&self, orig: &str, new: &str, text: &str) -> String {
+    fn convert_page(&self, orig: &str, new: &str, text: &str, meta: Option<&PageMeta>) -> String {
         let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+        // bloques de Notion (destacados, desplegables…) y `#` que no son etiquetas
+        let text = notion::fix_markdown(&text);
         let mut lines: Vec<&str> = text.lines().collect();
         // el título va en el nombre del archivo: fuera el `# Título` duplicado
         let first = lines.iter().position(|l| !l.trim().is_empty());
@@ -592,6 +699,25 @@ impl Plan {
             }
         }
         let dir = parent_of(orig);
+        // icono y portada (export HTML)
+        if let Some(meta) = meta {
+            if let Some((icon, color)) = &meta.icon {
+                props.insert("icon".into(), Value::String(icon.clone()));
+                if let Some(c) = color {
+                    props.insert("iconColor".into(), Value::String(c.clone()));
+                }
+            }
+            if let Some(cover) = &meta.cover {
+                let banner = if cover.starts_with("http://") || cover.starts_with("https://") {
+                    Some(cover.clone())
+                } else {
+                    self.resolve_href(&dir, cover)
+                };
+                if let Some(b) = banner {
+                    props.insert("banner".into(), Value::String(b));
+                }
+            }
+        }
         let mut body = self.rewrite_links(&lines.join("\n"), &dir, new);
         if !body.ends_with('\n') {
             body.push('\n');
@@ -693,13 +819,23 @@ impl Plan {
             let id = path.rsplit(['-', '/']).next()?;
             return (id.len() == 32).then(|| self.ids.get(&id.to_lowercase()).cloned())?;
         }
-        let decoded = percent_decode(href.split('#').next()?);
-        let joined = normalize(&if dir.is_empty() {
-            decoded
-        } else {
-            format!("{dir}/{decoded}")
-        })?;
-        self.paths.get(&joined).cloned()
+        // Notion no escapa el `#` de los nombres («Unity C#»): primero se prueba
+        // la ruta entera y luego cortando en cada `#` (el resto es un ancla)
+        let cuts = std::iter::once(href.len()).chain(href.match_indices('#').map(|(i, _)| i).rev());
+        for cut in cuts {
+            let decoded = percent_decode(&href[..cut]);
+            let Some(joined) = normalize(&if dir.is_empty() {
+                decoded
+            } else {
+                format!("{dir}/{decoded}")
+            }) else {
+                continue;
+            };
+            if let Some(p) = self.paths.get(&joined) {
+                return Some(p.clone());
+            }
+        }
+        None
     }
 
     /// Destino de un wikilink: el título, o la ruta si el título se repite.
@@ -802,6 +938,29 @@ fn next_link(s: &str) -> Option<Link<'_>> {
         from = mid + 2;
     }
     None
+}
+
+/// `# Título` de la primera línea con texto.
+fn first_heading(text: &str) -> Option<String> {
+    let line = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .find(|l| !l.trim().is_empty())?;
+    let title = line.strip_prefix("# ")?.trim();
+    (!title.is_empty()).then(|| title.to_string())
+}
+
+/// ¿Mismas letras y números (sin mayúsculas ni signos)? El nombre de archivo
+/// de Notion puede venir recortado: basta con que el título empiece igual.
+fn same_letters(file: &str, title: &str) -> bool {
+    let key = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let (f, t) = (key(file), key(title));
+    !f.is_empty() && t.starts_with(&f)
 }
 
 /// `carpeta/nombre`, o solo `nombre` en la raíz.

@@ -1,4 +1,4 @@
-import { baseName, fileKind, resolveFrom, resolveWiki } from '@onyx/format'
+import { baseName, fileKind, resolveFrom, resolveWiki, splitWikiTarget } from '@onyx/format'
 import { AssetPlacer, hrefOf, relativeTo, type ExportPage } from './plan'
 
 /**
@@ -43,9 +43,9 @@ export function slug(text: string): string {
 /** Nombre visible de un `[[enlace]]`: el alias, o la nota (y el título si apunta a uno). */
 export function wikiLabel(target: string, alias: string | null | undefined): string {
   if (alias) return alias
-  const [file, sub] = target.split('#')
+  const [file, sub] = splitWikiTarget(target)
   const name = baseName(file).replace(/\.md$/i, '')
-  if (!file) return (sub ?? '').replace(/^\^/, '')
+  if (!file) return sub.replace(/^\^/, '')
   return sub && !sub.startsWith('^') ? `${name} > ${sub}` : name
 }
 
@@ -76,14 +76,18 @@ export function pageTarget(env: LinkEnv, file: string, sub: string | undefined, 
  * nombre entero y luego cada `#` desde el final.
  */
 export function splitWiki(from: string, target: string, files: readonly string[]): { file: string; sub?: string; hit: string | null } {
-  const whole = target.includes('#') ? resolveWiki(from, target, files) : null
+  // la regla de siempre (`splitWikiTarget`); si no lleva a nada, se prueban
+  // las otras particiones (enlaces escritos a mano o por otras apps)
+  const [file, sub] = splitWikiTarget(target)
+  const hit = file ? resolveWiki(from, file, files) : null
+  if (hit || !file || !target.includes('#')) return { file, sub: sub || undefined, hit }
+  const whole = resolveWiki(from, target, files)
   if (whole) return { file: target, hit: whole }
   for (let i = target.lastIndexOf('#'); i > 0; i = target.lastIndexOf('#', i - 1)) {
-    const hit = resolveWiki(from, target.slice(0, i), files)
-    if (hit) return { file: target.slice(0, i), sub: target.slice(i + 1), hit }
+    const found = resolveWiki(from, target.slice(0, i), files)
+    if (found) return { file: target.slice(0, i), sub: target.slice(i + 1), hit: found }
   }
-  const [file, ...rest] = target.split('#')
-  return { file, sub: rest.length ? rest.join('#') : undefined, hit: file ? resolveWiki(from, file, files) : null }
+  return { file, sub: sub || undefined, hit: null }
 }
 
 /** `[[destino]]` escrito en la página. */

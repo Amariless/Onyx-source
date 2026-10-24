@@ -3,9 +3,10 @@
 //! admiten; acentos, espacios y mayúsculas se conservan.
 
 /// Caracteres prohibidos en Windows/macOS/Linux o con significado en `[[…]]`.
-const FORBIDDEN: &[char] = &[
-    '\\', '/', ':', '*', '?', '"', '<', '>', '|', '#', '^', '[', ']',
-];
+/// El `#` se admite al final de una palabra («C#», «F# avanzado»): en un
+/// wikilink solo separa un título si va seguido de algo (`[[Nota#Título]]`),
+/// así que un `#` pegado a más texto («#3») sí se quita.
+const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|', '^', '[', ']'];
 
 const RESERVED: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
@@ -15,10 +16,13 @@ const RESERVED: &[&str] = &[
 /// Convierte un título en un nombre de archivo válido (sin extensión).
 /// Devuelve `None` si no queda nada utilizable.
 pub fn sanitize_name(title: &str) -> Option<String> {
-    let replaced: String = title
-        .chars()
-        .map(|c| {
-            if FORBIDDEN.contains(&c) || c.is_control() {
+    let chars: Vec<char> = title.chars().collect();
+    let replaced: String = chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let hash_inside = c == '#' && !crate::links::hash_in_name(chars.get(i + 1).copied());
+            if FORBIDDEN.contains(&c) || c.is_control() || hash_inside {
                 ' '
             } else {
                 c
@@ -113,5 +117,15 @@ mod tests {
         let s = sanitize_name(&largo).unwrap();
         assert!(s.len() <= 180);
         assert!(s.chars().all(|c| c == 'ñ'));
+    }
+
+    #[test]
+    fn almohadilla_al_final_de_palabra() {
+        assert_eq!(
+            sanitize_name("Programación con Unity C#"),
+            Some("Programación con Unity C#".into())
+        );
+        assert_eq!(sanitize_name("C# avanzado"), Some("C# avanzado".into()));
+        assert_eq!(sanitize_name("Tema #3"), Some("Tema 3".into()));
     }
 }

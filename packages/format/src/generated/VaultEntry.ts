@@ -15,4 +15,8 @@ exists: boolean,
 /**
  * Icono y color elegidos para el proyecto (como los de las páginas)
  */
-icon: string | null, icon_color: string | null, };
+icon: string | null, icon_color: string | null, 
+/**
+ * Descripción corta (se ve en la lista de proyectos)
+ */
+description: string | null, };

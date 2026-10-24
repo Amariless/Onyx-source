@@ -339,3 +339,43 @@ test('clic bajo la última línea: una línea vacía al final, sin duplicarla', 
   await page.keyboard.type('Al final')
   await expect(page.locator('.ProseMirror > p').last()).toHaveText('Al final')
 })
+
+test('caja de código: Ctrl+A solo elige su código y pegar no añade ```', async ({ page }) => {
+  await openNote(page, 'Código')
+  const code = page.locator('.onyx-code [data-node-view-content-react]')
+  // las líneas largas no saltan: la caja se desplaza en horizontal
+  const pre = page.locator('.onyx-code pre')
+  expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+
+  await page.locator('.onyx-code .hljs-keyword').first().click()
+  // el editor lee la selección del clic un instante después
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('.ProseMirror') as unknown as { editor: { state: { selection: { $from: { parent: { type: { name: string } } } } } } }).editor.state.selection.$from.parent.type.name))
+    .toBe('codeBlock')
+  await page.keyboard.press('Control+a')
+  const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+  expect(selected).toContain('public class Jugador')
+  expect(selected).not.toContain('Texto antes')
+  // pegar un bloque copiado entero: entra solo su contenido
+  await page.keyboard.press('End')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', '```csharp\nint extra = 1;\n```')
+    document.querySelector('.ProseMirror')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(code).toContainText('int extra = 1;')
+  await expect(code).not.toContainText('```')
+})
+
+test('enlaces a páginas con # en el nombre y destacados de Notion', async ({ page }) => {
+  await openNote(page, 'Importado')
+  const links = page.locator('.ProseMirror .wikilink')
+  await expect(links.first()).toHaveAttribute('data-preview', 'Unity C#.md')
+  await expect(links.nth(1)).toHaveAttribute('data-section', '#Variables')
+  await expect(page.locator('.ProseMirror .aside-block')).toHaveCount(2)
+  await expect(page.locator('.ProseMirror .tag')).toHaveCount(0)
+  // el icono del enlace cambia el icono de la página (no la abre)
+  await links.first().locator('.wikilink-icon-btn').click()
+  await expect(page.locator('.icon-picker')).toBeVisible()
+  await expect(page.locator('.note-title-input')).toHaveValue('Importado')
+})

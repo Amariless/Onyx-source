@@ -5,6 +5,7 @@ import type { I18nKey } from '@onyx/i18n'
 import {
   allIconNames,
   iconValue,
+  isImageIcon,
   kebabName,
   loadPack,
   lucideName,
@@ -74,6 +75,8 @@ interface Props {
   onUpload?: (file: File) => Promise<string | null>
   /** Solo Lucide (los callouts de Obsidian solo entienden esos) */
   lucideOnly?: boolean
+  /** Aviso bajo los colores cuando el icono es una imagen que no se tiñe */
+  colorHint?: string
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
@@ -83,7 +86,7 @@ interface Props {
  * también en español. Un color (de la lista o cualquiera con la rueda) e
  * imágenes propias (PNG, SVG, ICO…) que se reducen al subirlas.
  */
-export function IconPicker({ anchor, current, onPick, onClose, customIcons = [], onUpload, lucideOnly = false, tr }: Props) {
+export function IconPicker({ anchor, current, onPick, onClose, customIcons = [], onUpload, lucideOnly = false, colorHint, tr }: Props) {
   const set = useIconSet()
   const [tab, setTab] = useState<'icons' | 'brands' | 'mine'>(
     current && /^_onyx\/icons\//.test(current.icon) ? 'mine' : current && /^Si[A-Z0-9]/.test(current.icon) ? 'brands' : 'icons',
@@ -257,6 +260,9 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
         />
       </div>
       {wheel ? <ColorWheel value={color || '#8b7cf6'} onChange={pickColor} /> : null}
+      {colorHint && current && isImageIcon(current.icon) && !/\.svg$/i.test(current.icon) ? (
+        <p className="icon-picker-hint">{colorHint}</p>
+      ) : null}
 
       {tab !== 'mine' ? (
         <>

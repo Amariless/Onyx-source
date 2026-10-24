@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import {
   Dataset,
   Link,
+  TEXT_COLORS,
   displayValue,
   parseBase,
   parseDql,
@@ -18,7 +19,7 @@ import type { Lang } from '@onyx/i18n'
 import { editorExtensions } from '../editorExtensions'
 import { languageId, languageName, lowlight } from '../codeLanguages'
 import { isImageIcon, loadIconSet, loadPack, lucideName, packSvg, pascalName, type LoadedPack, type PackId, type PageIconData } from '../icons'
-import type { CalloutType } from '../callouts'
+import { asideColor, type CalloutType } from '../callouts'
 import { asset, hrefTarget, pageTarget, slug, wikiLabel, wikiTarget, type LinkEnv, type Target } from './links'
 import { publicProps } from './markdown'
 import { EXPORT_CSS } from './style'
@@ -378,6 +379,15 @@ export function renderBody(kit: HtmlKit, env: LinkEnv, doc: OnyxDoc, opts: Rende
       if (v === 'blank' && !title) {
         const box = el('div', { class: 'callout blank' })
         return { dom: box, contentDOM: box }
+      }
+      const asideTone = asideColor(variant)
+      if (asideTone !== undefined) {
+        // destacado: el icono va en el título y no hay título que mostrar
+        const box = el('aside', { class: 'callout', style: `--c:${asideTone ? TEXT_COLORS[asideTone] : '#787774'}` })
+        box.append(el('div', { class: 'callout-icon is-emoji' }, iconHtml(kit, env, { icon: title || '💡', color: null }, 'Lightbulb')))
+        const body = el('div', { class: 'callout-content' })
+        box.append(body)
+        return { dom: box, contentDOM: body }
       }
       const look = calloutLook(kit, variant)
       const aside = el('aside', { class: 'callout', style: `--c:${look.color}` })

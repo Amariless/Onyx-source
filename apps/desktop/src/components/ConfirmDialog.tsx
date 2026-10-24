@@ -38,7 +38,7 @@ export function ConfirmDialog({ req, onClose }: { req: ConfirmRequest; onClose: 
         <h2>{req.title}</h2>
         {req.body ? <p className="dialog-msg">{req.body}</p> : null}
         {req.typeToConfirm ? (
-          <label className="dialog-label confirm-type">
+          <div className="dialog-label confirm-type">
             <span>
               {req.typeToConfirm.label} <strong className="confirm-type-text">{req.typeToConfirm.text}</strong>
             </span>
@@ -50,7 +50,7 @@ export function ConfirmDialog({ req, onClose }: { req: ConfirmRequest; onClose: 
               autoComplete="off"
               onChange={(e) => setTyped(e.target.value)}
             />
-          </label>
+          </div>
         ) : null}
         <div className="dialog-actions">
           <button type="button" className="btn-ghost" onClick={onClose}>

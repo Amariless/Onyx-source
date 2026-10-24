@@ -269,7 +269,7 @@ function inline(ctx: Ctx, children: PhrasingContent[], marks: Mark[] = []): DocN
   // formato que los rodea: `**[[Nota]]**` sigue en negrita al reescribirse
   const marked = (node: DocNode): DocNode => (marks.length ? { ...node, marks: sortMarks(marks) } : node)
   const out: DocNode[] = []
-  for (const item of collapseHtml(splitOfm(children))) {
+  for (const item of collapseHtml(splitOfm(children, ctx.src))) {
     if ('onyxGroup' in item) {
       const mark = item.attrs ? { type: item.markType, attrs: item.attrs } : { type: item.markType }
       out.push(...inline(ctx, item.children as PhrasingContent[], pushMark(marks, mark)))

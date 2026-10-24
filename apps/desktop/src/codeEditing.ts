@@ -190,6 +190,17 @@ function toggleComment(view: EditorView): boolean {
   return true
 }
 
+/** Ctrl+A dentro de una caja: todo su código (la segunda vez, la página). */
+function selectCode(view: EditorView): boolean {
+  const { $from, $to } = view.state.selection
+  if (!$from.parent.type.spec.code || !$from.sameParent($to)) return false
+  const start = $from.start()
+  const end = $from.end()
+  if ($from.pos === start && $to.pos === end) return false
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)))
+  return true
+}
+
 export const CodeEditing = Extension.create({
   name: 'codeEditing',
   // antes que los atajos de bloque (Ctrl+/) y que los de la caja de código base
@@ -203,6 +214,7 @@ export const CodeEditing = Extension.create({
       'Shift-Tab': () => indent(view(), true),
       Backspace: () => backspace(view()),
       'Mod-/': () => toggleComment(view()),
+      'Mod-a': () => selectCode(view()),
     }
   },
 
@@ -266,3 +278,10 @@ export const CodeEditing = Extension.create({
     ]
   },
 })
+
+/** «```lang\n…\n```» → «…» (un bloque de código copiado entero). */
+export function unfence(text: string): string {
+  const m = /^\s*(`{3,}|~{3,})[^\n`]*\n([\s\S]*?)\n?\1\s*$/.exec(text)
+  return m ? m[2] : text
+}
+

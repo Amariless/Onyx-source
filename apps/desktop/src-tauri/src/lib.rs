@@ -53,17 +53,27 @@ pub struct VaultEntry {
     /// Icono y color elegidos para el proyecto (como los de las páginas)
     pub icon: Option<String>,
     pub icon_color: Option<String>,
+    /// Descripción corta (se ve en la lista de proyectos)
+    pub description: Option<String>,
 }
 
-/// Nombre e icono propios de un proyecto (`_onyx/config.json` → `project`).
-fn project_meta(root: &str) -> (Option<String>, Option<String>, Option<String>) {
+/// Lo que un proyecto dice de sí mismo (`_onyx/config.json` → `project`).
+#[derive(Default)]
+struct ProjectMeta {
+    name: Option<String>,
+    icon: Option<String>,
+    icon_color: Option<String>,
+    description: Option<String>,
+}
+
+fn project_meta(root: &str) -> ProjectMeta {
     let path = std::path::Path::new(root).join("_onyx/config.json");
     let Some(project) = std::fs::read_to_string(path)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("project").cloned())
     else {
-        return (None, None, None);
+        return ProjectMeta::default();
     };
     let text = |k: &str| {
         project
@@ -73,7 +83,12 @@ fn project_meta(root: &str) -> (Option<String>, Option<String>, Option<String>) 
             .filter(|v| !v.is_empty())
             .map(str::to_string)
     };
-    (text("name"), text("icon"), text("iconColor"))
+    ProjectMeta {
+        name: text("name"),
+        icon: text("icon"),
+        icon_color: text("iconColor"),
+        description: text("description"),
+    }
 }
 
 /// Icono de una página (`icon`/`iconColor` del frontmatter, como Iconize).
@@ -441,12 +456,14 @@ fn load_settings(app: &AppHandle) -> Option<String> {
     load_app_settings(app).vault
 }
 
-/// Recuerda `root` como proyecto abierto (el primero de la lista).
+/// Recuerda `root` como proyecto abierto. La lista va en el orden que eligió
+/// el usuario (arrastrando): abrir un proyecto no lo mueve; uno nuevo entra
+/// el primero.
 fn save_settings(app: &AppHandle, root: &str) -> Result<()> {
     let mut settings = load_app_settings(app);
-    settings.recent.retain(|r| r != root);
-    settings.recent.insert(0, root.to_string());
-    settings.recent.truncate(30);
+    if !settings.recent.iter().any(|r| r == root) {
+        settings.recent.insert(0, root.to_string());
+    }
     settings.vault = Some(root.to_string());
     write_app_settings(app, &settings)
 }
@@ -634,23 +651,58 @@ fn vault_info(state: State<'_, AppState>) -> Option<VaultInfo> {
     })
 }
 
-/// Proyectos conocidos en este equipo (el abierto primero).
+/// Proyectos conocidos en este equipo, en el orden de la lista.
 #[tauri::command]
 fn list_vaults(app: AppHandle) -> Vec<VaultEntry> {
     load_app_settings(&app)
         .recent
         .into_iter()
         .map(|root| {
-            let (name, icon, icon_color) = project_meta(&root);
+            let meta = project_meta(&root);
             VaultEntry {
-                name: name.unwrap_or_else(|| folder_name(&root)),
+                name: meta.name.unwrap_or_else(|| folder_name(&root)),
                 exists: std::path::Path::new(&root).is_dir(),
-                icon,
-                icon_color,
+                icon: meta.icon,
+                icon_color: meta.icon_color,
+                description: meta.description,
                 root,
             }
         })
         .collect()
+}
+
+/// Nuevo orden de la lista de proyectos (arrastrados en la pantalla de inicio).
+#[tauri::command]
+fn reorder_vaults(app: AppHandle, roots: Vec<String>) -> CmdResult<Vec<VaultEntry>> {
+    let mut settings = load_app_settings(&app);
+    let mut order: Vec<String> = roots
+        .into_iter()
+        .filter(|r| settings.recent.contains(r))
+        .collect();
+    // los que no venían (por si la lista cambió mientras tanto) van al final
+    for r in &settings.recent {
+        if !order.contains(r) {
+            order.push(r.clone());
+        }
+    }
+    order.dedup();
+    settings.recent = order;
+    write_app_settings(&app, &settings)?;
+    Ok(list_vaults(app))
+}
+
+/// Abre la carpeta de un proyecto de la lista en el explorador de archivos.
+#[tauri::command]
+async fn open_vault_folder(app: AppHandle, root: String) -> CmdResult<()> {
+    blocking(move || {
+        if !load_app_settings(&app).recent.iter().any(|r| r == &root) {
+            return Err(anyhow!("ese proyecto no está en la lista"));
+        }
+        #[cfg(desktop)]
+        tauri_plugin_opener::open_path(&root, None::<&str>).map_err(|e| anyhow!("{e}"))?;
+        Ok(())
+    })
+    .await
 }
 
 /// Cierra el proyecto abierto (vuelve a la pantalla de proyectos). La
@@ -1617,6 +1669,8 @@ pub fn run() {
             vault_info,
             open_vault,
             list_vaults,
+            reorder_vaults,
+            open_vault_folder,
             forget_vault,
             delete_vault,
             close_vault,

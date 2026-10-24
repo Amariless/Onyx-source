@@ -464,6 +464,13 @@ body.is-resizing .sidebar-slot {
 .tree-row.is-active .tree-name {
   font-weight: 550;
 }
+/* reordenar: una línea antes o después de la página */
+.tree-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--onyx-accent);
+}
+.tree-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--onyx-accent);
+}
 .tree-row.is-drop {
   background: var(--onyx-accent-soft);
   box-shadow: inset 0 0 0 1px var(--onyx-accent);
@@ -522,18 +529,16 @@ body.is-resizing .sidebar-slot {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* los botones de la fila solo ocupan sitio al pasar el ratón: sin él, el
+   nombre usa todo el ancho (antes quedaba un hueco vacío que lo recortaba) */
 .tree-actions {
-  display: inline-flex;
+  display: none;
   gap: 1px;
-  opacity: 0;
-  transition: opacity 0.12s;
 }
 .tree-row:hover .tree-actions,
-.tree-row:focus-within .tree-actions {
-  opacity: 1;
-}
+.tree-row:focus-within .tree-actions,
 [data-platform='mobile'] .tree-actions {
-  opacity: 1;
+  display: inline-flex;
 }
 .tree-actions button {
   display: inline-flex;
@@ -2224,6 +2229,39 @@ button.settings-callout-icon:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.project-card-desc {
+  position: relative;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--onyx-text-dim);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* ordenar arrastrando: la tarjeta que se mueve se atenúa y una línea marca dónde cae */
+.project-card.is-dragging {
+  opacity: 0.45;
+}
+.project-card.drop-before::before,
+.project-card.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--onyx-accent);
+  z-index: 3;
+}
+.project-card.drop-before::before {
+  left: -8px;
+}
+.project-card.drop-after::after {
+  right: -8px;
+}
 .project-card-go {
   position: absolute;
   right: 14px;
@@ -3284,8 +3322,34 @@ button.settings-callout-icon:hover {
   letter-spacing: -0.01em;
   outline: none;
 }
-.home-title:hover {
+.home-title:hover,
+.home-desc:hover {
   background: var(--onyx-hover);
+}
+.home-head-texts {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-desc {
+  margin: 0;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--onyx-text-dim);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.home-desc::placeholder {
+  color: var(--onyx-text-faint);
+}
+.home-desc:focus {
+  border-color: var(--onyx-divider);
+  background: var(--onyx-bg);
 }
 .home-title:focus {
   border-color: var(--onyx-divider);
@@ -3496,6 +3560,7 @@ button.settings-callout-icon:hover {
 .lang-list {
   max-height: 260px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -3832,13 +3897,14 @@ button.settings-callout-icon:hover {
   display: flex;
   flex-direction: column;
 }
+/* hueco para soltar al primer nivel: llena lo que sobra, pero casi no ocupa
+   cuando el árbol es largo (si no, la barra de scroll salía antes de tiempo) */
 .sb-drop-space {
   flex: 1;
-  min-height: 48px;
+  min-height: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 6px;
   border-radius: 8px;
   font-size: 12px;
   color: var(--onyx-text-faint);
@@ -3846,6 +3912,8 @@ button.settings-callout-icon:hover {
   padding: 0 10px;
 }
 .sb-scroll.is-drop-root .sb-drop-space {
+  min-height: 48px;
+  margin-top: 6px;
   border: 1.5px dashed color-mix(in srgb, var(--onyx-accent) 60%, transparent);
   background: var(--onyx-accent-soft);
   color: var(--onyx-text-dim);
@@ -4588,4 +4656,109 @@ button.settings-callout-icon:hover {
   .export-formats {
     grid-template-columns: 1fr;
   }
+}
+
+.icon-picker-hint {
+  margin: 4px 10px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--onyx-text-dim);
+}
+
+/* el icono de un enlace a página es su propio botón (cambia el icono) */
+.wikilink-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -2px;
+  margin-right: 3px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.wikilink-icon-btn:hover {
+  background: var(--onyx-hover);
+}
+.wikilink .wikilink-icon-btn .wikilink-icon,
+.wikilink .wikilink-icon-btn .page-glyph-text {
+  vertical-align: 0;
+  margin-right: 0;
+}
+
+/* Destacado (callout de Notion): icono, fondo suave y el contenido al lado */
+.onyx-page .aside-block {
+  display: flex;
+  gap: 10px;
+  margin: 0.6em 0;
+  padding: 14px 16px 14px 12px;
+  border-radius: 8px;
+  background: var(--aside-bg, var(--onyx-hover));
+  border: 1px solid color-mix(in srgb, var(--aside-fg, var(--onyx-text-dim)) 14%, transparent);
+}
+.onyx-page .aside-block.is-selected {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: -1px;
+}
+.onyx-page .aside-icon-wrap {
+  position: relative;
+  flex: none;
+}
+.onyx-page .aside-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 19px;
+  line-height: 1;
+  color: var(--aside-fg, var(--onyx-text-dim));
+}
+.onyx-page .aside-icon:hover {
+  background: var(--onyx-press);
+}
+.onyx-page .aside-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+}
+.onyx-page .aside-body > :first-child {
+  margin-top: 0;
+}
+.onyx-page .aside-body > :last-child {
+  margin-bottom: 0;
+}
+.onyx-page .aside-menu {
+  position: absolute;
+  z-index: 40;
+  top: 32px;
+  left: 0;
+  width: 214px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--onyx-popover);
+  box-shadow: var(--onyx-popover-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.onyx-page .aside-emoji {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--onyx-border);
+  border-radius: 6px;
+  background: var(--onyx-bg);
+  color: var(--onyx-text);
+  font-size: 16px;
+}
+.onyx-page .aside-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.onyx-page .aside-color {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+}
+.onyx-page .aside-color.is-active {
+  box-shadow: 0 0 0 2px var(--onyx-accent);
 }

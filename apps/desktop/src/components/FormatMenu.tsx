@@ -3,6 +3,7 @@ import { Baseline, ChevronDown, Code, Highlighter, Link, Sparkles } from 'lucide
 import type { Editor } from '@tiptap/core'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
+import { useAiEnabled } from '../ai'
 import { editorActions } from '../editorActions'
 import { applyColor, ColorPalette, colorsAt } from '../textColor'
 
@@ -25,6 +26,7 @@ interface Props {
 export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
+  const aiOn = useAiEnabled()
   // opciones estables: si cambian en cada render, el menú se reinstala sin parar
   const options = useMemo(() => ({ placement: 'top' as const, offset: 8, onHide: () => setPalette(false) }), [])
 
@@ -131,16 +133,20 @@ export function FormatMenu({ editor, tr }: Props) {
           >
             [[ ]]
           </button>
-          <span className="format-sep" />
-          <button
-            type="button"
-            className="format-btn"
-            title={tr('ai.title')}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editorActions.openAi()}
-          >
-            <Sparkles size={15} />
-          </button>
+          {aiOn ? (
+            <>
+              <span className="format-sep" />
+              <button
+                type="button"
+                className="format-btn"
+                title={tr('ai.title')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editorActions.openAi()}
+              >
+                <Sparkles size={15} />
+              </button>
+            </>
+          ) : null}
         </>
       )}
     </BubbleMenu>

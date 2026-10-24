@@ -51,3 +51,23 @@ describe('resolveWiki (igual que Rust)', () => {
     expect(fileKind('t.docx')).toBe('file')
   })
 })
+
+describe('wikilinks con # en el nombre', () => {
+  it('el # de «C#» es parte del nombre; el que va pegado a texto separa el título', async () => {
+    const { splitWikiTarget, resolveWiki } = await import('./paths')
+    expect(splitWikiTarget('Unity C#')).toEqual(['Unity C#', ''])
+    expect(splitWikiTarget('Unity C##Variables')).toEqual(['Unity C#', 'Variables'])
+    expect(splitWikiTarget('C# avanzado#Intro')).toEqual(['C# avanzado', 'Intro'])
+    expect(splitWikiTarget('Nota#Título#Sub')).toEqual(['Nota', 'Título#Sub'])
+    expect(splitWikiTarget('#Sección')).toEqual(['', 'Sección'])
+    expect(resolveWiki('a.md', 'S.O.L.I.D', ['Notas/S.O.L.I.D.md'])).toBe('Notas/S.O.L.I.D.md')
+  })
+})
+
+describe('orden propio de las páginas', () => {
+  it('primero las del orden guardado, después el resto por nombre', async () => {
+    const { buildPageTree } = await import('./tree')
+    const tree = buildPageTree(['P.md', 'P/Zeta.md', 'P/Alfa.md', 'P/Beta.md', 'P/Gamma.md'], { P: ['Zeta', 'Beta'] })
+    expect(tree[0].children.map((c) => c.name)).toEqual(['Zeta', 'Beta', 'Alfa', 'Gamma'])
+  })
+})

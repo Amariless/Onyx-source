@@ -66,11 +66,13 @@ export interface ResolvedConfig {
   /** Páginas favoritas (sección «Favoritos» de la barra lateral), en su orden */
   favorites: string[]
   /** Nombre e icono propios del proyecto (si no, el nombre de su carpeta) */
-  project: { name: string | null; icon: IconChoice | null }
+  project: { name: string | null; icon: IconChoice | null; description: string | null }
   /** Iconos de las carpetas (las páginas lo llevan en su frontmatter) */
   folderIcons: Record<string, IconChoice>
   /** Secciones propias de la barra lateral, en orden */
   sections: SidebarSection[]
+  /** Orden propio de las páginas de cada carpeta (ver `buildPageTree`) */
+  order: Record<string, string[]>
 }
 
 type Json = Record<string, unknown> | null | undefined
@@ -138,7 +140,7 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
   const favs = cfg?.onyx?.favorites
   const favorites = Array.isArray(favs) ? [...new Set(favs.filter((f): f is string => typeof f === 'string' && f.length > 0))] : []
   const proj = obj(cfg?.onyx, 'project')
-  const project = { name: str(proj, 'name') || null, icon: iconOf(proj) }
+  const project = { name: str(proj, 'name') || null, icon: iconOf(proj), description: str(proj, 'description') || null }
   const folderIcons: Record<string, IconChoice> = {}
   for (const [path, v] of Object.entries(obj(cfg?.onyx, 'folderIcons') ?? {})) {
     const icon = iconOf(v as Json)
@@ -154,7 +156,11 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
         return [{ id, name: str(o, 'name') || id, items }]
       })
     : []
-  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar, favorites, project, folderIcons, sections }
+  const order: Record<string, string[]> = {}
+  for (const [dir, names] of Object.entries(obj(cfg?.onyx, 'order') ?? {})) {
+    if (Array.isArray(names)) order[dir] = names.filter((n): n is string => typeof n === 'string')
+  }
+  return { daily, dailySource: dailySrc, templates, templatesSource, sidebar, favorites, project, folderIcons, sections, order }
 }
 
 function iconOf(o: Json): IconChoice | null {

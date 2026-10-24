@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Compila Onyx en modo release y lo instala para uso local, con un único
 # lanzador en el menú que siempre apunta a la última build:
-#   - con AppImageLauncher: ~/Applications/Onyx_<digest>.AppImage integrada
-#     (se desintegra y borra la anterior en cada build);
-#   - sin él: ~/.local/opt/onyx/Onyx.AppImage + com.onyx.notes.desktop.
-#   ~/.local/bin/onyx enlaza a la instalada (para lanzarla desde la terminal).
+#   ~/Documentos/Programas/Onyx/Onyx.AppImage (+ icon.png), como el resto de
+#   programas propios, y ~/.local/share/applications/com.onyx.notes.desktop.
+#   ~/.local/bin/onyx la lanza desde la terminal.
+# Las instalaciones antiguas (~/Applications con AppImageLauncher,
+# ~/.local/opt/onyx) se quitan.
 # Uso: scripts/build-local.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEST="${ONYX_DEST:-$HOME/.local/opt/onyx}"
+DEST="${ONYX_DEST:-$HOME/Documentos/Programas/Onyx}"
 APPS="$HOME/.local/share/applications"
-APPS_DIR="$HOME/Applications"   # carpeta de integración de AppImageLauncher
+OLD_AIL_DIR="$HOME/Applications"   # instalaciones antiguas con AppImageLauncher
+OLD_DEST="$HOME/.local/opt/onyx"
 cd "$ROOT"
 
 # pnpm puede no estar en el PATH: se usa la versión fijada del proyecto
@@ -24,50 +26,44 @@ export NO_STRIP=true
 
 APPIMAGE="$(ls -t target/release/bundle/appimage/*.AppImage | head -n1)"
 
-if command -v ail-cli >/dev/null 2>&1; then
-  # Hay AppImageLauncher: la build se integra con él (un solo lanzador, sin el
-  # diálogo de "¿integrar?"). Primero se desintegra y borra la versión anterior.
-  for old in "$APPS_DIR"/Onyx*.AppImage; do
-    [ -e "$old" ] || continue
-    ail-cli unintegrate "$old" >/dev/null 2>&1 || true
-    rm -f "$old"
-  done
-  mkdir -p "$APPS_DIR"
-  # Copia completa fuera de la carpeta vigilada y luego mv atómico
-  mkdir -p "$HOME/.cache"
-  TMP="$(mktemp "$HOME/.cache/onyx-XXXXXX.AppImage")"
-  install -m 755 "$APPIMAGE" "$TMP"
-  mv -f "$TMP" "$APPS_DIR/Onyx.AppImage"
-  # ail-cli la renombra a Onyx_<digest>.AppImage y crea el lanzador
-  ail-cli integrate "$APPS_DIR/Onyx.AppImage" >/dev/null
-  INSTALLED="$(ls -t "$APPS_DIR"/Onyx*.AppImage | head -n1)"
-  rm -f "$APPS/com.onyx.notes.desktop"
-  rm -f "$DEST/Onyx.AppImage"; rmdir "$DEST" 2>/dev/null || true
-else
-  # Sin AppImageLauncher: lanzador propio apuntando a ~/.local/opt/onyx
-  mkdir -p "$DEST"
-  install -m 755 "$APPIMAGE" "$DEST/Onyx.AppImage"
-  INSTALLED="$DEST/Onyx.AppImage"
-  ICON_DIR="$HOME/.local/share/icons/hicolor/128x128/apps"
-  mkdir -p "$ICON_DIR" "$APPS"
-  cp apps/desktop/src-tauri/icons/128x128.png "$ICON_DIR/onyx.png"
-  cat > "$APPS/com.onyx.notes.desktop" <<DESKTOP
+# Restos de instalaciones anteriores (AppImageLauncher, ~/.local/opt)
+for old in "$OLD_AIL_DIR"/Onyx*.AppImage; do
+  [ -e "$old" ] || continue
+  command -v ail-cli >/dev/null 2>&1 && ail-cli unintegrate "$old" >/dev/null 2>&1 || true
+  rm -f "$old"
+done
+rm -f "$OLD_DEST/Onyx.AppImage"; rmdir "$OLD_DEST" 2>/dev/null || true
+
+# Copia completa a un temporal y luego mv atómico (la app puede estar abierta)
+mkdir -p "$DEST" "$APPS"
+TMP="$(mktemp "$DEST/.Onyx-XXXXXX.AppImage")"
+install -m 755 "$APPIMAGE" "$TMP"
+mv -f "$TMP" "$DEST/Onyx.AppImage"
+INSTALLED="$DEST/Onyx.AppImage"
+cp apps/desktop/src-tauri/icons/128x128.png "$DEST/icon.png"
+# APPIMAGELAUNCHER_DISABLE: AppImageLauncher no pregunta si «integrarla»
+# (la movería a ~/Applications)
+cat > "$APPS/com.onyx.notes.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Onyx
 Comment=Notas local-first: bloques tipo Notion, vault Markdown tipo Obsidian
-Exec="$INSTALLED" %U
-Icon=onyx
+Exec=env APPIMAGELAUNCHER_DISABLE=1 "$INSTALLED" %U
+Icon=$DEST/icon.png
 Categories=Office;TextEditor;
 StartupWMClass=onyx-desktop
 Terminal=false
 DESKTOP
-fi
 
 mkdir -p "$HOME/.local/bin"
-ln -sfn "$INSTALLED" "$HOME/.local/bin/onyx"
+rm -f "$HOME/.local/bin/onyx"
+cat > "$HOME/.local/bin/onyx" <<LAUNCHER
+#!/bin/sh
+APPIMAGELAUNCHER_DISABLE=1 exec "$INSTALLED" "\$@"
+LAUNCHER
+chmod 755 "$HOME/.local/bin/onyx"
 # Restos de instalaciones anteriores
-rm -f "$APPS/onyx.desktop" "$HOME/.local/bin/onyx.bin"
+rm -f "$APPS/onyx.desktop" "$HOME/.local/bin/onyx.bin" "$HOME/.local/share/icons/hicolor/128x128/apps/onyx.png"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" || true
 
 echo "Onyx instalado en $INSTALLED ($(git rev-parse --short HEAD))"

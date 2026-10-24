@@ -193,3 +193,13 @@ describe('ajustes del tablero Kanban', () => {
     expect(text).toContain('%% kanban:settings\n```\n{"onyx-layout":{}}\n```\n%%')
   })
 })
+
+describe('etiquetas escapadas', () => {
+  it('«\\#FF5733» es texto (como en Obsidian) y se guarda escapado', () => {
+    const doc = parseMarkdown('- \\#FF5733, FFFFFF y #idea')
+    const json = JSON.stringify(doc)
+    expect(json).toContain('"tag":"idea"')
+    expect(json).not.toContain('"tag":"FF5733"')
+    expect(serializeMarkdown(doc)).toBe('- \\#FF5733, FFFFFF y #idea\n')
+  })
+})

@@ -28,7 +28,8 @@ export function resolveFrom(fromNote: string, href: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) return null
   let clean = href.split('#')[0].split('?')[0]
   try {
-    clean = decodeURI(clean)
+    // decodeURIComponent: también `%23` (un `#` del nombre del archivo)
+    clean = decodeURIComponent(clean)
   } catch {
     /* %XX inválido: se usa tal cual */
   }
@@ -64,7 +65,29 @@ export function resolveWiki(from: string, target: string, files: readonly string
   const absolute = target.trim().startsWith('/')
   const clean = target.trim().replace(/^\/+/, '')
   const ext = /\.([^./]+)$/.exec(clean)?.[1]
-  const wanted = ext ? clean : `${clean}.md`
+  // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
+  return (ext ? resolveName(from, clean, files, absolute) : null) ?? resolveName(from, `${clean}.md`, files, absolute)
+}
+
+/**
+ * `Nota#Título` → `['Nota', 'Título']`. Un `#` es parte del nombre si va al
+ * final o seguido de un espacio, otro `#` o `|` («C#», «C# avanzado»,
+ * `C##Título`); el primero seguido de otra cosa separa el título.
+ */
+export function splitWikiTarget(target: string): [string, string] {
+  for (let i = 0; i < target.length; i++) {
+    if (target[i] !== '#') continue
+    const next = target[i + 1]
+    if (next === undefined || next === '#' || next === '|' || /\s/.test(next)) continue
+    return [target.slice(0, i), target.slice(i + 1)]
+  }
+  return [target, '']
+}
+
+/** Nombre (sin `#Título`) de un destino de wikilink. */
+export const wikiFile = (target: string): string => splitWikiTarget(target)[0]
+
+function resolveName(from: string, wanted: string, files: readonly string[], absolute: boolean): string | null {
   const lower = wanted.toLowerCase()
   const fromDir = dirOf(from)
   // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota

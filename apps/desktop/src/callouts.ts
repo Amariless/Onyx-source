@@ -1,3 +1,4 @@
+import { COLOR_NAMES, type ColorName } from '@onyx/format'
 /**
  * Callouts (`> [!tipo]`): los de Obsidian más los propios del usuario. Los
  * propios se guardan en `_onyx/config.json` (`callouts`) y, si el vault usa
@@ -75,3 +76,18 @@ export function configCallouts(raw: unknown): CalloutType[] {
     }))
     .filter((c) => /^[\w-]+$/.test(c.id))
 }
+
+/**
+ * Destacado de Notion: `> [!aside] 💡` (icono en el título) o con color,
+ * `> [!aside-blue] 💡`. Devuelve su color (null = gris, el de por defecto),
+ * o undefined si la variante no es un destacado.
+ */
+export function asideColor(variant: string): ColorName | null | undefined {
+  const m = /^aside(?:-([a-z]+))?$/i.exec(variant.trim())
+  if (!m) return undefined
+  const c = (m[1] ?? '').toLowerCase()
+  return (COLOR_NAMES as readonly string[]).includes(c) && c !== 'gray' ? (c as ColorName) : null
+}
+
+/** Variante de destacado para un color (null = gris). */
+export const asideVariant = (color: ColorName | null) => (color ? `aside-${color}` : 'aside')

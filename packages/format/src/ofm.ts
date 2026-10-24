@@ -25,7 +25,7 @@ interface Marker {
 
 const TOKEN = /(!?)\[\[([^[\]\n]+?)\]\]|%%[\s\S]*?%%|#([\p{L}\p{N}_/-]+)|\^([A-Za-z0-9-]+)(?=\r?\n|$)|==/gu
 
-export function splitOfm(children: PhrasingContent[]): (PhrasingContent | OfmInline)[] {
+export function splitOfm(children: PhrasingContent[], src?: string): (PhrasingContent | OfmInline)[] {
   const pieces: Piece[] = []
   children.forEach((child, idx) => {
     if (child.type !== 'text') {
@@ -34,10 +34,32 @@ export function splitOfm(children: PhrasingContent[]): (PhrasingContent | OfmInl
     }
     const prev = children[idx - 1]
     const next = children[idx + 1]
-    tokenizeText(child.value, prev, next, pieces)
+    tokenizeText(child.value, prev, next, pieces, escapedAt(child, src))
   })
   pairMarkers(pieces)
   return mergeText(pieces as (PhrasingContent | OfmInline)[])
+}
+
+/**
+ * Posiciones del texto que en el archivo iban escapadas con `\` (remark quita
+ * la barra): un `\#etiqueta` es texto, no una etiqueta (como en Obsidian).
+ */
+function escapedAt(node: PhrasingContent, src: string | undefined): Set<number> {
+  const out = new Set<number>()
+  const start = node.position?.start.offset
+  const end = node.position?.end.offset
+  if (!src || start === undefined || end === undefined) return out
+  const raw = src.slice(start, end)
+  if (!raw.includes('\\')) return out
+  let v = 0
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '\\' && i + 1 < raw.length && /[!-/:-@[-`{-~]/.test(raw[i + 1])) {
+      out.add(v)
+      i++
+    }
+    v++
+  }
+  return out
 }
 
 function tokenizeText(
@@ -45,6 +67,7 @@ function tokenizeText(
   prev: PhrasingContent | undefined,
   next: PhrasingContent | undefined,
   out: Piece[],
+  escaped: Set<number> = new Set(),
 ): void {
   let last = 0
   const push = (text: string) => {
@@ -82,7 +105,7 @@ function tokenizeText(
     } else if (tok.startsWith('#')) {
       // etiqueta: tras inicio/espacio/paréntesis y no puramente numérica
       const tag = m[3]
-      if ((before === '' || /[\s(]/.test(before)) && /[^\d]/.test(tag)) {
+      if ((before === '' || /[\s(]/.test(before)) && /[^\d]/.test(tag) && !escaped.has(at)) {
         push(value.slice(last, at))
         out.push({ type: 'ofmTag', tag })
         last = at + tok.length

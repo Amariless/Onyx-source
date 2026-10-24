@@ -1,4 +1,37 @@
+import { useSyncExternalStore } from 'react'
 import { ArrowRight, Check, HelpCircle, Languages, Lightbulb, PenLine, Text, type LucideIcon } from 'lucide-react'
+
+// ── interruptor general: con la IA apagada no aparece en ningún sitio ──
+const AI_OFF_KEY = 'onyx.ai.off'
+const aiListeners = new Set<() => void>()
+
+export function aiEnabled(): boolean {
+  try {
+    return localStorage.getItem(AI_OFF_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
+export function setAiEnabled(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(AI_OFF_KEY)
+    else localStorage.setItem(AI_OFF_KEY, '1')
+  } catch {
+    // sin almacenamiento: dura lo que la sesión
+  }
+  aiListeners.forEach((f) => f())
+}
+
+export function useAiEnabled(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      aiListeners.add(f)
+      return () => aiListeners.delete(f)
+    },
+    aiEnabled,
+  )
+}
 
 /** Puente entre el asistente de IA y la nota abierta (lo registra el editor). */
 export interface AiBridge {

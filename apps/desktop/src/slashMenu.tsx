@@ -13,6 +13,7 @@ import {
   Image,
   List,
   ListChecks,
+  Lightbulb,
   ListCollapse,
   ListOrdered,
   ListPlus,
@@ -34,6 +35,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
+import { aiEnabled } from './ai'
 import type { CalloutType } from './callouts'
 import { editorActions } from './editorActions'
 import { toggleFocus } from './extensions'
@@ -87,6 +89,7 @@ const GROUP_OF: Record<string, SlashGroup> = {
   ordered: 'lists',
   tasks: 'lists',
   codebox: 'boxes',
+  aside: 'boxes',
   table: 'boxes',
   'columns-2': 'boxes',
   'columns-3': 'boxes',
@@ -108,7 +111,8 @@ const GROUP_OF: Record<string, SlashGroup> = {
 export const slashGroup = (e: SlashEntry): SlashGroup => GROUP_OF[e.id] ?? (e.id.startsWith('callout-') ? 'boxes' : 'advanced')
 
 export function slashEntries(lang: Lang, callouts: readonly CalloutType[] = []): SlashEntry[] {
-  return byGroup(allEntries(lang, callouts))
+  const all = allEntries(lang, callouts).map((e) => ({ ...e, text: e.text ?? t(lang, e.label) }))
+  return byGroup(aiEnabled() ? all : all.filter((e) => e.id !== 'ai'))
 }
 
 /** Ordena por categoría conservando el orden dentro de cada una. */
@@ -226,6 +230,17 @@ function allEntries(lang: Lang, callouts: readonly CalloutType[]): SlashEntry[] 
         del(ed, f, to)
         toggleFocus.next = true
         ed.chain().focus().insertCallout({ variant: 'toggle', fold: '+' }).run()
+      },
+    },
+    {
+      id: 'aside',
+      icon: Lightbulb,
+      label: 'slash.aside',
+      desc: 'slash.asideDesc',
+      keywords: 'destacado callout notion resaltar aviso nota icono',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        ed.chain().focus().insertCallout({ variant: 'aside', title: '💡' }).run()
       },
     },
     {
@@ -468,10 +483,28 @@ function allEntries(lang: Lang, callouts: readonly CalloutType[]): SlashEntry[] 
 /** Sin acentos ni mayúsculas: «/página» y «/pagina» encuentran lo mismo. */
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
+/**
+ * Entradas que coinciden con lo escrito tras «/», de mejor a peor: primero
+ * las que empiezan por ello (en el nombre visible o en una de sus palabras),
+ * luego el resto. Así «/co» deja «Código» arriba.
+ */
 export function filterSlash(entries: SlashEntry[], query: string): SlashEntry[] {
-  const q = fold(query)
+  const q = fold(query.trim())
   if (!q) return entries
-  return entries.filter((e) => e.id.includes(q) || fold(e.keywords).includes(q))
+  const score = (e: SlashEntry): number => {
+    const label = fold(e.text ?? '')
+    const words = `${label} ${fold(e.keywords)}`.split(/[\s/·-]+/)
+    if (label.startsWith(q)) return 0
+    if (e.id.startsWith(q)) return 1
+    if (words.some((w) => w.startsWith(q))) return 2
+    if (label.includes(q) || e.id.includes(q) || fold(e.keywords).includes(q)) return 3
+    return -1
+  }
+  return entries
+    .map((e, i) => ({ e, i, s: score(e) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => a.s - b.s || a.i - b.i)
+    .map((x) => x.e)
 }
 
 /** Vista tonta del menú: la posición y el teclado los maneja el editor. */
@@ -481,12 +514,14 @@ export function SlashMenuView(props: {
   /** Si se da, el menú se abre hacia arriba (distancia al borde inferior) */
   bottom?: number
   entries: SlashEntry[]
+  /** Con texto tras «/» la lista va por relevancia, sin categorías */
+  query?: string
   selected: number
   lang: Lang
   onHover: (i: number) => void
   onPick: (entry: SlashEntry) => void
 }) {
-  const { x, y, bottom, entries, selected, lang, onHover, onPick } = props
+  const { x, y, bottom, entries, query, selected, lang, onHover, onPick } = props
   const ref = useRef<HTMLDivElement>(null)
   // la opción elegida con las flechas siempre queda a la vista
   useEffect(() => {
@@ -497,7 +532,7 @@ export function SlashMenuView(props: {
     <div className="slash-menu" style={bottom === undefined ? { left: x, top: y } : { left: x, bottom }} role="listbox" ref={ref}>
       {entries.map((entry, i) => {
         const group = slashGroup(entry)
-        const header = i === 0 || slashGroup(entries[i - 1]) !== group
+        const header = !query?.trim() && (i === 0 || slashGroup(entries[i - 1]) !== group)
         return (
           <Fragment key={entry.id}>
             {header ? <div className="slash-group">{t(lang, GROUP_LABEL[group])}</div> : null}

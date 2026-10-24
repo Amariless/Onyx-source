@@ -20,33 +20,72 @@ interface Props {
   onForget: (root: string) => void
   /** Borra el proyecto del disco (la app pide escribir su nombre) */
   onDelete: (root: string) => void
+  /** Nuevo orden de la lista (arrastrando las tarjetas) */
+  onReorder: (roots: string[]) => void
+  /** Abre la carpeta del proyecto en el explorador */
+  onOpenFolder: (root: string) => void
   error: string | null
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-/** Tono estable para un proyecto sin color propio (por su nombre). */
-function hueOf(name: string): number {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360
-  return h
-}
+/** Portada de un proyecto sin color propio: gris. */
+const NO_COLOR = '#8a8a96'
 
 /**
  * Pantalla de inicio de la app (sin proyecto abierto): los proyectos de
  * este equipo como tarjetas, y a un lado cómo empezar otro.
  */
-export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForget, onDelete, error, tr }: Props) {
+export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForget, onDelete, onReorder, onOpenFolder, error, tr }: Props) {
   const [dialog, setDialog] = useState<'new' | 'clone' | null>(null)
   const [menu, setMenu] = useState<{ root: string; at: DOMRect } | null>(null)
   const mobile = isMobile()
   const available = projects.filter((p) => p.exists)
   const missing = projects.filter((p) => !p.exists)
+  // arrastrar tarjetas para ordenar la lista (el orden se guarda; abrir un
+  // proyecto ya no lo sube al principio)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<{ root: string; after: boolean } | null>(null)
+  const drop = () => {
+    if (dragging && dropAt && dragging !== dropAt.root) {
+      const roots = projects.map((p) => p.root).filter((r) => r !== dragging)
+      const i = roots.indexOf(dropAt.root)
+      roots.splice(dropAt.after ? i + 1 : i, 0, dragging)
+      onReorder(roots)
+    }
+    setDragging(null)
+    setDropAt(null)
+  }
 
   const card = (v: VaultEntry) => {
-    const color = v.icon_color
-    const style = (color ? { '--card-tint': color } : { '--card-tint': `hsl(${hueOf(v.name)} 62% 58%)` }) as CSSProperties
+    const style = { '--card-tint': v.icon_color || NO_COLOR } as CSSProperties
+    const mark = dropAt?.root === v.root && dragging !== v.root ? (dropAt.after ? 'drop-after' : 'drop-before') : ''
     return (
-      <div key={v.root} className={`project-card ${v.exists ? '' : 'is-missing'}`} style={style}>
+      <div
+        key={v.root}
+        className={`project-card ${v.exists ? '' : 'is-missing'} ${dragging === v.root ? 'is-dragging' : ''} ${mark}`}
+        style={style}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', v.name)
+          setDragging(v.root)
+        }}
+        onDragOver={(e) => {
+          if (!dragging) return
+          e.preventDefault()
+          const r = e.currentTarget.getBoundingClientRect()
+          const after = e.clientX > r.left + r.width / 2
+          if (dropAt?.root !== v.root || dropAt.after !== after) setDropAt({ root: v.root, after })
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          drop()
+        }}
+        onDragEnd={() => {
+          setDragging(null)
+          setDropAt(null)
+        }}
+      >
         <button
           type="button"
           className="project-card-open"
@@ -57,6 +96,7 @@ export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForge
           <span className="project-card-band" aria-hidden="true" />
           <ProjectTile name={v.name} size={42} icon={v.icon ? { icon: v.icon, color: v.icon_color } : null} />
           <span className="project-card-name">{v.name}</span>
+          {v.description ? <span className="project-card-desc">{v.description}</span> : null}
           <span className="project-card-path">{v.exists ? v.root.replace(/^\/home\/[^/]+/, '~') : tr('project.missing')}</span>
           {v.exists ? (
             <span className="project-card-go" aria-hidden="true">
@@ -160,6 +200,7 @@ export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForge
           onClose={() => setMenu(null)}
           onForget={() => onForget(menu.root)}
           onDelete={() => onDelete(menu.root)}
+          onOpenFolder={() => onOpenFolder(menu.root)}
           tr={tr}
         />
       ) : null}
@@ -183,9 +224,10 @@ function ProjectCardMenu(props: {
   onClose: () => void
   onForget: () => void
   onDelete: () => void
+  onOpenFolder: () => void
   tr: Props['tr']
 }) {
-  const { at, exists, onClose, onForget, onDelete, tr } = props
+  const { at, exists, onClose, onForget, onDelete, onOpenFolder, tr } = props
   const ref = useOutsideClose<HTMLDivElement>(onClose)
   const run = (fn: () => void) => () => {
     onClose()
@@ -193,6 +235,11 @@ function ProjectCardMenu(props: {
   }
   return createPortal(
     <div ref={ref} className="context-menu" role="menu" style={{ top: at.bottom + 4, left: Math.max(8, at.right - 220) }}>
+      {exists && !isMobile() ? (
+        <button role="menuitem" onClick={run(onOpenFolder)}>
+          <FolderOpen size={15} /> {tr('project.showFolder')}
+        </button>
+      ) : null}
       <button role="menuitem" onClick={run(onForget)}>
         <X size={15} /> {tr('project.forget')}
       </button>

@@ -13,6 +13,8 @@ export const editorActions = {
   openCover: (() => {}) as (() => void) | undefined,
   /** «Añadir propiedad» de la página abierta (`/propiedad`) */
   addProperty: () => {},
+  /** Cambia el icono de una página (clic en el icono de un enlace a ella) */
+  pickPageIcon: (_path: string, _anchor: DOMRect) => {},
 }
 
 /** Clic en un `#tag` → vista de la etiqueta. */

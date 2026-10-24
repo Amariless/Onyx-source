@@ -10,6 +10,9 @@ interface Props {
   projectIcon: IconChoice | null
   /** Cambia el nombre visible del proyecto (no el de su carpeta) */
   onRenameProject: (name: string) => void
+  /** Descripción corta (se ve en la lista de proyectos) */
+  projectDescription: string | null
+  onDescribeProject: (text: string) => void
   onPickProjectIcon: (anchor: DOMRect) => void
   notes: NoteSummary[]
   /** Páginas abiertas hace poco (la más reciente primero) */
@@ -32,10 +35,12 @@ const dirLabel = (path: string) => (path.includes('/') ? path.slice(0, path.last
  * las recientes (abiertas o editadas hace poco, una sola lista).
  */
 export function HomeView(props: Props) {
-  const { projectName, projectIcon, onRenameProject, onPickProjectIcon, notes, recent, favorites, icons, lang } = props
+  const { projectName, projectIcon, onRenameProject, onPickProjectIcon, projectDescription, onDescribeProject, notes, recent, favorites, icons, lang } = props
   const { onOpen, onNew, onSearch, onJournal, tr } = props
   const [name, setName] = useState(projectName)
   useEffect(() => setName(projectName), [projectName])
+  const [desc, setDesc] = useState(projectDescription ?? '')
+  useEffect(() => setDesc(projectDescription ?? ''), [projectDescription])
 
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes])
   const favs = favorites.filter((p) => byPath.has(p))
@@ -80,6 +85,7 @@ export function HomeView(props: Props) {
           >
             <ProjectTile name={projectName} size={48} icon={projectIcon} />
           </button>
+          <div className="home-head-texts">
           <input
             className="home-title"
             value={name}
@@ -95,6 +101,25 @@ export function HomeView(props: Props) {
               }
             }}
           />
+          <input
+            className="home-desc"
+            value={desc}
+            placeholder={tr('project.descPlaceholder')}
+            aria-label={tr('project.description')}
+            onChange={(e) => setDesc(e.target.value)}
+            onBlur={() => {
+              const v = desc.trim()
+              if (v !== (projectDescription ?? '')) onDescribeProject(v)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') {
+                setDesc(projectDescription ?? '')
+                e.currentTarget.blur()
+              }
+            }}
+          />
+          </div>
         </div>
 
         <div className="home-actions">

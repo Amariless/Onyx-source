@@ -45,10 +45,10 @@ export function ImportDialog({ lang, onDone, onClose, tr }: Props) {
         ) : (
           <>
             <p className="dialog-msg">{tr('import.desc')}</p>
-            <label className="dialog-label">
+            <div className="dialog-label">
               {tr('import.folder')}
               <input value={folder} onChange={(e) => setFolder(e.target.value)} disabled={busy} />
-            </label>
+            </div>
             <div className="import-actions">
               <button className="btn-primary" disabled={busy} onClick={() => void run(api.chooseArchive)}>
                 {busy ? tr('import.busy') : tr('import.zip')}

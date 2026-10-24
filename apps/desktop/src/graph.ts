@@ -1,4 +1,4 @@
-import type { NoteRecord } from '@onyx/format'
+import { wikiFile, type NoteRecord } from '@onyx/format'
 
 /** Nodo del grafo: nota, etiqueta, adjunto o enlace a una nota que no existe. */
 export interface GraphNode {
@@ -12,6 +12,8 @@ export interface GraphNode {
 export interface GraphLink {
   source: string
   target: string
+  /** `source` → `target` (enlace o subpágina); `both`: se enlazan las dos */
+  both: boolean
 }
 
 export interface GraphOptions {
@@ -23,6 +25,8 @@ export interface GraphOptions {
   local?: { path: string; depth: number }
   /** Rutas que no se muestran (plantillas…) */
   exclude?: (path: string) => boolean
+  /** Une cada página con sus subpáginas (`Página.md` → `Página/…`) */
+  subpages?: boolean
 }
 
 const isPage = (p: string) => /\.(md|base)$/i.test(p)
@@ -42,14 +46,26 @@ export function buildGraph(records: readonly NoteRecord[], opts: GraphOptions): 
   const add = (id: string, label: string, kind: GraphNode['kind']) => {
     if (!nodes.has(id)) nodes.set(id, { id, label, kind, degree: 0 })
   }
+  /** Arista de `a` hacia `b` (sin repetir; si ya iba de `b` a `a`, pasa a ser de ida y vuelta) */
   const connect = (a: string, b: string) => {
     if (a === b) return
     const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`
-    if (!edges.has(key)) edges.set(key, { source: a, target: b })
+    const old = edges.get(key)
+    if (!old) edges.set(key, { source: a, target: b, both: false })
+    else if (old.source !== a) old.both = true
   }
 
   const pages = records.filter((r) => isPage(r.path) && !opts.exclude?.(r.path))
   for (const r of pages) add(r.path, title(r.path), 'note')
+  if (opts.subpages) {
+    // `Carpeta/Página.md` cuelga de `Carpeta.md` (o de `Carpeta.base`)
+    for (const r of pages) {
+      const dir = r.path.includes('/') ? r.path.slice(0, r.path.lastIndexOf('/')) : ''
+      if (!dir) continue
+      const parent = nodes.has(`${dir}.md`) ? `${dir}.md` : nodes.has(`${dir}.base`) ? `${dir}.base` : null
+      if (parent) connect(parent, r.path)
+    }
+  }
   for (const r of pages) {
     for (const l of r.links) {
       if (l.path && nodes.has(l.path)) connect(r.path, l.path)
@@ -57,7 +73,7 @@ export function buildGraph(records: readonly NoteRecord[], opts: GraphOptions): 
         add(l.path, l.path.split('/').pop() ?? l.path, 'file')
         connect(r.path, l.path)
       } else if (!l.path && opts.missing && !/\.\w{2,5}$/.test(l.target)) {
-        const name = l.target.split('#')[0].trim()
+        const name = wikiFile(l.target).trim()
         if (!name) continue
         const id = `missing:${name.toLowerCase()}`
         add(id, name, 'missing')
