@@ -10,20 +10,39 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
  */
 
 const ITEM_TYPES = new Set(['listItem', 'taskItem'])
+/** Cajas con bloques dentro (destacados, desplegables, columnas, citas): sus hijos tienen asa propia. */
+const CONTAINER_TYPES = new Set(['callout', 'blockquote'])
 
 export interface BlockRef {
   pos: number
   node: PMNode
 }
 
-/** Bloque que contiene la posición `pos` del documento. */
-export function blockAt(state: EditorState, pos: number, inside = -1): BlockRef | null {
+/**
+ * Bloque que contiene la posición `pos` del documento. Con `nested`, el de
+ * dentro de una caja; sin él, la caja entera (el asa desde el margen).
+ */
+export function blockAt(state: EditorState, pos: number, inside = -1, nested = true): BlockRef | null {
   const doc = state.doc
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)))
+  // desde el margen, una caja se toma entera (aunque tenga listas dentro)
+  if (!nested && $pos.depth >= 2) {
+    for (let d = 1; d < $pos.depth; d++) {
+      if (CONTAINER_TYPES.has($pos.node(d).type.name)) return { pos: $pos.before(1), node: $pos.node(1) }
+    }
+  }
+  // el más profundo: un elemento de lista o un bloque dentro de una caja
   for (let d = $pos.depth; d >= 1; d--) {
     if (ITEM_TYPES.has($pos.node(d).type.name)) return { pos: $pos.before(d), node: $pos.node(d) }
+    if (nested && d >= 2 && CONTAINER_TYPES.has($pos.node(d - 1).type.name)) return { pos: $pos.before(d), node: $pos.node(d) }
   }
   if ($pos.depth >= 1) return { pos: $pos.before(1), node: $pos.node(1) }
+  // sobre un bloque atómico dentro de una caja (separador, imagen…)
+  if (inside >= 0) {
+    const $in = doc.resolve(inside)
+    const node = doc.nodeAt(inside)
+    if (nested && node && $in.depth >= 1 && CONTAINER_TYPES.has($in.parent.type.name)) return { pos: inside, node }
+  }
   // entre bloques o sobre un bloque atómico (separador, bloque conservado…)
   if (inside >= 0) {
     const node = doc.nodeAt(inside)

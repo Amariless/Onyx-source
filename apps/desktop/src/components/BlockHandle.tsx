@@ -49,9 +49,11 @@ interface Props {
 interface Hover extends BlockRef {
   top: number
   left: number
+  /** Dentro de una caja (destacado, desplegable, columna): el asa va sobre su fondo */
+  nested: boolean
 }
 
-const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
+export const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
   { kind: 'paragraph', icon: Pilcrow, label: 'block.paragraph' },
   { kind: 'h1', icon: Heading1, label: 'slash.h1' },
   { kind: 'h2', icon: Heading2, label: 'slash.h2' },
@@ -69,6 +71,8 @@ const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
 const HANDLE_OFFSET = 62
 /** Los títulos llevan delante su flecha de plegado: el asa se aparta más. */
 const HEADING_EXTRA = 22
+/** Dentro de una caja, el asa va pegada al bloque (no hay margen libre). */
+const NESTED_OFFSET = 50
 
 /**
  * Asa de bloque estilo Notion: aparece a la izquierda del bloque bajo el
@@ -97,8 +101,11 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
       const w = wrap.getBoundingClientRect()
       const name = block.node.type.name
       const lineOffset = block.node.isTextblock || name.endsWith('Item') ? 2 : 0
-      const extra = name === 'heading' && editor.state.doc.resolve(block.pos).depth === 0 ? HEADING_EXTRA : 0
-      return { ...block, top: r.top - w.top + lineOffset, left: r.left - w.left - HANDLE_OFFSET - extra }
+      const depth = editor.state.doc.resolve(block.pos).depth
+      const nested = depth > 0 && !name.endsWith('Item')
+      const extra = name === 'heading' && depth === 0 ? HEADING_EXTRA : 0
+      const offset = nested ? NESTED_OFFSET : HANDLE_OFFSET + extra
+      return { ...block, top: r.top - w.top + lineOffset, left: r.left - w.left - offset, nested }
     },
     [editor, wrapRef],
   )
@@ -111,11 +118,13 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
       const style = getComputedStyle(dom)
       const left = page.left + parseFloat(style.paddingLeft) + 2
       const right = page.right - parseFloat(style.paddingRight) - 2
-      // el asa vive a la izquierda del texto: se sondea dentro de la columna
+      // el asa vive a la izquierda del texto: desde el margen se sondea el
+      // borde de la columna (el bloque de primer nivel); dentro de la columna,
+      // donde está el ratón (los bloques de dentro de una caja)
       const x = Math.min(Math.max(clientX, left), right)
       const hit = editor.view.posAtCoords({ left: x, top: clientY })
       if (!hit) return
-      const block = blockAt(editor.state, hit.pos, hit.inside)
+      const block = blockAt(editor.state, hit.pos, hit.inside, clientX >= left)
       const at = block ? place(block) : null
       if (at) setHover(at)
     },
@@ -352,7 +361,7 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
   return (
     <>
       {marqueeBox}
-      <div className="block-handle" style={{ top: hover.top, left: hover.left }} contentEditable={false}>
+      <div className={`block-handle ${hover.nested ? 'is-nested' : ''}`} style={{ top: hover.top, left: hover.left }} contentEditable={false}>
         <button type="button" className="block-handle-btn" title={tr('block.add')} onClick={addBelow}>
           <Plus size={16} />
         </button>

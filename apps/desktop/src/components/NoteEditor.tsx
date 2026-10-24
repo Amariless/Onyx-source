@@ -460,6 +460,16 @@ export function NoteEditor(props: Props) {
           view.dispatch(view.state.tr.insertText(unfence(text.replace(/\r\n?/g, '\n'))).scrollIntoView())
           return true
         }
+        // archivos copiados en el explorador: WebKitGTK anuncia `text/uri-list`
+        // pero no deja leerlo; las rutas se piden al sistema
+        if (!text && data.types.includes('text/uri-list') && !data.getData('text/uri-list')) {
+          const at = { from: view.state.selection.from, to: view.state.selection.to }
+          void api
+            .clipboardFiles()
+            .then((uris) => (uris.length ? insertPaths(ed, uris, at) : false))
+            .catch(() => false)
+          return true
+        }
         // una ruta de archivo del equipo (copiada en el explorador): el archivo
         const paths = localPaths(data.getData('text/uri-list') || text)
         if (paths.length && !view.state.selection.$from.parent.type.spec.code) {
@@ -526,6 +536,61 @@ export function NoteEditor(props: Props) {
   useEffect(() => {
     editorRef.current = editor
   }, [editor])
+
+  // Archivos soltados desde el explorador: se atienden antes que el editor
+  // (en captura). WebKitGTK no siempre los entrega igual: como archivos, como
+  // `text/uri-list` o como texto con la ruta; y si no se sabe dónde caen,
+  // van al final. Así nunca se queda la ruta escrita como texto.
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!wrap || !editor) return
+    const external = (dt: DataTransfer | null) =>
+      !!dt && !(editor.view as unknown as { dragging: unknown }).dragging && (dt.types.includes('Files') || dt.types.includes('text/uri-list'))
+    const over = (e: DragEvent) => {
+      if (!external(e.dataTransfer)) return
+      e.preventDefault()
+      e.dataTransfer!.dropEffect = 'copy'
+    }
+    const drop = (e: DragEvent) => {
+      const dt = e.dataTransfer
+      if (!dt || (editor.view as unknown as { dragging: unknown }).dragging) return
+      const files = Array.from(dt.files)
+      const paths = files.length ? [] : localPaths(dt.getData('text/uri-list') || dt.getData('text/plain'))
+      if (files.length === 0 && paths.length === 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const hit = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
+      const pos = hit?.pos ?? editor.state.doc.content.size
+      const at = { from: pos, to: pos }
+      if (files.length) for (const file of files) void insertAssetFile(editor, file, at)
+      else void insertPaths(editor, paths, at)
+    }
+    wrap.addEventListener('dragover', over, true)
+    wrap.addEventListener('drop', drop, true)
+    // en Linux el sistema se queda el arrastre de archivos y nos da sus rutas
+    let alive = true
+    let unlisten: (() => void) | null = null
+    api
+      .onFileDrop((e) => {
+        const r = wrap.getBoundingClientRect()
+        const inside = e.x >= r.left && e.x <= r.right && e.y >= r.top && e.y <= r.bottom
+        wrap.classList.toggle('is-file-over', e.type === 'over' && inside)
+        if (e.type !== 'drop' || !inside || e.paths.length === 0) return
+        const hit = editor.view.posAtCoords({ left: e.x, top: e.y })
+        const pos = hit?.pos ?? editor.state.doc.content.size
+        void insertPaths(editor, e.paths, { from: pos, to: pos })
+      })
+      .then((f) => (alive ? (unlisten = f) : f()))
+      .catch(() => {
+        // fuera de Tauri (navegador de desarrollo): solo el arrastre del webview
+      })
+    return () => {
+      alive = false
+      unlisten?.()
+      wrap.removeEventListener('dragover', over, true)
+      wrap.removeEventListener('drop', drop, true)
+    }
+  }, [editor, insertAssetFile, insertPaths])
 
   /** Carga (o recarga) la nota desde disco. */
   const loadFromDisk = useCallback(async () => {

@@ -8,6 +8,7 @@ import {
   ChevronsLeft,
   Copy,
   CornerLeftUp,
+  X,
   FilePlus2,
   FileText,
   FileType2,
@@ -75,6 +76,8 @@ interface Props {
   onNewKind: (kind: NewKind) => void
   /** Pide borrar (la app confirma) */
   onDelete: (node: PageNode) => void
+  /** Igual, con varias páginas elegidas (Ctrl/Mayús + clic) */
+  onDeleteMany: (nodes: PageNode[]) => void
   /** Renombra en la propia línea; false si no se pudo (nombre ocupado) */
   onRenamePage: (path: string, title: string) => Promise<boolean>
   /** Igual, para una carpeta sin página */
@@ -86,8 +89,9 @@ interface Props {
   /** «Exportar…» de una página */
   onExport: (node: PageNode) => void
   onMovePage: (path: string, toDir: string) => void
-  /** Nuevo orden de las páginas de una carpeta; `move`: página que llega de otra carpeta */
-  onReorder: (dir: string, names: string[], move?: string) => void
+  onMovePages: (paths: string[], toDir: string) => void
+  /** Nuevo orden de las páginas de una carpeta; `move`: páginas que llegan de otra carpeta */
+  onReorder: (dir: string, names: string[], move?: string[]) => void
   /** Cambiar el icono de una página o carpeta (abre el selector) */
   onPickIcon: (target: IconTarget, anchor: DOMRect) => void
   onCopyLink: (path: string) => void
@@ -100,8 +104,8 @@ interface Props {
   /** Lugar de «Páginas» entre las secciones (null = al final) */
   pagesAt: number | null
   onSaveSections: (sections: SidebarSection[], pages?: { name?: string | null; at?: number | null }) => void
-  /** Soltar una página sobre una sección (null = «Páginas») */
-  onDropToSection: (path: string, section: string | null) => void
+  /** Soltar páginas sobre una sección (null = «Páginas») */
+  onDropToSection: (paths: string[], section: string | null) => void
   /** Abre la papelera */
   onTrash: () => void
   vaultRoot: string
@@ -145,6 +149,23 @@ function save(key: string, value: Set<string>) {
   }
 }
 
+/**
+ * Línea junto a la que cae algo soltado en un hueco de la barra lateral: la
+ * más cercana de su bloque (o de todos, si está cerca), antes o después de ella.
+ */
+function nearestRow(scroll: HTMLElement, clientY: number, target: HTMLElement): { id: string; side: 'before' | 'after' } | null {
+  const block = target.closest('.sb-block')
+  const rows = [...(block ?? scroll).querySelectorAll<HTMLElement>('.tree-row[data-node]')]
+  let best: { id: string; side: 'before' | 'after'; d: number } | null = null
+  for (const row of rows) {
+    const r = row.getBoundingClientRect()
+    const d = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0
+    if (!best || d < best.d) best = { id: row.dataset.node!, side: clientY < r.top + r.height / 2 ? 'before' : 'after', d }
+  }
+  // dentro de un bloque cuenta su línea más cercana; fuera, solo si está al lado
+  return best && (block || best.d <= 14) ? { id: best.id, side: best.side } : null
+}
+
 /** Carpeta donde caen las páginas soltadas sobre `node`. */
 const dropFolder = (node: PageNode, tree: PageNode[]) => (node.path ? childFolderOf(node.path, tree) : node.folder ?? '')
 
@@ -155,7 +176,7 @@ const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(
 export function Sidebar(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
-  const { onReorder } = props
+  const { onReorder, onDeleteMany, onMovePages } = props
   const { onHistory, onExport, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
   const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
@@ -171,6 +192,18 @@ export function Sidebar(props: Props) {
   // antes o después de ella (en el centro, dentro, como subpágina)
   const [dropEdge, setDropEdge] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
   const dragging = useRef<string | null>(null)
+  /** Páginas elegidas con Ctrl/Mayús + clic (ids de las líneas) */
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const pickAnchor = useRef<string | null>(null)
+  /** Todas las que se arrastran (las elegidas, si se arrastra una de ellas) */
+  const draggingMany = useRef<string[]>([])
+  const pickedNodes = (): PageNode[] => [...picked].map((id) => nodeById(id)).filter((n): n is PageNode => !!n)
+  /** Rutas que lleva un arrastre (la soltada y, si era de las elegidas, las demás) */
+  const draggedPaths = (e: React.DragEvent): string[] => {
+    const path = e.dataTransfer.getData(DRAG_TYPE)
+    if (!path) return []
+    return draggingMany.current.includes(path) ? draggingMany.current : [path]
+  }
   /** Carpeta y hermanas de un nodo del árbol */
   const placeOf = (target: PageNode): { dir: string; siblings: PageNode[] } | null => {
     const walk = (nodes: PageNode[], dir: string): { dir: string; siblings: PageNode[] } | null => {
@@ -183,15 +216,28 @@ export function Sidebar(props: Props) {
     }
     return walk(tree, '')
   }
-  const reorderAt = (target: PageNode, side: 'before' | 'after', path: string) => {
+  const reorderAt = (target: PageNode, side: 'before' | 'after', paths: string[]) => {
     const place = placeOf(target)
-    if (!place) return
-    const name = baseName(path).replace(/\.(md|base|pdf)$/i, '')
-    const fromHere = place.siblings.some((s) => s.path === path)
-    const names = place.siblings.map((s) => s.name).filter((n) => !(fromHere && n.toLowerCase() === name.toLowerCase()))
+    // ni junto a sí misma ni entre sus propias subpáginas
+    const inside = target.path ?? target.folder ?? ''
+    const moving = paths.filter((p) => p !== target.path && !inside.startsWith(`${p.replace(/\.(md|base|pdf)$/i, '')}/`))
+    if (!place || moving.length === 0) return
+    const nameOf = (p: string) => baseName(p).replace(/\.(md|base|pdf)$/i, '')
+    const here = new Set(place.siblings.flatMap((s) => (s.path && moving.includes(s.path) ? [s.name.toLowerCase()] : [])))
+    const names = place.siblings.map((s) => s.name).filter((n) => !here.has(n.toLowerCase()))
     const at = names.findIndex((n) => n === target.name)
-    names.splice(side === 'before' ? at : at + 1, 0, name)
-    onReorder(place.dir, names, fromHere ? undefined : path)
+    names.splice(side === 'before' ? at : at + 1, 0, ...moving.map(nameOf))
+    onReorder(
+      place.dir,
+      names,
+      moving.filter((p) => !place.siblings.some((s) => s.path === p)),
+    )
+    // en el primer nivel, además, pasa a la sección de la página de al lado
+    if (place.dir === '') {
+      const section = sections.find((s) => s.items.includes(nodeId(target)))?.id ?? null
+      const elsewhere = moving.filter((p) => (sections.find((s) => s.items.includes(p))?.id ?? null) !== section)
+      if (elsewhere.length) onDropToSection(elsewhere, section)
+    }
   }
   /** Sección sobre la que se arrastra otra (y de qué lado caería) */
   const [sectionDrop, setSectionDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
@@ -283,20 +329,24 @@ export function Sidebar(props: Props) {
       return next
     })
 
-  const dropProps = (id: string, onDropPath: (path: string) => void, isSelf: (p: string) => boolean) => ({
+  const dropProps = (id: string, onDropPaths: (paths: string[]) => void) => ({
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
       e.preventDefault()
+      e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
+      setDropEdge(null)
       setDropTarget(id)
     },
     onDragLeave: () => setDropTarget((t) => (t === id ? null : t)),
     onDrop: (e: React.DragEvent) => {
-      const path = e.dataTransfer.getData(DRAG_TYPE)
+      const paths = draggedPaths(e)
       setDropTarget(null)
-      if (!path || isSelf(path)) return
+      if (paths.length === 0) return
       e.preventDefault()
-      onDropPath(path)
+      e.stopPropagation()
+      setPicked(new Set())
+      onDropPaths(paths)
     },
   })
 
@@ -346,7 +396,11 @@ export function Sidebar(props: Props) {
     if (!node) return
     if (e.key === 'Delete') {
       e.preventDefault()
-      onDelete(node)
+      if (picked.size > 1 && picked.has(nodeId(node))) onDeleteMany(pickedNodes())
+      else onDelete(node)
+    } else if (e.key === 'Escape' && picked.size) {
+      e.preventDefault()
+      setPicked(new Set())
     } else if (e.key === 'F2') {
       e.preventDefault()
       startRename(node)
@@ -384,7 +438,7 @@ export function Sidebar(props: Props) {
     return (
       <div key={id} className="tree-branch" role="treeitem" aria-expanded={hasChildren ? open : undefined}>
         <div
-          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${dropEdge?.id === id ? `is-drop-${dropEdge.side}` : ''} ${hasChildren ? 'has-children' : ''}`}
+          className={`tree-row ${active ? 'is-active' : ''} ${picked.has(id) ? 'is-picked' : ''} ${dropTarget === id ? 'is-drop' : ''} ${dropEdge?.id === id ? `is-drop-${dropEdge.side}` : ''} ${hasChildren ? 'has-children' : ''}`}
           style={{ paddingLeft: 4 + depth * 14 }}
           data-node={id}
           tabIndex={-1}
@@ -394,6 +448,29 @@ export function Sidebar(props: Props) {
           onClick={(e) => {
             if (isEditing || (e.target as HTMLElement).closest('.tree-actions, .tree-glyph-btn, .tree-chevron-btn')) return
             e.currentTarget.focus()
+            // Ctrl + clic elige o quita una; Mayús + clic, todas las de en medio
+            if (e.ctrlKey || e.metaKey) {
+              setPicked((prev) => {
+                const next = new Set(prev)
+                if (next.has(id)) next.delete(id)
+                else next.add(id)
+                return next
+              })
+              pickAnchor.current = id
+              return
+            }
+            if (e.shiftKey) {
+              const from = pickAnchor.current ?? selected
+              const rows = [...(e.currentTarget.closest('.sb-scroll')?.querySelectorAll<HTMLElement>('.tree-row[data-node]') ?? [])].map((r) => r.dataset.node!)
+              const a = from ? rows.indexOf(from) : -1
+              const b = rows.indexOf(id)
+              if (a !== -1 && b !== -1) {
+                setPicked(new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)))
+                return
+              }
+            }
+            setPicked(new Set())
+            pickAnchor.current = id
             openNode(node)
           }}
           onDoubleClick={(e) => {
@@ -405,14 +482,19 @@ export function Sidebar(props: Props) {
             e.dataTransfer.setData(DRAG_TYPE, node.path)
             e.dataTransfer.effectAllowed = 'move'
             dragging.current = node.path
+            draggingMany.current =
+              picked.size > 1 && picked.has(id) ? pickedNodes().flatMap((n) => (n.path ? [n.path] : [])) : [node.path]
           }}
           onDragEnd={() => {
             dragging.current = null
+            draggingMany.current = []
             setDropEdge(null)
+            setDropTarget(null)
           }}
           onDragOver={(e: React.DragEvent<HTMLDivElement>) => {
             if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
             e.preventDefault()
+            e.stopPropagation()
             e.dataTransfer.dropEffect = 'move'
             const r = e.currentTarget.getBoundingClientRect()
             const y = (e.clientY - r.top) / r.height
@@ -433,23 +515,28 @@ export function Sidebar(props: Props) {
             setDropEdge((d) => (d?.id === id ? null : d))
           }}
           onDrop={(e: React.DragEvent<HTMLDivElement>) => {
-            const path = e.dataTransfer.getData(DRAG_TYPE)
+            const paths = draggedPaths(e)
             const edge = dropEdge?.id === id ? dropEdge.side : null
             setDropTarget(null)
             setDropEdge(null)
             dragging.current = null
-            if (!path) return
+            if (paths.length === 0) return
             e.preventDefault()
+            e.stopPropagation()
+            setPicked(new Set())
             if (edge) {
-              if (path !== node.path) reorderAt(node, edge, path)
+              reorderAt(node, edge, paths)
               return
             }
             const target = dropFolder(node, tree)
-            if (path === node.path || target === folderOf(path) || target.startsWith(`${folderOf(path)}/`)) return
-            onMovePage(path, target)
+            // ni sobre sí misma ni dentro de sus propias subpáginas
+            const ok = paths.filter((p) => p !== node.path && target !== folderOf(p) && !target.startsWith(`${folderOf(p)}/`))
+            if (ok.length) onMovePages(ok, target)
           }}
           onContextMenu={(e) => {
             e.preventDefault()
+            // fuera de las elegidas: el menú es solo de esta
+            if (!picked.has(id)) setPicked(new Set())
             setMenu({ x: e.clientX, y: e.clientY, node })
           }}
         >
@@ -687,12 +774,19 @@ export function Sidebar(props: Props) {
         {sectionHeader(id, label, {
           editable: true,
           add: () => onNew('', sectionId),
-          drop: dropProps(`section:${id}`, (path) => onDropToSection(path, sectionId), () => false),
+          drop: dropProps(`section:${id}`, (paths) => onDropToSection(paths, sectionId)),
         })}
         {!collapsedSections.has(id) ? (
           nodes.length === 0 ? (
-            <button type="button" className="sb-empty" onClick={() => onNew('', sectionId)}>
-              <Plus size={14} /> {id === 'pages' && tree.length === 0 ? tr('sidebar.firstPage') : tr('section.empty')}
+            <button
+              type="button"
+              className={`sb-empty ${dropTarget === `empty:${id}` ? 'is-drop' : ''}`}
+              onClick={() => onNew('', sectionId)}
+              // soltar aquí una página la pasa a esta sección vacía
+              {...dropProps(`empty:${id}`, (paths) => onDropToSection(paths, sectionId))}
+            >
+              <Plus size={14} />{' '}
+              {dropTarget === `empty:${id}` ? tr('tree.dropSection') : id === 'pages' && tree.length === 0 ? tr('sidebar.firstPage') : tr('section.empty')}
             </button>
           ) : (
             <div className="tree" role="tree" onKeyDown={onTreeKey}>
@@ -831,23 +925,42 @@ export function Sidebar(props: Props) {
 
       <div
         className={`sb-scroll ${dropTarget === 'root' ? 'is-drop-root' : ''}`}
-        // soltar una página en un hueco (fuera de las líneas): pasa al primer nivel
+        // soltar en un hueco: junto a la línea más cercana (antes o después de
+        // ella); lejos de todas (el final de la lista), al primer nivel
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes(DRAG_TYPE) || (e.target as HTMLElement).closest('.tree-row, .sb-section')) return
+          if (!e.dataTransfer.types.includes(DRAG_TYPE) || (e.target as HTMLElement).closest('.tree-row, .sb-section, .sb-empty')) return
           e.preventDefault()
           e.dataTransfer.dropEffect = 'move'
-          setDropTarget('root')
+          const near = nearestRow(e.currentTarget, e.clientY, e.target as HTMLElement)
+          if (near) {
+            setDropTarget(null)
+            setDropEdge((d) => (d?.id === near.id && d.side === near.side ? d : near))
+          } else {
+            setDropEdge(null)
+            setDropTarget('root')
+          }
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((t) => (t === 'root' ? null : t))
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDropTarget((t) => (t === 'root' ? null : t))
+            setDropEdge(null)
+          }
         }}
         onDrop={(e) => {
-          if ((e.target as HTMLElement).closest('.tree-row, .sb-section')) return
-          const path = e.dataTransfer.getData(DRAG_TYPE)
+          if ((e.target as HTMLElement).closest('.tree-row, .sb-section, .sb-empty')) return
+          const paths = draggedPaths(e)
+          const edge = dropEdge
           setDropTarget(null)
-          if (!path) return
+          setDropEdge(null)
+          if (paths.length === 0) return
           e.preventDefault()
-          if (path.includes('/')) onMovePage(path, '')
+          setPicked(new Set())
+          const target = edge ? nodeById(edge.id) : null
+          if (edge && target) reorderAt(target, edge.side, paths)
+          else {
+            const deep = paths.filter((p) => p.includes('/'))
+            if (deep.length) onMovePages(deep, '')
+          }
         }}
       >
         {favoriteNodes.length > 0 ? (
@@ -934,7 +1047,38 @@ export function Sidebar(props: Props) {
         document.body,
       ) : null}
 
-      {menu && menuNode ? createPortal(
+      {menu && menuNode && picked.size > 1 && picked.has(nodeId(menuNode)) ? createPortal(
+        <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 160) }} role="menu">
+          <div className="menu-label">{tr('tree.picked', { n: picked.size })}</div>
+          {pickedNodes().some((n) => n.path?.includes('/')) ? (
+            <button
+              role="menuitem"
+              onClick={() => {
+                onMovePages(pickedNodes().flatMap((n) => (n.path?.includes('/') ? [n.path] : [])), '')
+                setPicked(new Set())
+              }}
+            >
+              <CornerLeftUp size={15} /> {tr('tree.toRoot')}
+            </button>
+          ) : null}
+          <button role="menuitem" onClick={() => setPicked(new Set())}>
+            <X size={15} /> {tr('tree.unpick')}
+          </button>
+          <div className="context-sep" />
+          <button
+            role="menuitem"
+            className="is-danger"
+            onClick={() => {
+              onDeleteMany(pickedNodes())
+              setPicked(new Set())
+            }}
+          >
+            <Trash2 size={15} /> {tr('tree.deleteMany', { n: picked.size })}
+            <kbd>Supr</kbd>
+          </button>
+        </div>,
+        document.body,
+      ) : menu && menuNode ? createPortal(
         <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 380) }} role="menu">
           <button role="menuitem" onClick={() => onNew(dropFolder(menuNode, tree))}>
             <Plus size={15} /> {tr('tree.addChild')}

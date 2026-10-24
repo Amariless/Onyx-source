@@ -35,8 +35,13 @@ pub fn scan_links(md: &str) -> Vec<LinkRef> {
     let mut fence: Option<(u8, usize)> = None;
     let mut offset = 0;
     for line in md.split_inclusive('\n') {
-        let trimmed = line.trim_start_matches(' ');
-        let indent = line.len() - trimmed.len();
+        // un bloque de código dentro de una cita o un destacado: `> ````
+        let mut body = line;
+        while let Some(rest) = body.trim_start_matches(' ').strip_prefix('>') {
+            body = rest.strip_prefix(' ').unwrap_or(rest);
+        }
+        let trimmed = body.trim_start_matches(' ');
+        let indent = body.len() - trimmed.len();
         if indent <= 3 {
             if let Some(run) = fence_run(trimmed) {
                 match fence {
@@ -65,12 +70,13 @@ pub fn scan_links(md: &str) -> Vec<LinkRef> {
 }
 
 /// ¿Un `#` seguido de `next` es parte del nombre (y no el separador de un
-/// título)? Lo es al final, ante un espacio, otro `#` o el `|` del alias:
-/// `[[C#]]`, `[[C# avanzado]]`, `[[C##Título]]`.
+/// título)? Lo es al final, ante un espacio, otro `#`, el `|` del alias, la
+/// `/` de una ruta o un signo de puntuación: `[[C#]]`, `[[C# avanzado]]`,
+/// `[[Unity C#/Tipos]]`, `[[C##Título]]`.
 pub fn hash_in_name(next: Option<char>) -> bool {
     match next {
         None => true,
-        Some(c) => c == '#' || c == '|' || c.is_whitespace(),
+        Some(c) => matches!(c, '#' | '|' | '/' | '.' | ',' | ';' | ':' | ')') || c.is_whitespace(),
     }
 }
 
@@ -262,15 +268,30 @@ pub fn resolve_wiki(from: &str, target: &str, files: &[String]) -> Option<String
     // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
     let absolute = target.trim().starts_with('/');
     let target = target.trim().trim_start_matches('/');
-    let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
-    if target.to_ascii_lowercase().ends_with(".md") {
-        return resolve_name(from, target, files, absolute);
+    let found = |target: &str| {
+        if target.to_ascii_lowercase().ends_with(".md") {
+            return resolve_name(from, target, files, absolute);
+        }
+        // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
+        let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
+        has_ext
+            .then(|| resolve_name(from, target, files, absolute))
+            .flatten()
+            .or_else(|| resolve_name(from, &format!("{target}.md"), files, absolute))
+    };
+    if let Some(hit) = found(target) {
+        return Some(hit);
     }
-    // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
-    has_ext
-        .then(|| resolve_name(from, target, files, absolute))
-        .flatten()
-        .or_else(|| resolve_name(from, &format!("{target}.md"), files, absolute))
+    // ruta que ya no existe (la página se movió por fuera de Onyx): se prueba
+    // quitando carpetas del principio, `A/B/Nota` → `B/Nota` → `Nota`
+    let mut rest = target;
+    while let Some((_, tail)) = rest.split_once('/') {
+        rest = tail;
+        if let Some(hit) = found(rest) {
+            return Some(hit);
+        }
+    }
+    None
 }
 
 fn resolve_name(from: &str, wanted: &str, files: &[String], absolute: bool) -> Option<String> {
@@ -586,6 +607,22 @@ mod tests {
         assert_eq!(
             resolve_wiki("a.md", "Unity C#", &files).as_deref(),
             Some("Unity C#.md")
+        );
+        // `#` ante la `/` de una ruta: parte del nombre de la carpeta
+        assert_eq!(
+            wiki_file_len("Prog/Unity C#/Tipos|Tipos"),
+            "Prog/Unity C#/Tipos".len()
+        );
+        let files = vec![
+            "Unity C#/Tipos de datos.md".to_string(),
+            "Otra/Tipos de datos.md".to_string(),
+        ];
+        // código dentro de un destacado: no son enlaces
+        assert!(scan_links("> [!note]\n> ```lua\n> --[[ x]]\n> ```\n").is_empty());
+        // la página se movió fuera de `Prog/`: se encuentra quitando carpetas
+        assert_eq!(
+            resolve_wiki("a.md", "Prog/Unity C#/Tipos de datos", &files).as_deref(),
+            Some("Unity C#/Tipos de datos.md")
         );
     }
 }

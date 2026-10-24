@@ -504,6 +504,13 @@ input[type='color'] {
   padding: 0;
 }
 
+/* la barra horizontal del código se ve sobre cualquier fondo (también dentro de un destacado) */
+.onyx-page .onyx-code pre::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--onyx-text-dim) 45%, transparent);
+}
+.onyx-page .onyx-code pre::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--onyx-text-dim) 75%, transparent);
+}
 .onyx-page .onyx-code pre .onyx-code-content {
   outline: none;
   display: block;
@@ -1130,6 +1137,11 @@ input[type='color'] {
   height: 24px;
   align-items: center;
   animation: fade-in 0.12s ease;
+}
+.block-handle.is-nested {
+  border-radius: 6px;
+  background: var(--onyx-bg);
+  box-shadow: 0 0 0 1px var(--onyx-divider);
 }
 .block-handle-btn {
   width: 22px;

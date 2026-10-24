@@ -64,21 +64,33 @@ export function noteName(path: string): string {
 export function resolveWiki(from: string, target: string, files: readonly string[]): string | null {
   const absolute = target.trim().startsWith('/')
   const clean = target.trim().replace(/^\/+/, '')
-  const ext = /\.([^./]+)$/.exec(clean)?.[1]
-  // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
-  return (ext ? resolveName(from, clean, files, absolute) : null) ?? resolveName(from, `${clean}.md`, files, absolute)
+  const found = (name: string) => {
+    const ext = /\.([^./]+)$/.exec(name)?.[1]
+    // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
+    return (ext ? resolveName(from, name, files, absolute) : null) ?? resolveName(from, `${name}.md`, files, absolute)
+  }
+  let rest = clean
+  let hit = found(rest)
+  // ruta que ya no existe (la página se movió por fuera de Onyx): se prueba
+  // quitando carpetas del principio, `A/B/Nota` → `B/Nota` → `Nota`
+  while (!hit && rest.includes('/')) {
+    rest = rest.slice(rest.indexOf('/') + 1)
+    hit = found(rest)
+  }
+  return hit
 }
 
 /**
  * `Nota#Título` → `['Nota', 'Título']`. Un `#` es parte del nombre si va al
- * final o seguido de un espacio, otro `#` o `|` («C#», «C# avanzado»,
- * `C##Título`); el primero seguido de otra cosa separa el título.
+ * final o seguido de un espacio, otro `#`, `|`, la `/` de una ruta o un signo
+ * de puntuación («C#», «C# avanzado», `Unity C#/Tipos`, `C##Título`); el
+ * primero seguido de otra cosa separa el título.
  */
 export function splitWikiTarget(target: string): [string, string] {
   for (let i = 0; i < target.length; i++) {
     if (target[i] !== '#') continue
     const next = target[i + 1]
-    if (next === undefined || next === '#' || next === '|' || /\s/.test(next)) continue
+    if (next === undefined || /[\s#|/.,;:)]/.test(next)) continue
     return [target.slice(0, i), target.slice(i + 1)]
   }
   return [target, '']

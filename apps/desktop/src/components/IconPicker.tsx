@@ -114,7 +114,9 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose()
+      // el botón que lo abrió se encarga él mismo (otro clic lo cierra)
+      if (ref.current?.contains(e.target as Node) || (e.target as Element).closest?.('[data-icon-toggle]')) return
+      onClose()
     }
     const esc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -343,11 +345,16 @@ function VirtualGrid({ items, color, currentKey, onPick }: { items: Item[]; colo
   const last = Math.min(rows, Math.ceil((view.top + view.height) / CELL) + 3)
   const slice = items.slice(first * view.cols, last * view.cols)
   return (
-    <div ref={box} className="icon-grid is-virtual" onScroll={(e) => setView((v) => ({ ...v, top: e.currentTarget.scrollTop }))}>
+    <div ref={box} className="icon-grid is-virtual" onScroll={(e) => {
+        // se lee ya: en WebKit `currentTarget` vale null cuando React aplica el cambio
+        const top = e.currentTarget.scrollTop
+        setView((v) => ({ ...v, top }))
+      }}>
       <div style={{ height: rows * CELL, position: 'relative' }}>
         <div
           className="icon-grid-rows"
-          style={{ transform: `translateY(${first * CELL}px)`, gridTemplateColumns: `repeat(${view.cols}, ${CELL}px)` }}
+          // las columnas se reparten todo el ancho: sin hueco antes de la barra de scroll
+          style={{ transform: `translateY(${first * CELL}px)`, gridTemplateColumns: `repeat(${view.cols}, minmax(0, 1fr))` }}
         >
           {slice.map((it) => (
             <button

@@ -44,6 +44,26 @@ describe('bloques', () => {
     expect(blockAt(ed.state, posOf(ed, 'dos'))?.node.type.name).toBe('listItem')
   })
 
+  it('blockAt: los bloques dentro de un destacado tienen asa propia', () => {
+    const ed = open('> [!aside] 💡\n> uno\n>\n> ```js\n> x\n> ```\n\ndespués\n')
+    expect(blockAt(ed.state, posOf(ed, 'uno'))?.node.type.name).toBe('paragraph')
+    const code = blockAt(ed.state, posOf(ed, 'x'))!
+    expect(code.node.type.name).toBe('codeBlock')
+    // y se pueden mover dentro de la caja
+    moveBlock(ed, code, -1)
+    expect(md(ed)).toBe('> [!aside] 💡\n> ```js\n> x\n> ```\n>\n> uno\n\ndespués\n')
+  })
+
+  it('↓ al final de una caja de código (la última de un destacado) abre una línea debajo', () => {
+    const ed = open('> [!aside] 💡\n> ```js\n> x\n> ```\n')
+    const end = posOf(ed, 'x') + 1
+    ed.commands.setTextSelection(end)
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown' })
+    ed.view.someProp('handleKeyDown', (f) => f(ed.view, down))
+    ed.commands.insertContent('debajo')
+    expect(md(ed)).toBe('> [!aside] 💡\n> ```js\n> x\n> ```\n>\n> debajo\n')
+  })
+
   it('convertir en: título, lista, cita, caja, código y vuelta a texto', () => {
     const ed = open('hola\n')
     const at = () => blockAt(ed.state, posOf(ed, 'hola'))!

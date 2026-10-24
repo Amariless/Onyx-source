@@ -387,7 +387,9 @@ export function App() {
       .catch(() => {})
   }, [vault])
   const aiOn = useAiEnabled()
-  editorActions.pickPageIcon = (path, anchor) => setIconPick({ target: { kind: 'page', path }, anchor })
+  // otro clic en el mismo icono lo cierra
+  editorActions.pickPageIcon = (path, anchor) =>
+    setIconPick((prev) => (prev?.target.kind === 'page' && prev.target.path === path ? null : { target: { kind: 'page', path }, anchor }))
   editorActions.openAi = () => {
     if (aiOn) setShowAi(true)
   }
@@ -747,23 +749,44 @@ export function App() {
     [refreshNotes, flash, tr, showError],
   )
 
-  /** Borra una página (y sus subpáginas) moviéndolas a la papelera; se puede deshacer. */
-  const deletePage = useCallback(
-    async (node: PageNode) => {
+  /**
+   * Borra páginas (y sus subpáginas) moviéndolas a la papelera; se puede
+   * deshacer. Con `keepChildren`, las subpáginas suben un nivel y solo se
+   * borra la página.
+   */
+  const deletePages = useCallback(
+    async (nodes: PageNode[], keepChildren = false) => {
+      if (nodes.length === 0) return
+      // una página dentro de otra que también se borra ya va con ella
+      const roots = nodes.filter((n) => !nodes.some((o) => o !== n && o.folder && (n.path ?? n.folder ?? '').startsWith(`${o.folder}/`)))
       try {
         await flush()
         const current = selectedRef.current
-        const inside = node.path && node.folder === dirOf(node.path)
-        const gone = (p: string) => p === node.path || (!!node.folder && p.startsWith(`${node.folder}/`))
+        const gone = (p: string) =>
+          roots.some((node) => p === node.path || (!keepChildren && !!node.folder && p.startsWith(`${node.folder}/`)))
         if (current && gone(current)) await go({ view: 'home', path: null, tag: null })
         // la página y su carpeta van juntas: se restauran juntas
         const group = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
         const trashed: string[] = []
-        if (node.path && !inside) trashed.push(await api.deleteNote(node.path, group))
-        if (node.folder) trashed.push(await api.trashPath(node.folder, group))
+        for (const node of roots) {
+          const inside = node.path && node.folder === dirOf(node.path)
+          if (keepChildren && node.folder) {
+            // las subpáginas salen de la carpeta, a donde está la página
+            const up = inside ? dirOf(node.folder) : node.path ? dirOf(node.path) : dirOf(node.folder)
+            const folder = node.folder
+            const moves = (await api.listFiles())
+              .filter((f) => f.startsWith(`${folder}/`) && f !== node.path)
+              .map((f): [string, string] => [f, up ? `${up}/${f.slice(folder.length + 1)}` : f.slice(folder.length + 1)])
+            if (moves.length) await api.relocateNotes(moves)
+          }
+          if (node.path && !inside) trashed.push(await api.deleteNote(node.path, group))
+          else if (node.path && keepChildren) trashed.push(await api.trashPath(node.folder!, group))
+          if (node.folder && !keepChildren) trashed.push(await api.trashPath(node.folder, group))
+        }
         await refreshNotes()
         const names = trashed.map((t) => t.replace(/^\.trash\//, ''))
-        flash(tr('tree.trashed', { name: node.name }), {
+        const label = roots.length === 1 ? tr('tree.trashed', { name: roots[0].name }) : tr('tree.trashedMany', { n: roots.length })
+        flash(label, {
           label: tr('trash.undo'),
           run: () =>
             void restoreTrash(names).then((paths) => {
@@ -777,20 +800,41 @@ export function App() {
     [refreshNotes, showError, flush, go, flash, tr, restoreTrash, selectNote],
   )
 
-  /** Pide confirmación antes de mandar a la papelera (Supr, menú, comando). */
+  /**
+   * Pide confirmación antes de mandar a la papelera (Supr, menú, comando).
+   * Una página con subpáginas puede irse con ellas o sola (suben un nivel).
+   */
   const requestDelete = useCallback(
     (node: PageNode) => {
       const subpages = countPages(node.children)
       setConfirmReq({
         title: tr('tree.deleteTitle', { name: node.name }),
         body: subpages > 0 ? tr('tree.confirmDeleteWithChildren', { n: subpages }) : tr('tree.deleteBody'),
+        confirm: subpages > 0 ? tr('tree.deleteAll', { n: subpages }) : tr('menu.delete'),
+        cancel: tr('rename.cancel'),
+        danger: true,
+        onConfirm: () => void deletePages([node]),
+        ...(subpages > 0 && node.path ? { alternative: { label: tr('tree.deleteOnlyParent'), run: () => void deletePages([node], true) } } : {}),
+      })
+    },
+    [tr, deletePages],
+  )
+
+  /** Varias páginas elegidas en la barra lateral (Ctrl/Mayús + clic). */
+  const requestDeleteMany = useCallback(
+    (nodes: PageNode[]) => {
+      if (nodes.length === 1) return requestDelete(nodes[0])
+      const subpages = nodes.reduce((n, node) => n + countPages(node.children), 0)
+      setConfirmReq({
+        title: tr('tree.deleteManyTitle', { n: nodes.length }),
+        body: subpages > 0 ? tr('tree.confirmDeleteWithChildren', { n: subpages }) : tr('tree.deleteBody'),
         confirm: tr('menu.delete'),
         cancel: tr('rename.cancel'),
         danger: true,
-        onConfirm: () => void deletePage(node),
+        onConfirm: () => void deletePages(nodes),
       })
     },
-    [tr, deletePage],
+    [tr, deletePages, requestDelete],
   )
 
   /**
@@ -862,10 +906,18 @@ export function App() {
     [refreshConfig, showError],
   )
 
+  /** Mueve varias páginas a la vez (una tras otra: cada una reescribe enlaces). */
+  const movePages = useCallback(
+    async (paths: string[], toDir: string) => {
+      for (const p of paths) await movePage(p, toDir)
+    },
+    [movePage],
+  )
+
   /** Orden propio de las páginas de una carpeta (arrastrando en la barra lateral). */
   const reorderPages = useCallback(
-    async (dir: string, names: string[], move?: string) => {
-      if (move) await movePage(move, dir)
+    async (dir: string, names: string[], move: string[] = []) => {
+      for (const p of move) await movePage(p, dir)
       await saveOnyx({ order: { ...config.order, [dir]: names } })
     },
     [movePage, saveOnyx, config.order],
@@ -1805,6 +1857,7 @@ export function App() {
           onNew={(dir, section) => void createPage(dir, section ?? null)}
           onNewKind={newKind}
           onDelete={requestDelete}
+          onDeleteMany={requestDeleteMany}
           onRenamePage={renameNote}
           onRenameFolder={renameFolder}
           renameRequest={renameInTree}
@@ -1812,13 +1865,18 @@ export function App() {
           onHistory={(path) => setHistoryFor(path)}
           onExport={(node) => setExportReq({ roots: [node], name: node.name })}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
+          onMovePages={(paths, toDir) => void movePages(paths, toDir)}
           onReorder={(dir, names, move) => void reorderPages(dir, names, move)}
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
           sections={config.sections}
           pagesName={config.sidebar.pagesName}
           pagesAt={config.sidebar.pagesAt}
           onSaveSections={saveSections}
-          onDropToSection={(path, section) => void dropToSection(path, section)}
+          onDropToSection={(paths, section) =>
+            void (async () => {
+              for (const p of paths) await dropToSection(p, section)
+            })()
+          }
           onCopyLink={copyLink}
           favorites={config.favorites}
           onToggleFavorite={toggleFavorite}

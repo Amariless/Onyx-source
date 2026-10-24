@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, SlidersHorizontal } from 'lucide-react'
+import { Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import {
   forceCollide,
   forceLink,
@@ -15,6 +15,7 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { loadVaultData } from '../queryData'
 import { buildGraph, type GraphNode } from '../graph'
 import { useOutsideClose } from './popover'
+import { ColorWheel } from './ColorWheel'
 
 type Node = GraphNode & SimulationNodeDatum
 type Link = SimulationLinkDatum<Node>
@@ -30,6 +31,13 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
+/** Colores de los parientes del punto señalado (`null` = el del tema). */
+export interface RoleColors {
+  parents: string | null
+  children: string | null
+  grand: string | null
+}
+
 interface Settings {
   local: boolean
   depth: number
@@ -38,13 +46,24 @@ interface Settings {
   orphans: boolean
   missing: boolean
   subpages: boolean
+  colors: RoleColors
 }
 
-const DEFAULTS: Settings = { local: false, depth: 1, tags: false, attachments: false, orphans: true, missing: false, subpages: true }
+const DEFAULTS: Settings = {
+  local: false,
+  depth: 1,
+  tags: false,
+  attachments: false,
+  orphans: true,
+  missing: false,
+  subpages: true,
+  colors: { parents: null, children: null, grand: null },
+}
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem('onyx.graph') ?? '{}') as Partial<Settings>) }
+    const saved = JSON.parse(localStorage.getItem('onyx.graph') ?? '{}') as Partial<Settings>
+    return { ...DEFAULTS, ...saved, colors: { ...DEFAULTS.colors, ...saved.colors } }
   } catch {
     return DEFAULTS
   }
@@ -69,6 +88,7 @@ function palette() {
     edge: v('--onyx-border') || '#444',
     accent: v('--onyx-accent') || '#8b7cf6',
     tag: v('--onyx-green') || '#46a758',
+    blue: v('--onyx-blue') || '#4c8bf5',
     file: v('--onyx-orange') || '#f5a623',
     bg: v('--onyx-bg') || '#111',
     font: v('--onyx-font-ui') || 'system-ui, sans-serif',
@@ -135,8 +155,10 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   view.current.filter = filter.trim().toLowerCase()
   view.current.current = current
   const drawRef = useRef<() => void>(() => {})
-  const legend = useRef({ parents: '', children: '' })
-  legend.current = { parents: tr('graph.parents'), children: tr('graph.children') }
+  const legend = useRef({ parents: '', children: '', grand: '' })
+  legend.current = { parents: tr('graph.parents'), children: tr('graph.children'), grand: tr('graph.grand') }
+  const roleColors = useRef(settings.colors)
+  roleColors.current = settings.colors
   // los clics usan siempre las acciones actuales sin rehacer la simulación
   const actions = useRef({ onOpen, onOpenTag })
   actions.current = { onOpen, onOpenTag }
@@ -179,47 +201,91 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       v.y = 0
       v.k = nodes.length < 20 ? 1.6 : nodes.length > 300 ? 0.6 : 1
     }
+    /**
+     * Resaltado del punto señalado con transición: `t` va de 0 a 1 al entrar
+     * y vuelve a 0 al salir (el punto se queda en `focus` hasta apagarse).
+     */
+    const hl = { focus: null as Node | null, t: 0, target: 0 }
+    /**
+     * Sitio de cada etiqueta respecto a su punto: se conserva mientras quepa
+     * (no salta de un lado a otro al mover el grafo) y, si cambia, se desliza.
+     */
+    const labels = new Map<string, { spot: number; dx: number; dy: number; a: number; seen: boolean }>()
+    let frame = 0
+    /** Un dibujo más en el siguiente fotograma (transiciones en curso). */
+    const again = () => {
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0
+        draw()
+      })
+    }
 
     const draw = () => {
       const dpr = window.devicePixelRatio || 1
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      ctx.save()
-      ctx.translate(width / 2 + v.x, height / 2 + v.y)
-      ctx.scale(v.k, v.k)
-      const focus = v.hover
-      const near = focus ? neighbors.get(focus.id) : null
-      const lit = (n: Node) => !focus || n === focus || !!near?.has(n.id)
+      let moving = false
+      // la transición del resaltado avanza con cada dibujo
+      if (hl.t !== hl.target) {
+        hl.t = hl.target > hl.t ? Math.min(hl.target, hl.t + 0.16) : Math.max(hl.target, hl.t - 0.12)
+        if (hl.t === 0) hl.focus = null
+        moving = true
+      }
+      const ease = hl.t * hl.t * (3 - 2 * hl.t)
+      const focus = hl.focus
+      const rc = roleColors.current
+      const C = {
+        parents: rc.parents || colors.accent,
+        children: rc.children || colors.tag,
+        grand: rc.grand || colors.blue,
+      }
+      // parientes del punto señalado: padres (lo enlazan), hijas (las enlaza)
+      // y nietas (las hijas de sus hijas)
+      const parents = focus ? incoming.get(focus.id) : null
+      const children = focus ? outgoing.get(focus.id) : null
+      const grand = new Set<string>()
+      if (focus && children) {
+        for (const c of children) for (const g of outgoing.get(c) ?? []) if (g !== focus.id && !children.has(g) && !parents?.has(g)) grand.add(g)
+      }
+      const roleOf = (n: Node): keyof typeof C | null =>
+        !focus || n === focus ? null : parents?.has(n.id) ? 'parents' : children?.has(n.id) ? 'children' : grand.has(n.id) ? 'grand' : null
+      const roleColor = (n: Node) => {
+        const r = roleOf(n)
+        return r ? C[r] : null
+      }
+      const lit = (n: Node) => !focus || n === focus || roleOf(n) !== null
       const match = (n: Node) => !!v.filter && n.label.toLowerCase().includes(v.filter)
+      /** Opacidad según el resaltado: lo que no tiene que ver se apaga poco a poco. */
+      const dim = (n: Node, off: number) => (lit(n) || match(n) ? 1 : 1 - ease * (1 - off))
       // en vaults pequeños se leen todos los nombres
       const labelAll = nodes.length <= 60 && v.k > 0.7
 
+      ctx.save()
+      ctx.translate(width / 2 + v.x, height / 2 + v.y)
+      ctx.scale(v.k, v.k)
       ctx.lineWidth = 1 / v.k
       for (const l of links) {
         const s = l.source as Node
         const t = l.target as Node
         const on = focus && (s === focus || t === focus)
-        // hacia un padre en el color de los padres; hacia una hija, en el suyo
+        // la línea toma el color del pariente al que lleva (hija → nieta, en el de las nietas)
+        const toGrand = focus && !on && ((grand.has(t.id) && children?.has(s.id)) || (grand.has(s.id) && children?.has(t.id)))
         const other = s === focus ? t : s
-        ctx.strokeStyle = !on ? colors.node : incoming.get(focus!.id)?.has(other.id) ? colors.accent : colors.tag
-        ctx.globalAlpha = focus && !on ? 0.08 : on ? 0.9 : 0.35
+        ctx.strokeStyle = on ? (parents?.has(other.id) ? C.parents : C.children) : toGrand ? C.grand : colors.node
+        ctx.globalAlpha = on ? 0.35 + 0.55 * ease : toGrand ? 0.35 + 0.35 * ease : 0.35 - 0.27 * ease
         ctx.beginPath()
         ctx.moveTo(s.x!, s.y!)
         ctx.lineTo(t.x!, t.y!)
         ctx.stroke()
       }
-      // padres (lo enlazan) e hijas (las enlaza) del punto señalado, en colores distintos
-      const parents = focus ? incoming.get(focus.id) : null
-      const children = focus ? outgoing.get(focus.id) : null
-      const roleColor = (n: Node) => (!focus || n === focus ? null : parents?.has(n.id) ? colors.accent : children?.has(n.id) ? colors.tag : null)
       for (const n of nodes) {
-        const r = radius(n)
-        ctx.globalAlpha = lit(n) || match(n) ? 1 : 0.2
+        // el señalado crece un poco
+        const r = radius(n) * (n === focus ? 1 + 0.25 * ease : 1)
+        ctx.globalAlpha = dim(n, 0.2)
         ctx.fillStyle =
           n === focus || n.id === v.current || match(n)
             ? colors.accent
-            : (roleColor(n) ??
-              (n.kind === 'tag' ? colors.tag : n.kind === 'file' ? colors.file : colors.node))
+            : (roleColor(n) ?? (n.kind === 'tag' ? colors.tag : n.kind === 'file' ? colors.file : colors.node))
         ctx.beginPath()
         ctx.arc(n.x!, n.y!, n.kind === 'missing' ? r * 0.8 : r, 0, Math.PI * 2)
         if (n.kind === 'missing') {
@@ -232,9 +298,9 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
           // anillo: se ve cuál es el señalado aunque haya otros resaltados
           ctx.lineWidth = 2 / v.k
           ctx.strokeStyle = colors.accent
-          ctx.globalAlpha = 0.45
+          ctx.globalAlpha = 0.45 * ease
           ctx.beginPath()
-          ctx.arc(n.x!, n.y!, r + 4 / v.k, 0, Math.PI * 2)
+          ctx.arc(n.x!, n.y!, r + (2 + 3 * ease) / v.k, 0, Math.PI * 2)
           ctx.stroke()
           ctx.lineWidth = 1 / v.k
         }
@@ -242,66 +308,128 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       ctx.restore()
 
       // etiquetas, en pantalla (siempre del mismo tamaño): primero las más
-      // importantes y nunca dos encima de otra; la del punto señalado va encima
-      // de él (debajo quedaba tapada por el ratón), más grande y con fondo
+      // importantes, nunca encima de otra ni de otro punto; la del señalado va
+      // encima de él (debajo quedaba tapada por el ratón), más grande y con fondo
       const cx = width / 2 + v.x
       const cy = height / 2 + v.y
-      const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
-      const fits = (b: (typeof placed)[number]) => !placed.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
+      type Box = { x0: number; y0: number; x1: number; y1: number; owner?: string }
+      const placed: Box[] = []
+      // los puntos también ocupan sitio
+      for (const n of nodes) {
+        const sx = cx + n.x! * v.k
+        const sy = cy + n.y! * v.k
+        if (sx < -40 || sy < -40 || sx > width + 40 || sy > height + 40) continue
+        const r = radius(n) * v.k + 1
+        placed.push({ x0: sx - r, y0: sy - r, x1: sx + r, y1: sy + r, owner: n.id })
+      }
+      const fits = (b: Box, id: string) =>
+        b.x0 > 2 && b.x1 < width - 2 && !placed.some((o) => o.owner !== id && b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
       const rank = (n: Node) =>
-        n === focus ? 0 : n.id === v.current ? 1 : match(n) ? 2 : parents?.has(n.id) ? 3 : children?.has(n.id) ? 4 : 10 - Math.min(5, n.degree / 4)
+        n === focus ? 0 : n.id === v.current ? 1 : match(n) ? 2 : parents?.has(n.id) ? 3 : children?.has(n.id) ? 4 : grand.has(n.id) ? 5 : 10 - Math.min(4, n.degree / 4)
       const wanted = nodes
-        .filter((n) => n === focus || near?.has(n.id) || match(n) || n.id === v.current || labelAll || v.k > 1.4 || n.degree > 8 / v.k)
+        .filter((n) => n === focus || roleOf(n) || match(n) || n.id === v.current || labelAll || v.k > 1.4 || n.degree > 8 / v.k)
         .sort((a, b) => rank(a) - rank(b))
+      for (const st of labels.values()) st.seen = false
       ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      ctx.lineJoin = 'round'
+      const paint = (n: Node, st: { dx: number; dy: number; a: number }, size: number, weight: number, isFocus: boolean) => {
+        const sx = cx + n.x! * v.k + st.dx
+        const sy = cy + n.y! * v.k + st.dy
+        ctx.font = `${weight} ${size}px ${colors.font}`
+        const alpha = st.a * (lit(n) || match(n) ? 1 : 1 - ease * 0.75)
+        if (isFocus) {
+          const w = ctx.measureText(n.label).width
+          ctx.fillStyle = colors.bg
+          ctx.globalAlpha = 0.92 * alpha
+          ctx.beginPath()
+          if (ctx.roundRect) ctx.roundRect(sx - w / 2 - 8, sy - 3, w + 16, size + 8, 6)
+          else ctx.rect(sx - w / 2 - 8, sy - 3, w + 16, size + 8)
+          ctx.fill()
+        } else {
+          // contorno del color del fondo: se lee encima de líneas y puntos
+          ctx.globalAlpha = alpha * 0.85
+          ctx.strokeStyle = colors.bg
+          ctx.lineWidth = 3
+          ctx.strokeText(n.label, sx, sy + 1)
+        }
+        ctx.globalAlpha = alpha
+        ctx.fillStyle = isFocus ? colors.text : (roleColor(n) ?? colors.text)
+        ctx.fillText(n.label, sx, sy + 1)
+      }
       for (const n of wanted) {
         const sx = cx + n.x! * v.k
         const sy = cy + n.y! * v.k
-        const r = radius(n) * v.k
+        if (sx < -200 || sy < -60 || sx > width + 200 || sy > height + 60) continue
+        const r = radius(n) * v.k * (n === focus ? 1 + 0.25 * ease : 1)
         const isFocus = n === focus
         const size = isFocus ? 14 : 12
-        ctx.font = `${isFocus ? 650 : parents?.has(n.id) || children?.has(n.id) ? 550 : 400} ${size}px ${colors.font}`
+        const weight = isFocus ? 650 : roleOf(n) ? 550 : 400
+        ctx.font = `${weight} ${size}px ${colors.font}`
         const w = ctx.measureText(n.label).width
-        // debajo del punto; si choca con otra, encima o a un lado
+        // debajo del punto; si choca, encima o a un lado (desplazamientos desde el punto)
         const spots: [number, number][] = isFocus
-          ? [[sx, sy - r - 8 - size - 6]]
+          ? [[0, -r - 8 - size - 6]]
           : [
-              [sx, sy + r + 3],
-              [sx, sy - r - 3 - size],
-              [sx + r + 6 + w / 2, sy - size / 2],
-              [sx - r - 6 - w / 2, sy - size / 2],
+              [0, r + 3],
+              [0, -r - 3 - size],
+              [r + 6 + w / 2, -size / 2],
+              [-r - 6 - w / 2, -size / 2],
             ]
-        const boxOf = ([x, t]: [number, number]) => ({ x0: x - w / 2 - 4, y0: t - 2, x1: x + w / 2 + 4, y1: t + size + 4 })
-        const spot = isFocus ? spots[0] : spots.find((p) => fits(boxOf(p)))
-        if (!spot) continue
-        const box = boxOf(spot)
-        const top = spot[1]
-        placed.push(box)
-        ctx.globalAlpha = lit(n) || match(n) ? 1 : 0.25
-        if (isFocus) {
-          ctx.fillStyle = colors.bg
-          ctx.globalAlpha = 0.92
-          ctx.beginPath()
-          if (ctx.roundRect) ctx.roundRect(box.x0 - 4, box.y0, box.x1 - box.x0 + 8, box.y1 - box.y0 + 2, 6)
-          else ctx.rect(box.x0 - 4, box.y0, box.x1 - box.x0 + 8, box.y1 - box.y0 + 2)
-          ctx.fill()
-          ctx.globalAlpha = 1
+        const boxOf = ([dx, dy]: [number, number]): Box => ({ x0: sx + dx - w / 2 - 3, y0: sy + dy - 1, x1: sx + dx + w / 2 + 3, y1: sy + dy + size + 3 })
+        let st = labels.get(n.id)
+        // primero el sitio que ya tenía: solo cambia si deja de caber
+        const order = st ? [st.spot, ...spots.keys()].filter((x, i, all) => all.indexOf(x) === i && x < spots.length) : [...spots.keys()]
+        // el sitio actual tolera roces pequeños: así no tiembla con cada tick
+        const shrink = (b: Box, by: number): Box => ({ x0: b.x0 + by, y0: b.y0 + by, x1: b.x1 - by, y1: b.y1 - by })
+        const pickSpot = isFocus ? 0 : order.find((i) => fits(st && i === st.spot ? shrink(boxOf(spots[i]), 4) : boxOf(spots[i]), n.id))
+        if (pickSpot === undefined) continue
+        const [tx, ty] = spots[pickSpot]
+        placed.push(boxOf(spots[pickSpot]))
+        if (!st) {
+          st = { spot: pickSpot, dx: tx, dy: ty, a: 0, seen: true }
+          labels.set(n.id, st)
         }
-        ctx.textBaseline = 'top'
-        ctx.fillStyle = isFocus ? colors.text : (roleColor(n) ?? colors.text)
-        ctx.fillText(n.label, spot[0], top + 1)
+        st.seen = true
+        st.spot = pickSpot
+        // se desliza hasta su sitio y aparece poco a poco
+        st.dx += (tx - st.dx) * 0.3
+        st.dy += (ty - st.dy) * 0.3
+        if (Math.abs(tx - st.dx) < 0.3 && Math.abs(ty - st.dy) < 0.3) {
+          st.dx = tx
+          st.dy = ty
+        } else moving = true
+        if (st.a < 1) {
+          st.a = Math.min(1, st.a + 0.2)
+          moving = true
+        }
+        paint(n, st, size, weight, isFocus)
       }
-      // leyenda mientras se señala un punto con padres o hijas
+      // las que ya no caben se desvanecen donde estaban
+      for (const [id, st] of labels) {
+        if (st.seen) continue
+        st.a -= 0.2
+        const n = byId.get(id)
+        if (st.a <= 0 || !n) {
+          labels.delete(id)
+          continue
+        }
+        moving = true
+        paint(n, st, 12, roleOf(n) ? 550 : 400, false)
+      }
+      // leyenda mientras se señala un punto con parientes
       if (focus && (parents?.size || children?.size)) {
-        ctx.globalAlpha = 1
+        ctx.globalAlpha = ease
         ctx.font = `12px ${colors.font}`
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
         let x = 14
         const y = height - 16
         for (const [label, color, count] of [
-          [legend.current.parents, colors.accent, parents?.size ?? 0],
-          [legend.current.children, colors.tag, children?.size ?? 0],
+          [legend.current.parents, C.parents, parents?.size ?? 0],
+          // una que es padre e hija a la vez se pinta (y cuenta) como padre
+          [legend.current.children, C.children, children ? [...children].filter((id) => !parents?.has(id)).length : 0],
+          [legend.current.grand, C.grand, grand.size],
         ] as const) {
           if (!count) continue
           ctx.fillStyle = color
@@ -315,6 +443,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         }
       }
       ctx.globalAlpha = 1
+      if (moving) again()
     }
     drawRef.current = draw
 
@@ -395,6 +524,12 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         if (n !== v.hover) {
           v.hover = n
           canvas.style.cursor = n ? 'pointer' : 'grab'
+          if (n) {
+            // de un punto a otro: el resaltado cambia sin apagarse del todo
+            if (hl.focus && hl.focus !== n) hl.t = Math.min(hl.t, 0.5)
+            hl.focus = n
+          }
+          hl.target = n ? 1 : 0
           draw()
         }
         return
@@ -471,6 +606,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     }
     const leave = () => {
       v.hover = null
+      hl.target = 0
       draw()
     }
     canvas.addEventListener('pointerdown', down)
@@ -488,6 +624,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     return () => {
       sim.stop()
       stopGlide()
+      cancelAnimationFrame(frame)
       cancelAnimationFrame(zooming)
       ro.disconnect()
       themeObs.disconnect()
@@ -501,7 +638,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   }, [shown])
 
   // resaltar al buscar sin rehacer la simulación
-  useEffect(() => drawRef.current(), [filter, current])
+  useEffect(() => drawRef.current(), [filter, current, settings.colors])
 
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }))
   const [options, setOptions] = useState<DOMRect | null>(null)
@@ -562,6 +699,7 @@ function GraphOptions({
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }) {
   const ref = useOutsideClose<HTMLDivElement>(onClose)
+  const [editing, setEditing] = useState<keyof RoleColors | null>(null)
   const toggle = (key: 'tags' | 'attachments' | 'orphans' | 'missing' | 'subpages', label: I18nKey, desc: I18nKey) => (
     <label className="graph-toggle">
       <span className="graph-toggle-texts">
@@ -593,6 +731,43 @@ function GraphOptions({
           </button>
         </span>
       </div>
+      <div className="context-sep" />
+      <div className="menu-label">{tr('graph.colors')}</div>
+      <span className="graph-toggle-desc graph-colors-desc">{tr('graph.colorsDesc')}</span>
+      {(
+        [
+          ['parents', 'graph.parents', '--onyx-accent'],
+          ['children', 'graph.children', '--onyx-green'],
+          ['grand', 'graph.grand', '--onyx-blue'],
+        ] as const
+      ).map(([key, label, token]) => {
+        const value = settings.colors[key]
+        return (
+          <div key={key} className="graph-color">
+            <div className="graph-color-row">
+              <button
+                type="button"
+                className={`graph-color-swatch ${editing === key ? 'is-active' : ''}`}
+                style={{ background: value ?? `var(${token})` }}
+                aria-label={tr(label)}
+                onClick={() => setEditing(editing === key ? null : key)}
+              />
+              <span className="graph-toggle-label">{tr(label)}</span>
+              {value ? (
+                <button type="button" className="sb-icon-btn" title={tr('graph.colorReset')} onClick={() => set({ colors: { ...settings.colors, [key]: null } })}>
+                  <RotateCcw size={13} />
+                </button>
+              ) : null}
+            </div>
+            {editing === key ? (
+              <ColorWheel
+                value={value ?? getComputedStyle(document.documentElement).getPropertyValue(token).trim()}
+                onChange={(hex) => set({ colors: { ...settings.colors, [key]: hex } })}
+              />
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   )
 }

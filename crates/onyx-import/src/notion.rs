@@ -639,11 +639,23 @@ fn escape_tags(text: &str) -> String {
         }
         let chars: Vec<char> = line.chars().collect();
         let mut code = false;
+        // dentro de una etiqueta HTML (`<span style="color: #9f6b53">`)
+        let mut html = false;
         for (i, &c) in chars.iter().enumerate() {
-            if c == '`' {
+            if c == '`' && !html {
                 code = !code;
             }
-            if c == '#' && !code {
+            if !code
+                && c == '<'
+                && chars
+                    .get(i + 1)
+                    .is_some_and(|n| n.is_ascii_alphabetic() || *n == '/')
+            {
+                html = true;
+            } else if html && c == '>' {
+                html = false;
+            }
+            if c == '#' && !code && !html {
                 let before = i.checked_sub(1).map(|k| chars[k]);
                 let starts = before.is_none_or(|b| b.is_whitespace() || b == '(');
                 let in_link = i >= 2 && chars[i - 1] == '(' && chars[i - 2] == ']';
@@ -688,6 +700,11 @@ mod tests {
         assert_eq!(
             fix_markdown("- #FF5733, FFFFFF y C# y #12\n\n```css\n#logo { }\n```\n[a](#sec) `#x`"),
             "- \\#FF5733, FFFFFF y C# y #12\n\n```css\n#logo { }\n```\n[a](#sec) `#x`"
+        );
+        // el color de un `<span>` no es una etiqueta
+        assert_eq!(
+            fix_markdown("# <span style=\"color: #9f6b53\">Título</span> #tag"),
+            "# <span style=\"color: #9f6b53\">Título</span> \\#tag"
         );
     }
 

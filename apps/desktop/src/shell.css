@@ -464,6 +464,19 @@ body.is-resizing .sidebar-slot {
 .tree-row.is-active .tree-name {
   font-weight: 550;
 }
+/* elegidas con Ctrl/Mayús + clic (para borrar o mover varias) */
+.tree-row.is-picked {
+  background: var(--onyx-accent-soft);
+  color: var(--onyx-text);
+}
+.tree-row.is-picked:hover {
+  background: color-mix(in srgb, var(--onyx-accent) 22%, transparent);
+}
+.sb-empty.is-drop {
+  background: var(--onyx-accent-soft);
+  color: var(--onyx-accent);
+  box-shadow: inset 0 0 0 1px var(--onyx-accent);
+}
 /* reordenar: una línea antes o después de la página */
 .tree-row.is-drop-before {
   box-shadow: inset 0 2px 0 var(--onyx-accent);
@@ -1481,6 +1494,22 @@ body.is-resizing .sidebar-slot {
 }
 .btn-ghost.is-danger {
   color: var(--onyx-danger);
+}
+/* segunda salida de un diálogo (entre cancelar y confirmar) */
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  color: var(--onyx-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+.btn-secondary:hover {
+  background: var(--onyx-hover);
 }
 .btn-danger {
   background: var(--onyx-danger);
@@ -2699,6 +2728,49 @@ button.settings-callout-icon:hover {
   width: auto;
   padding: 0 5px;
 }
+.format-turn-btn {
+  gap: 4px;
+  padding: 0 6px;
+}
+.format-turn-label {
+  font-size: 13px;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.format-turn-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 220px;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--onyx-popover);
+  box-shadow: var(--onyx-popover-shadow);
+  border-radius: 10px;
+  padding: 4px;
+  z-index: 70;
+}
+.format-turn-pop button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  color: var(--onyx-text);
+  text-align: left;
+}
+.format-turn-pop button:hover {
+  background: var(--onyx-hover);
+}
+.format-turn-pop button.is-active {
+  color: var(--onyx-accent);
+}
 .format-color-pop {
   position: absolute;
   top: calc(100% + 8px);
@@ -3620,6 +3692,39 @@ button.settings-callout-icon:hover {
 .graph-options {
   width: 330px;
   padding: 6px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+.graph-colors-desc {
+  display: block;
+  padding: 0 8px 4px;
+}
+.graph-color {
+  padding: 2px 8px;
+}
+.graph-color-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.graph-color-row .graph-toggle-label {
+  flex: 1;
+}
+.graph-color-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--onyx-bg);
+  box-shadow: 0 0 0 1px var(--onyx-divider);
+  flex: none;
+}
+.graph-color-swatch.is-active,
+.graph-color-swatch:hover {
+  box-shadow: 0 0 0 2px var(--onyx-accent);
+}
+.graph-color .color-wheel {
+  margin: 6px 0 8px;
 }
 .graph-toggle {
   display: flex;
@@ -4051,7 +4156,7 @@ button.settings-callout-icon:hover {
   z-index: 90;
   display: flex;
   flex-direction: column;
-  max-height: 460px;
+  max-height: min(560px, calc(100vh - 24px));
   border-radius: 12px;
   background: var(--onyx-popover);
   box-shadow: var(--onyx-popover-shadow);
@@ -4085,6 +4190,129 @@ button.settings-callout-icon:hover {
 .cover-tabs-spacer {
   flex: 1;
 }
+/* fila de arriba: lo propio (colores, subir, enlace) en botones con más contraste */
+.cover-tabs.is-main {
+  padding: 8px 8px 8px 10px;
+  border-bottom: none;
+}
+.cover-tabs-own {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--onyx-hover);
+}
+.cover-tabs.is-main .cover-tabs-own button {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 7px;
+  color: var(--onyx-text);
+  font-weight: 500;
+}
+.cover-tabs.is-main .cover-tabs-own button:hover {
+  background: var(--onyx-press);
+}
+.cover-tabs.is-main .cover-tabs-own button.is-active {
+  background: var(--onyx-bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+/* fila de abajo: las galerías de internet, más discretas */
+.cover-tabs.is-web {
+  padding: 0 8px 0 12px;
+}
+.cover-tabs.is-web button {
+  font-size: 12.5px;
+}
+.cover-tabs-web-icon {
+  flex: none;
+  margin-right: 4px;
+  color: var(--onyx-text-faint);
+}
+.cover-swatch.is-custom {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  filter: saturate(1.1);
+}
+.cover-swatch.is-custom svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+.cover-swatch.is-active {
+  box-shadow:
+    0 0 0 2px var(--onyx-popover),
+    0 0 0 4px var(--onyx-accent);
+}
+.cover-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  margin: -4px 0 14px;
+  border-radius: 10px;
+  background: var(--onyx-hover);
+}
+.cover-custom-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cover-custom-use {
+  align-self: flex-end;
+}
+.cover-custom-side .cover-label {
+  margin: 0;
+}
+.cover-custom-preview {
+  height: 56px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18);
+}
+.cover-custom-row {
+  display: flex;
+  gap: 6px;
+}
+.cover-stop {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--onyx-text-dim);
+  border: 1px solid var(--onyx-divider);
+}
+.cover-stop span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.3);
+}
+.cover-stop.is-active {
+  color: var(--onyx-text);
+  border-color: var(--onyx-accent);
+}
+.cover-angles {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+.cover-angles button {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--onyx-text-dim);
+}
+.cover-angles button:hover {
+  background: var(--onyx-press);
+}
+.cover-angles button.is-active {
+  background: var(--onyx-accent-soft);
+  color: var(--onyx-accent);
+}
 .cover-tabs .cover-remove {
   display: inline-flex;
   align-items: center;
@@ -4096,6 +4324,7 @@ button.settings-callout-icon:hover {
 .cover-body {
   padding: 12px 14px 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .cover-label {
   margin: 2px 0 8px;
@@ -4161,6 +4390,9 @@ button.settings-callout-icon:hover {
   border-radius: 7px;
   overflow: hidden;
   background: var(--onyx-surface-2);
+  /* las que no se ven no se dibujan: el scroll va fluido con muchas */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 74px;
 }
 .cover-thumb img {
   width: 100%;
@@ -4276,7 +4508,7 @@ button.settings-callout-icon:hover {
   inset: 0 0 auto 0;
 }
 .icon-grid-rows .icon-cell {
-  width: 36px;
+  width: 100%;
   height: 36px;
   aspect-ratio: auto;
 }
@@ -4390,6 +4622,63 @@ button.settings-callout-icon:hover {
 }
 .onyx-page .onyx-code-content .hljs-title.function_.is-call {
   color: var(--hl-title);
+}
+
+/* resaltado con más contraste entre clases de palabras: funciones, tipos,
+   variables, textos y números tienen cada uno su color */
+:root,
+[data-theme='dark'] {
+  --hl-keyword: #c792ea;
+  --hl-title: #82aaff;
+  --hl-class: #4ec9b0;
+  --hl-string: #a5e075;
+  --hl-number: #f78c6c;
+  --hl-builtin: #ffcb6b;
+  --hl-variable: #9cdcfe;
+  --hl-property: #7fdbca;
+  --hl-operator: #89ddff;
+  --hl-tag: #f07178;
+}
+[data-theme='light'] {
+  --hl-keyword: #8839ef;
+  --hl-title: #1e66f5;
+  --hl-class: #0f766e;
+  --hl-string: #2e7d32;
+  --hl-number: #c2410c;
+  --hl-builtin: #a16207;
+  --hl-variable: #0369a1;
+  --hl-property: #0e7490;
+  --hl-operator: #be185d;
+  --hl-tag: #d20f39;
+}
+.onyx-page .onyx-code-content .hljs-type,
+.onyx-page .onyx-code-content .hljs-title.class_,
+.onyx-page .onyx-code-content .hljs-title.class_.inherited__ {
+  color: var(--hl-class);
+}
+.onyx-page .onyx-code-content .hljs-title.function_,
+.onyx-page .onyx-code-content .hljs-title.function_.is-call {
+  color: var(--hl-title);
+}
+.onyx-page .onyx-code-content .hljs-variable,
+.onyx-page .onyx-code-content .hljs-template-variable {
+  color: var(--hl-variable);
+}
+.onyx-page .onyx-code-content .hljs-variable.language_ {
+  color: var(--hl-keyword);
+  font-style: italic;
+}
+.onyx-page .onyx-code-content .hljs-number,
+.onyx-page .onyx-code-content .hljs-literal,
+.onyx-page .onyx-code-content .hljs-symbol {
+  color: var(--hl-number);
+}
+.onyx-page .onyx-code-content .hljs-attr,
+.onyx-page .onyx-code-content .hljs-attribute,
+.onyx-page .onyx-code-content .hljs-selector-class,
+.onyx-page .onyx-code-content .hljs-selector-id,
+.onyx-page .onyx-code-content .hljs-selector-attr {
+  color: var(--hl-property);
 }
 
 /* caja de código vacía tras un Retroceso: el segundo la borra */
@@ -4671,11 +4960,22 @@ button.settings-callout-icon:hover {
   align-items: center;
   vertical-align: -2px;
   margin-right: 3px;
-  border-radius: 4px;
+  padding: 1px;
+  border-radius: 5px;
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease,
+    transform 0.12s ease;
+}
+/* se nota que es un botón: al pasar por el enlace se marca, al señalarlo crece */
+.wikilink:hover .wikilink-icon-btn {
+  box-shadow: inset 0 0 0 1px var(--onyx-divider);
 }
 .wikilink-icon-btn:hover {
   background: var(--onyx-hover);
+  box-shadow: inset 0 0 0 1px var(--onyx-border);
+  transform: scale(1.12);
 }
 .wikilink .wikilink-icon-btn .wikilink-icon,
 .wikilink .wikilink-icon-btn .page-glyph-text {
@@ -4761,4 +5061,48 @@ button.settings-callout-icon:hover {
 }
 .onyx-page .aside-color.is-active {
   box-shadow: 0 0 0 2px var(--onyx-accent);
+}
+
+/* error al dibujar: aviso en lugar de una ventana vacía */
+.crash-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--onyx-bg);
+  color: var(--onyx-text);
+}
+.crash-card {
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.crash-card h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.crash-card p {
+  margin: 0;
+  color: var(--onyx-text-dim);
+}
+.crash-card pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--onyx-hover);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.crash-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* archivo del explorador encima de la página: se nota dónde caerá */
+.editor-wrap.is-file-over {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--onyx-accent) 55%, transparent);
+  border-radius: 8px;
 }

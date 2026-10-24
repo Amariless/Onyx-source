@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ImageUp, Link2, Loader2, Move, Search, Trash2, WifiOff } from 'lucide-react'
+import { ArrowRight, Globe, ImageUp, Link2, Loader2, Move, Plus, Search, Trash2, WifiOff } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import { api, errorText, vaultFileUrl, type CoverHit } from '../api'
 import { useOutsideClose } from './popover'
+import { ColorWheel } from './ColorWheel'
 
 /**
  * Portada de la página (como en Notion). En el frontmatter, con el formato
@@ -27,9 +28,20 @@ export const GRADIENTS: Record<string, string> = {
   sky: 'linear-gradient(180deg, #a8c8ef 0%, #e8f1fb 100%)',
 }
 
-export const SOLIDS = [
-  '#e7e2da', '#d8c9b4', '#e8b4a0', '#e58e8e', '#e8b339', '#9cc59a', '#6fb3b8', '#7aa7e0', '#8b7cf6', '#c19ad8', '#5d5f66', '#202127',
-]
+/** Degradados del selector (`sky` sigue valiendo en las páginas que ya lo usan). */
+const PICKER_GRADIENTS = Object.keys(GRADIENTS).filter((id) => id !== 'sky')
+
+export const SOLIDS = ['#e7e2da', '#d8c9b4', '#e8b4a0', '#e58e8e', '#e8b339', '#9cc59a', '#6fb3b8', '#7aa7e0', '#8b7cf6', '#c19ad8', '#5d5f66']
+
+/** Direcciones del degradado propio (grados de CSS), en el orden de las flechas. */
+const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315]
+
+/** Degradado propio: `gradient:135,#1f4e5f,#9bd0b7` (ángulo y dos colores). */
+function customGradient(spec: string): { angle: number; from: string; to: string } | null {
+  const m = /^(\d{1,3}),(#[0-9a-f]{3,8}),(#[0-9a-f]{3,8})$/i.exec(spec)
+  return m ? { angle: Number(m[1]) % 360, from: m[2], to: m[3] } : null
+}
+const gradientCss = (g: { angle: number; from: string; to: string }) => `linear-gradient(${g.angle}deg, ${g.from} 0%, ${g.to} 100%)`
 
 /** Galerías en internet (imágenes de dominio público o CC0). */
 const COLLECTIONS: { id: string; label: I18nKey; source: 'nasa' | 'met' | 'commons'; query: string }[] = [
@@ -53,7 +65,11 @@ export function coverPath(value: string): string {
 export function coverBackground(value: string): string | null {
   const v = value.trim()
   if (/^#[0-9a-f]{3,8}$/i.test(v)) return v
-  if (v.startsWith('gradient:')) return GRADIENTS[v.slice('gradient:'.length)] ?? null
+  if (v.startsWith('gradient:')) {
+    const spec = v.slice('gradient:'.length)
+    const own = customGradient(spec)
+    return own ? gradientCss(own) : (GRADIENTS[spec] ?? null)
+  }
   return null
 }
 
@@ -167,6 +183,11 @@ export function CoverPicker({ anchor, hasCover, onPick, onClose, lang, tr }: Pic
   const [downloading, setDownloading] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const collection = COLLECTIONS.find((c) => c.id === tab)
+  /** Color o degradado propio que se está preparando */
+  const [custom, setCustom] = useState<'solid' | 'gradient' | null>(null)
+  const [solid, setSolid] = useState('#4c8bf5')
+  const [grad, setGrad] = useState({ angle: 135, from: '#2b2d5c', to: '#e07a5f' })
+  const [stop, setStop] = useState<'from' | 'to'>('from')
 
   useEffect(() => {
     if (!collection) return
@@ -227,37 +248,28 @@ export function CoverPicker({ anchor, hasCover, onPick, onClose, lang, tr }: Pic
 
   const width = Math.min(560, window.innerWidth - 24)
   const style: CSSProperties = {
-    top: Math.min(anchor.bottom + 6, window.innerHeight - 460),
+    top: Math.max(12, Math.min(anchor.bottom + 6, window.innerHeight - 560)),
     left: Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12)),
     width,
   }
 
   return createPortal(
     <div ref={ref} className="cover-picker" style={style} role="dialog" aria-label={tr('cover.menu')}>
-      <div className="cover-tabs">
-        <button type="button" className={tab === 'colors' ? 'is-active' : ''} onClick={() => setTab('colors')}>
-          {tr('cover.colors')}
-        </button>
-        {COLLECTIONS.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={tab === c.id ? 'is-active' : ''}
-            onClick={() => {
-              setTab(c.id)
-              setPage(1)
-              setQuery('')
-            }}
-          >
-            {tr(c.label)}
-          </button>
-        ))}
-        <button type="button" className={tab === 'upload' ? 'is-active' : ''} onClick={() => setTab('upload')}>
-          {tr('cover.upload')}
-        </button>
-        <button type="button" className={tab === 'link' ? 'is-active' : ''} onClick={() => setTab('link')}>
-          {tr('cover.link')}
-        </button>
+      <div className="cover-tabs is-main">
+        {/* lo propio (sin conexión) va aparte de las galerías de internet */}
+        <div className="cover-tabs-own" role="tablist">
+          {(
+            [
+              ['colors', 'cover.colors'],
+              ['upload', 'cover.upload'],
+              ['link', 'cover.link'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
+              {tr(label)}
+            </button>
+          ))}
+        </div>
         <span className="cover-tabs-spacer" />
         {hasCover ? (
           <button
@@ -272,22 +284,109 @@ export function CoverPicker({ anchor, hasCover, onPick, onClose, lang, tr }: Pic
           </button>
         ) : null}
       </div>
+      <div className="cover-tabs is-web">
+        <Globe size={13} className="cover-tabs-web-icon" aria-label={tr('cover.web')} />
+        {COLLECTIONS.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={tab === c.id ? 'is-active' : ''}
+            onClick={() => {
+              setTab(c.id)
+              setPage(1)
+              setQuery('')
+            }}
+          >
+            {tr(c.label)}
+          </button>
+        ))}
+      </div>
 
       <div className="cover-body">
         {tab === 'colors' ? (
           <>
             <div className="cover-label">{tr('cover.gradients')}</div>
             <div className="cover-swatches is-wide">
-              {Object.entries(GRADIENTS).map(([id, css]) => (
-                <button key={id} type="button" className="cover-swatch" style={{ background: css }} title={id} onClick={() => onPick(`gradient:${id}`)} />
+              {PICKER_GRADIENTS.map((id) => (
+                <button key={id} type="button" className="cover-swatch" style={{ background: GRADIENTS[id] }} title={id} onClick={() => onPick(`gradient:${id}`)} />
               ))}
+              <button
+                type="button"
+                className={`cover-swatch is-custom ${custom === 'gradient' ? 'is-active' : ''}`}
+                style={{ background: gradientCss(grad) }}
+                title={tr('cover.customGradient')}
+                onClick={() => setCustom(custom === 'gradient' ? null : 'gradient')}
+              >
+                <Plus size={16} />
+              </button>
             </div>
+            {custom === 'gradient' ? (
+              <div className="cover-custom">
+                <div className="cover-custom-side">
+                  <div className="cover-custom-preview" style={{ background: gradientCss(grad) }} />
+                  <div className="cover-custom-row">
+                    {(['from', 'to'] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`cover-stop ${stop === k ? 'is-active' : ''}`}
+                        onClick={() => setStop(k)}
+                      >
+                        <span style={{ background: grad[k] }} />
+                        {tr(k === 'from' ? 'cover.stopFrom' : 'cover.stopTo')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="cover-label">{tr('cover.direction')}</div>
+                  <div className="cover-angles" role="radiogroup" aria-label={tr('cover.direction')}>
+                    {ANGLES.map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        role="radio"
+                        aria-checked={grad.angle === a}
+                        className={grad.angle === a ? 'is-active' : ''}
+                        title={`${a}°`}
+                        onClick={() => setGrad((g) => ({ ...g, angle: a }))}
+                      >
+                        {/* 0° de CSS apunta hacia arriba; la flecha, a la derecha */}
+                        <ArrowRight size={14} style={{ transform: `rotate(${a - 90}deg)` }} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <ColorWheel key={stop} value={grad[stop]} onChange={(hex) => setGrad((g) => ({ ...g, [stop]: hex }))} />
+                <button type="button" className="btn-primary btn-small cover-custom-use" onClick={() => onPick(`gradient:${grad.angle},${grad.from},${grad.to}`)}>
+                  {tr('cover.useCustom')}
+                </button>
+              </div>
+            ) : null}
             <div className="cover-label">{tr('cover.solids')}</div>
             <div className="cover-swatches">
               {SOLIDS.map((c) => (
                 <button key={c} type="button" className="cover-swatch" style={{ background: c }} title={c} onClick={() => onPick(c)} />
               ))}
+              <button
+                type="button"
+                className={`cover-swatch is-custom ${custom === 'solid' ? 'is-active' : ''}`}
+                style={{ background: solid }}
+                title={tr('cover.customColor')}
+                onClick={() => setCustom(custom === 'solid' ? null : 'solid')}
+              >
+                <Plus size={16} />
+              </button>
             </div>
+            {custom === 'solid' ? (
+              <div className="cover-custom">
+                <div className="cover-custom-side">
+                  <div className="cover-custom-preview" style={{ background: solid }} />
+                </div>
+                <ColorWheel value={solid} onChange={setSolid} />
+                <button type="button" className="btn-primary btn-small cover-custom-use" onClick={() => onPick(solid)}>
+                  {tr('cover.useCustom')}
+                </button>
+              </div>
+            ) : null}
           </>
         ) : null}
 
@@ -327,7 +426,7 @@ export function CoverPicker({ anchor, hasCover, onPick, onClose, lang, tr }: Pic
                   disabled={downloading !== null}
                   onClick={() => void choose(h)}
                 >
-                  <img src={h.thumb} alt={h.title} loading="lazy" />
+                  <img src={h.thumb} alt={h.title} loading="lazy" decoding="async" />
                   {downloading === h.full ? (
                     <span className="cover-thumb-busy">
                       <Loader2 size={18} className="spin" />

@@ -168,3 +168,7 @@ themes/         Temas por defecto (sistema de capas)
 
 Las decisiones de arquitectura y el plan por fases viven en
 [`docs/DECISIONES.md`](docs/DECISIONES.md).
+
+## Créditos
+
+- Icono de la app: diseñado por [Magnific](https://www.magnific.com/).

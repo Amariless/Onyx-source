@@ -629,7 +629,12 @@ async fn import_notion(
         let report =
             onyx_import::import_notion(std::path::Path::new(&source), s.vault.root(), &folder)?;
         s.refresh_files();
-        let prefix = format!("{}/", report.folder);
+        // importado en la raíz (proyecto nuevo): todo es nuevo
+        let prefix = if report.folder.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", report.folder)
+        };
         let added: Vec<String> = s
             .files()
             .into_iter()
@@ -1706,6 +1711,7 @@ pub fn run() {
             covers::cover_release,
             media::ingest_path,
             media::reveal_path,
+            media::clipboard_files,
             media::latest_release,
             export::export_save,
             export::export_pdf,

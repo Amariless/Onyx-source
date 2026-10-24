@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { api } from '../api'
 import { appVersion, findUpdate, type Update } from '../updater'
 import { PluginsSettings } from './PluginsSettings'
 import { AiSettings } from './AiSettings'
@@ -422,6 +423,19 @@ export function SettingsMenu(props: Props) {
             </Row>
             {updateMsg ? <p className="field-hint">{updateMsg}</p> : null}
             <p className="field-hint set-desc">{tr('settings.iconsCredit')}</p>
+            <p className="field-hint set-desc">
+              {tr('settings.appIconCredit')} (
+              <a
+                href="https://www.magnific.com/"
+                onClick={(e) => {
+                  e.preventDefault()
+                  void api.openUrl('https://www.magnific.com/')
+                }}
+              >
+                magnific.com
+              </a>
+              )
+            </p>
           </>
         )
     }

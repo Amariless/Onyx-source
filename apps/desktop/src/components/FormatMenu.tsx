@@ -1,6 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Baseline, ChevronDown, Code, Highlighter, Link, Sparkles } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
+import type { EditorState } from '@tiptap/pm/state'
+import { blockAt, turnIntoBlocks, type BlockRef, type TurnInto } from '../blocks'
+import { TURN_INTO } from './BlockHandle'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
 import { useAiEnabled } from '../ai'
@@ -12,6 +15,23 @@ const shouldShow = ({ editor: ed, state, from, to }: { editor: Editor; state: Ed
   if (from === to || !ed.isEditable) return false
   if (ed.isActive('codeBlock')) return false
   return state.doc.textBetween(from, to).trim().length > 0
+}
+
+/** Tipo del bloque donde está la selección (para «Convertir en»). */
+function kindAt(state: EditorState): TurnInto {
+  const $from = state.selection.$from
+  for (let d = $from.depth; d >= 1; d--) {
+    const node = $from.node(d)
+    const name = node.type.name
+    if (name === 'heading') return (['h1', 'h2', 'h3'] as const)[Math.min(3, Number(node.attrs.level)) - 1] ?? 'h3'
+    if (name === 'codeBlock') return 'code'
+    if (name === 'taskItem') return 'tasks'
+    if (name === 'bulletList') return 'bullet'
+    if (name === 'orderedList') return 'ordered'
+    if (name === 'blockquote') return 'quote'
+    if (name === 'callout') return String(node.attrs.variant).toLowerCase() === 'toggle' ? 'toggle' : 'callout'
+  }
+  return 'paragraph'
 }
 
 interface Props {
@@ -26,9 +46,22 @@ interface Props {
 export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
+  const [turning, setTurning] = useState(false)
   const aiOn = useAiEnabled()
   // opciones estables: si cambian en cada render, el menú se reinstala sin parar
-  const options = useMemo(() => ({ placement: 'top' as const, offset: 8, onHide: () => setPalette(false) }), [])
+  const options = useMemo(
+    () => ({
+      placement: 'top' as const,
+      offset: 8,
+      onHide: () => {
+        setPalette(false)
+        setTurning(false)
+      },
+    }),
+    [],
+  )
+  const kind = kindAt(editor.state)
+  const kindInfo = TURN_INTO.find((t) => t.kind === kind) ?? TURN_INTO[0]
 
   const mark = (name: string, label: I18nKey, glyph: ReactNode, toggle: () => void, className = '') => (
     <button
@@ -89,6 +122,49 @@ export function FormatMenu({ editor, tr }: Props) {
         />
       ) : (
         <>
+          {/* «Convertir en» del bloque (como el / de Notion): texto, títulos, listas, código… */}
+          <span className="format-color">
+            <button
+              type="button"
+              className={`format-btn format-turn-btn ${turning ? 'is-active' : ''}`}
+              title={tr('block.turnInto')}
+              aria-expanded={turning}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setPalette(false)
+                setTurning((t) => !t)
+              }}
+            >
+              <kindInfo.icon size={15} />
+              <span className="format-turn-label">{tr(kindInfo.label)}</span>
+              <ChevronDown size={12} />
+            </button>
+            {turning ? (
+              <span className="format-turn-pop" role="menu">
+                <span className="block-menu-label">{tr('block.turnInto')}</span>
+                {TURN_INTO.map((t) => (
+                  <button
+                    key={t.kind}
+                    type="button"
+                    role="menuitem"
+                    className={t.kind === kind ? 'is-active' : ''}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setTurning(false)
+                      // del primer al último bloque que toca la selección
+                      const { from, to } = editor.state.selection
+                      const blocks = [blockAt(editor.state, from), blockAt(editor.state, to)].filter((b): b is BlockRef => !!b)
+                      turnIntoBlocks(editor, blocks, t.kind)
+                    }}
+                  >
+                    <t.icon size={15} />
+                    {tr(t.label)}
+                  </button>
+                ))}
+              </span>
+            ) : null}
+          </span>
+          <span className="format-sep" />
           {mark('bold', 'toolbar.bold', 'B', () => editor.chain().focus().toggleBold().run(), 'is-bold')}
           {mark('italic', 'toolbar.italic', 'I', () => editor.chain().focus().toggleItalic().run(), 'is-italic')}
           {mark('underline', 'toolbar.underline', 'U', () => editor.chain().focus().toggleUnderline().run(), 'is-underline')}
@@ -102,7 +178,10 @@ export function FormatMenu({ editor, tr }: Props) {
               title={tr('color.title')}
               aria-expanded={palette}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setPalette((p) => !p)}
+              onClick={() => {
+                setTurning(false)
+                setPalette((p) => !p)
+              }}
             >
               <Baseline size={15} />
               <ChevronDown size={12} />

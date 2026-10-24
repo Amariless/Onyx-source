@@ -12,6 +12,8 @@ export interface ConfirmRequest {
    */
   typeToConfirm?: { text: string; label: string }
   onConfirm: () => void
+  /** Otra salida además de confirmar (p. ej. «Solo esta página») */
+  alternative?: { label: string; run: () => void }
 }
 
 /** Confirmación propia (Intro acepta, Esc cancela): sin el diálogo nativo del webview. */
@@ -56,6 +58,18 @@ export function ConfirmDialog({ req, onClose }: { req: ConfirmRequest; onClose: 
           <button type="button" className="btn-ghost" onClick={onClose}>
             {req.cancel}
           </button>
+          {req.alternative ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                onClose()
+                req.alternative!.run()
+              }}
+            >
+              {req.alternative.label}
+            </button>
+          ) : null}
           <button
             type="button"
             autoFocus={!req.typeToConfirm}

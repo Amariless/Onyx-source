@@ -872,6 +872,7 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
         // el icono es un botón aparte: cambia el icono de la página (como en Notion)
         <span
           className="wikilink-icon-btn"
+          data-icon-toggle
           title={env.tr('icon.change')}
           onMouseDown={(e) => {
             e.preventDefault()

@@ -1,5 +1,6 @@
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import {
@@ -293,4 +294,36 @@ export const api = {
   },
   onVaultChanged: (cb: (e: ChangedNotes) => void) => listen<ChangedNotes>('vault-changed', (ev) => cb(ev.payload)),
   onIndexReady: (cb: () => void) => listen('index-ready', () => cb()),
+
+  /** Archivos copiados en el explorador (Linux; ver `clipboard_files`). */
+  clipboardFiles: () => invoke<string[]>('clipboard_files'),
+  /**
+   * Archivos arrastrados desde el explorador (en Linux los recibe el sistema
+   * con su ruta, ver `tauri.linux.conf.json`). Posición en píxeles CSS.
+   */
+  onFileDrop: (cb: (e: FileDrop) => void) => {
+    const webview = getCurrentWebview()
+    // píxeles físicos por píxel CSS (escala de pantalla y zoom de la página)
+    let ratio = window.devicePixelRatio || 1
+    return webview.onDragDropEvent((ev) => {
+      const p = ev.payload
+      if (p.type === 'leave') return cb({ type: 'leave', paths: [], x: 0, y: 0 })
+      if (p.type === 'enter') {
+        void webview
+          .size()
+          .then((s) => {
+            if (s.width && window.innerWidth) ratio = s.width / window.innerWidth
+          })
+          .catch(() => {})
+      }
+      cb({ type: p.type === 'drop' ? 'drop' : 'over', paths: 'paths' in p ? p.paths : [], x: p.position.x / ratio, y: p.position.y / ratio })
+    })
+  },
+}
+
+export interface FileDrop {
+  type: 'over' | 'drop' | 'leave'
+  paths: string[]
+  x: number
+  y: number
 }

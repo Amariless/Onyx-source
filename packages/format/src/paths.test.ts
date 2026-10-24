@@ -61,6 +61,9 @@ describe('wikilinks con # en el nombre', () => {
     expect(splitWikiTarget('Nota#Título#Sub')).toEqual(['Nota', 'Título#Sub'])
     expect(splitWikiTarget('#Sección')).toEqual(['', 'Sección'])
     expect(resolveWiki('a.md', 'S.O.L.I.D', ['Notas/S.O.L.I.D.md'])).toBe('Notas/S.O.L.I.D.md')
+    expect(splitWikiTarget('Prog/Unity C#/Tipos')).toEqual(['Prog/Unity C#/Tipos', ''])
+    // la página se movió fuera de `Prog/`: se encuentra quitando carpetas
+    expect(resolveWiki('a.md', 'Prog/Unity C#/Tipos', ['Unity C#/Tipos.md', 'Otra/Tipos.md'])).toBe('Unity C#/Tipos.md')
   })
 })
 

@@ -42,6 +42,34 @@ pub async fn ingest_path(
     .await
 }
 
+/// Archivos copiados en el explorador. En Linux, WebKitGTK no deja ver sus
+/// rutas al pegar (`text/uri-list` llega vacío y sin archivos), así que se
+/// leen del portapapeles del sistema; en el resto, el webview los entrega.
+#[tauri::command]
+pub async fn clipboard_files(app: tauri::AppHandle) -> CmdResult<Vec<String>> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            // GTK solo se usa desde su hilo
+            let clip = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            let uris: Vec<String> = clip.wait_for_uris().iter().map(|u| u.to_string()).collect();
+            let _ = tx.send(uris);
+        })
+        .map_err(|e| anyhow!("{e}"))?;
+        blocking(move || {
+            rx.recv_timeout(Duration::from_secs(3))
+                .map_err(|e| anyhow!("portapapeles: {e}"))
+        })
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Ok(vec![])
+    }
+}
+
 /// `file:///home/x/Im%C3%A1genes/a.png` o `/home/x/Imágenes/a.png` → ruta.
 fn file_path(src: &str) -> Option<PathBuf> {
     let s = src.trim();

@@ -412,6 +412,39 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Build local**: `~/Documentos/Programas/Onyx/Onyx.AppImage` con su propio
   lanzador (sin AppImageLauncher, que la movería a `~/Applications`).
 
+## Sexta ronda: enlaces, grafo, bloques anidados y multiselección (2026-10-24)
+
+- **Enlaces importados**: una `#` es parte del nombre si va seguida de fin,
+  espacio, `#`, `|`, `/`, `.`, `,`, `;`, `:` o `)` (rutas como
+  `Prog/Unity C#/Tipos`). Si una ruta ya no existe se reintenta quitando
+  carpetas del principio (`A/B/Nota` → `B/Nota` → `Nota`), en TS y en Rust.
+  El importador ya no escapa `#` dentro de etiquetas HTML (`<span style>`).
+  Importar en la raíz indexa todo al momento (iconos visibles sin reabrir).
+- **Grafo**: tercer color para las nietas; colores de rol en las opciones del
+  grafo (rueda de color propia). Los nombres guardan su sitio, toleran
+  solapes pequeños, se deslizan y aparecen/desaparecen con fundido, esquivan
+  los puntos y llevan halo del color de fondo. El resaltado al señalar se
+  anima (smoothstep).
+- **Bloques dentro de destacados/citas**: tienen su propio asa (+ y ⋮⋮) un
+  poco más adentro; el menú de formato incluye «Convertir en» (cambiar el
+  tipo de bloque como en Notion).
+- **Portadas**: Colores/Subir/Enlace arriba con más contraste, galerías web
+  en su fila; color y degradado propios (rueda, HEX, dirección:
+  `gradient:135,#a,#b`); miniaturas más pequeñas y `content-visibility`.
+- **Barra lateral**: Ctrl/Mayús+clic eligen varias páginas (borrar, mover,
+  arrastrar juntas); soltar tiene en cuenta la fila más cercana y el «+
+  Añadir una página» de una sección vacía. Borrar un padre ofrece «borrar
+  todo» o «solo esta página» (las hijas suben un nivel).
+- **Archivos**: en Linux el arrastre de archivos lo recibe Tauri
+  (`tauri.linux.conf.json` con `dragDropEnabled`), porque WebKitGTK solo
+  entrega la URL como texto; pegar archivos copiados en el explorador lee el
+  portapapeles de GTK (`clipboard_files`), ya que la página no ve las rutas.
+- **Fallos de dibujo**: `ErrorBoundary` en la raíz; la pantalla negra del
+  selector de iconos venía de `e.currentTarget` nulo en un setState diferido.
+- **Iconos de Notion**: son propietarios; el importador los traduce a Lucide.
+- **Icono de la app**: gema de Magnific (crédito en Ajustes → Acerca de y en
+  el README); fuente en `assets/icon.png`, generado con `tauri icon`.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

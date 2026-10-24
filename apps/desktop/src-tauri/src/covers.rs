@@ -193,7 +193,8 @@ fn commons(query: &str, page: u32) -> Result<Vec<CoverHit>> {
             if full.is_empty() {
                 return None;
             }
-            let thumb = full.replace("/1800px-", "/480px-");
+            // miniaturas pequeñas: la lista se desplaza sin tirones
+            let thumb = full.replace("/1800px-", "/330px-");
             let title = {
                 let t = strip_tags(&text(&meta["ObjectName"]["value"]));
                 if t.is_empty() {
