@@ -1,21 +1,15 @@
 name: Release
 
-# Publica una versión al subir una etiqueta `v*` (p. ej. `git tag v0.2.0 && git push --tags`):
-# instaladores de Linux (AppImage, deb) y Windows (NSIS, MSI) en un borrador
-# de GitHub Release, firmados para el actualizador automático (`latest.json`).
-#
-# Secretos del repositorio:
-#   TAURI_SIGNING_PRIVATE_KEY           contenido de ~/.tauri/onyx-updater.key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (vacío si la clave no tiene contraseña)
-#   ONYX_GITHUB_CLIENT_ID               (opcional) OAuth App con Device Flow
+# Compila los instaladores de Windows (NSIS) y Linux (AppImage, en Ubuntu
+# 22.04 para que funcione en distros antiguas) al subir una etiqueta `v*`.
+# Los deja como artefactos del workflow: `scripts/release.sh` los descarga,
+# los firma en local para el actualizador (la clave nunca sube a GitHub),
+# añade el APK de Android y publica todo en Amariless/Onyx-releases.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
@@ -23,7 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        include:
+          - os: ubuntu-22.04
+            bundles: appimage
+          - os: windows-latest
+            bundles: nsis
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,32 +45,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # el canal de actualizaciones apunta a las releases de este repositorio
-      - name: Configuración de publicación
-        shell: bash
-        run: |
-          cat > apps/desktop/src-tauri/tauri.release.conf.json <<JSON
-          {
-            "bundle": { "createUpdaterArtifacts": true },
-            "plugins": {
-              "updater": {
-                "endpoints": ["https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"]
-              }
-            }
-          }
-          JSON
-
-      - uses: tauri-apps/tauri-action@v0
+      - name: Compilar
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NO_STRIP: 'true'
           ONYX_GITHUB_CLIENT_ID: ${{ secrets.ONYX_GITHUB_CLIENT_ID }}
+        run: pnpm -C apps/desktop tauri build --bundles ${{ matrix.bundles }}
+
+      - uses: actions/upload-artifact@v4
         with:
-          projectPath: apps/desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: Onyx ${{ github.ref_name }}
-          releaseBody: Descarga el instalador de tu sistema. Las versiones instaladas se actualizan solas.
-          releaseDraft: true
-          includeUpdaterJson: true
-          args: --config src-tauri/tauri.release.conf.json
+          name: onyx-${{ matrix.bundles }}
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
