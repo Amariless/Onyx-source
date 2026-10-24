@@ -3,7 +3,7 @@ import {
   Blocks,
   CalendarDays,
   Cloud,
-  Download,
+  Download, FileDown,
   FileStack,
   FolderOpen,
   Info,
@@ -54,6 +54,7 @@ interface Props {
   onOpenSync: () => void
   /** Importar desde Notion */
   onImport: () => void
+  onExport: () => void
   /** Hay versión nueva: la app muestra el aviso para instalarla */
   onUpdateFound: (u: Update) => void
   /** Se activó o desactivó un plugin */
@@ -104,7 +105,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
 /** Ajustes de la app y del proyecto, por secciones (como los de Notion). */
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
-  const { callouts, onSaveCallouts, onOpenSync, onImport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
+  const { callouts, onSaveCallouts, onOpenSync, onImport, onExport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
   const [section, setSection] = useState<SettingsSection>(props.section ?? 'general')
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
@@ -158,6 +159,11 @@ export function SettingsMenu(props: Props) {
             <Row label={tr('import.label')} hint={tr('import.hint')}>
               <button type="button" className="btn-ghost btn-small" onClick={onImport}>
                 <Download size={14} /> {tr('import.title')}
+              </button>
+            </Row>
+            <Row label={tr('export.label')} hint={tr('export.hint')}>
+              <button type="button" className="btn-ghost btn-small" onClick={onExport}>
+                <FileDown size={14} /> {tr('export.projectButton')}
               </button>
             </Row>
           </>

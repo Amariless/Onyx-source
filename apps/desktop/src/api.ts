@@ -172,6 +172,13 @@ export const api = {
   coverRelease: (path: string) => invoke<boolean>('cover_release', { path }),
   latestRelease: () => invoke<ReleaseInfo>('latest_release'),
 
+  // ── exportar ──
+  /** Escribe la exportación: un archivo suelto o, si `out` es `.zip`, todo dentro */
+  exportSave: (entries: { path: string; text?: string; source?: string }[], out: string) =>
+    invoke<void>('export_save', { entries, out }),
+  /** Imprime el HTML a un PDF (solo Linux; en el resto da `unsupported`) */
+  exportPdf: (html: string, out: string) => invoke<void>('export_pdf', { html, out }),
+
   /** Renombra un asset y reescribe todas las referencias del vault. */
   renameAsset: (oldPath: string, newName: string) =>
     invoke<RenameResult>('rename_asset', { oldPath, newName }),

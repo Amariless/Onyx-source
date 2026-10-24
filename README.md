@@ -91,6 +91,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 - Importar desde Notion (.zip o .rar, «Markdown y CSV» o «HTML», chats
   incluidos): páginas, subpáginas, enlaces, imágenes y bases de datos (pasan a
   Bases con sus propiedades); como proyecto nuevo o dentro del abierto
+- Exportar como en Notion: Markdown y CSV, HTML o PDF, con o sin subpáginas
+  (una página, o el proyecto entero desde Ajustes)
 - Actualizaciones automáticas firmadas en las versiones publicadas
 - **Asistente de IA** (Ctrl+J o ✨ al seleccionar): mejorar, corregir, resumir,
   traducir o continuar, con Claude, Ollama local o un servidor compatible con

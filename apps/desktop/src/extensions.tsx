@@ -62,6 +62,8 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
         renderHTML: (attrs) => ({ 'data-title': attrs.title ?? null }),
       },
       meta: { default: null, rendered: false },
+      /** Ancho propio en píxeles (null = el de la página) */
+      width: { default: null, rendered: false },
     }
   },
   addNodeView() {
@@ -84,9 +86,13 @@ function CodeBlockView(props: NodeViewProps): JSX.Element {
  * Caja de código: título (por defecto, el nombre del lenguaje; mientras no se
  * cambie, sigue al lenguaje), selector de lenguaje con búsqueda y copiar.
  */
-function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewProps): JSX.Element {
+function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
   const { tr } = useEditorEnv()
-  const { language, title } = node.attrs as { language: string | null; title: string | null }
+  const { language, title, width } = node.attrs as { language: string | null; title: string | null; width: number | null }
+  const pos = typeof getPos === 'function' ? getPos() : undefined
+  // solo las cajas sueltas en la página se ensanchan (no dentro de listas, callouts o columnas)
+  const loose = typeof pos === 'number' && editor.state.doc.resolve(pos).depth === 0
+  const resizable = loose && editor.isEditable
   /** Selector de lenguaje abierto, junto a este botón */
   const [picking, setPicking] = useState<DOMRect | null>(null)
   const shown = title ?? languageName(language)
@@ -99,7 +105,17 @@ function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewPro
     editor.commands.focus()
   }
   return (
-    <NodeViewWrapper className={`onyx-code ${selected ? 'is-selected' : ''}`} data-type="onyx-code">
+    <NodeViewWrapper
+      className={`onyx-code ${selected ? 'is-selected' : ''} ${width && loose ? 'has-width' : ''}`}
+      data-type="onyx-code"
+      style={width ? ({ '--code-w': `${width}px` } as React.CSSProperties) : undefined}
+    >
+      {resizable ? (
+        <>
+          <CodeResizeHandle side="left" onResize={(w) => updateAttributes({ width: w })} title={tr('code.resize')} />
+          <CodeResizeHandle side="right" onResize={(w) => updateAttributes({ width: w })} title={tr('code.resize')} />
+        </>
+      ) : null}
       <div className="onyx-code-header" contentEditable={false}>
         <input
           className={`onyx-code-title ${title ? '' : 'is-default'}`}
@@ -135,6 +151,68 @@ function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewPro
         <NodeViewContent className="onyx-code-content" />
       </pre>
     </NodeViewWrapper>
+  )
+}
+
+/**
+ * Borde de una caja de código que se arrastra para ensancharla. La caja crece
+ * por los dos lados a la vez (sigue centrada en la página), nunca es más
+ * estrecha que la página ni más ancha que la ventana; doble clic la devuelve
+ * al ancho normal. Con la ventana estrecha se encoge sola (el CSS limita el
+ * ancho guardado) y recupera su ancho al volver a ampliarla.
+ */
+function CodeResizeHandle({
+  side,
+  onResize,
+  title,
+}: {
+  side: 'left' | 'right'
+  onResize: (width: number | null) => void
+  title: string
+}): JSX.Element {
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const handle = e.currentTarget
+    const box = handle.parentElement
+    const page = box?.parentElement
+    if (!box || !page) return
+    const cs = getComputedStyle(page)
+    const column = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const view = box.closest('.main-view') ?? document.documentElement
+    const max = view.clientWidth - 48
+    const startX = e.clientX
+    const startW = box.getBoundingClientRect().width
+    const sign = side === 'right' ? 1 : -1
+    let next = startW
+    handle.setPointerCapture(e.pointerId)
+    box.classList.add('is-resizing')
+    const move = (ev: PointerEvent) => {
+      next = Math.round(Math.min(max, Math.max(column, startW + 2 * sign * (ev.clientX - startX))))
+      box.classList.add('has-width')
+      box.style.setProperty('--code-w', `${next}px`)
+    }
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      box.classList.remove('is-resizing')
+      // casi el ancho de la página: vuelve al normal (sin `width` en el archivo)
+      onResize(next <= column + 8 ? null : next)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+  return (
+    <div
+      className={`onyx-code-resize is-${side}`}
+      contentEditable={false}
+      title={title}
+      onPointerDown={down}
+      onDoubleClick={() => onResize(null)}
+    />
   )
 }
 

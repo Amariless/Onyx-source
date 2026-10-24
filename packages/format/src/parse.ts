@@ -237,12 +237,17 @@ function codeToNode(lang: string | null, meta: string | null, value: string): Do
       return { type: 'onyxBlock', attrs }
     }
   }
-  const titleMatch = /(?:^|\s)title="([^"]*)"/.exec(meta ?? '')
+  let rest = meta ?? ''
+  const titleMatch = /(?:^|\s)title="([^"]*)"/.exec(rest)
   const title = titleMatch?.[1] ?? null
-  const rest = (titleMatch ? (meta ?? '').replace(titleMatch[0], '') : (meta ?? '')).trim()
+  if (titleMatch) rest = rest.replace(titleMatch[0], '')
+  // ancho de la caja en píxeles (se ensancha arrastrando sus bordes)
+  const widthMatch = /(?:^|\s)width="?(\d{2,5})"?(?=\s|$)/.exec(rest)
+  if (widthMatch) rest = rest.replace(widthMatch[0], '')
+  rest = rest.trim()
   return {
     type: 'codeBlock',
-    attrs: { language: lang, title, meta: rest || null },
+    attrs: { language: lang, title, meta: rest || null, ...(widthMatch ? { width: Number(widthMatch[1]) } : {}) },
     content: value ? [{ type: 'text', text: value }] : [],
   }
 }

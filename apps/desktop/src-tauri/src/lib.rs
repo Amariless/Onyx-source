@@ -8,6 +8,7 @@
 
 mod ai;
 mod covers;
+mod export;
 mod link_preview;
 mod media;
 mod plugins;
@@ -1652,6 +1653,8 @@ pub fn run() {
             media::ingest_path,
             media::reveal_path,
             media::latest_release,
+            export::export_save,
+            export::export_pdf,
             backlinks,
             unlinked_mentions,
             link_mention,

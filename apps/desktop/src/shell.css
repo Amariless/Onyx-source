@@ -2724,12 +2724,31 @@ button.settings-callout-icon:hover {
 .onyx-page .toggle-block.is-folded .toggle-chevron .lucide {
   transform: none;
 }
+/* el título, algo más grande y en negrilla */
 .onyx-page .toggle-title {
   font: inherit;
-  font-weight: 500;
+  font-size: 1.08em;
+  font-weight: 650;
 }
+/* lo que está dentro cuelga de una guía vertical bajo la flecha */
 .onyx-page .toggle-body {
+  position: relative;
   padding-left: 26px;
+}
+.onyx-page .toggle-body::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 2px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--onyx-border);
+  transition: background 0.12s ease;
+}
+.onyx-page .toggle-block:hover:not(:has(.toggle-block:hover)) > .toggle-body::before,
+.onyx-page .toggle-block:focus-within > .toggle-body::before {
+  background: color-mix(in srgb, var(--onyx-accent) 55%, var(--onyx-border));
 }
 .onyx-page .toggle-block.is-folded .toggle-body {
   display: none;
@@ -4485,4 +4504,88 @@ button.settings-callout-icon:hover {
   font-size: 13px;
   line-height: 1.5;
   color: var(--onyx-text-faint);
+}
+
+/* ── Exportar ─────────────────────────────────────────────────── */
+.export-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.export-formats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.export-format {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--onyx-border);
+  background: none;
+  color: var(--onyx-text-dim);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.export-format:hover:not(:disabled) {
+  background: var(--onyx-hover);
+}
+.export-format.is-active {
+  border-color: var(--onyx-accent);
+  background: color-mix(in srgb, var(--onyx-accent) 9%, transparent);
+  color: var(--onyx-accent);
+}
+.export-format:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.export-format-label {
+  color: var(--onyx-text);
+  font-weight: 600;
+  font-size: 13.5px;
+  margin-top: 4px;
+}
+.export-format-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--onyx-text-dim);
+}
+.export-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-top: 1px solid var(--onyx-border);
+  cursor: pointer;
+}
+.export-option.is-disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.export-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.export-option-label {
+  font-size: 13.5px;
+  color: var(--onyx-text);
+}
+.export-option-hint {
+  font-size: 12px;
+  color: var(--onyx-text-dim);
+}
+.export-summary {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--onyx-text-dim);
+}
+@media (max-width: 520px) {
+  .export-formats {
+    grid-template-columns: 1fr;
+  }
 }

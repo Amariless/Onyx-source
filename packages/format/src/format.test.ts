@@ -92,6 +92,13 @@ describe('parseMarkdown', () => {
     expect(doc.content[0]?.attrs).toEqual({ language: 'rust', title: 'server.rs', meta: null })
   })
 
+  it('caja de código con ancho propio (width=…) que sobrevive al guardar', () => {
+    const md = '```cs title="A.cs" width=1040\nint a = 1;\n```'
+    const doc = parseMarkdown(md)
+    expect(doc.content[0]?.attrs).toEqual({ language: 'cs', title: 'A.cs', meta: null, width: 1040 })
+    expect(serializeMarkdown(doc).trim()).toBe(md)
+  })
+
   it('subrayado <u> y resaltado <mark> como marcas', () => {
     const doc = parseMarkdown('texto con <u>subrayado</u> y <mark>resaltado</mark> tal cual')
     const texts = doc.content[0]?.content ?? []

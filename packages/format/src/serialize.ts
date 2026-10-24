@@ -309,7 +309,10 @@ function nodeToBlock(node: DocNode): BlockContent {
       const lang = (node.attrs?.language as string | null | undefined) ?? null
       const title = node.attrs?.title as string | null | undefined
       const rest = (node.attrs?.meta as string | null | undefined) ?? ''
-      const meta = [rest, title ? `title="${title.replaceAll('"', "'")}"` : ''].filter(Boolean).join(' ')
+      const width = node.attrs?.width as number | null | undefined
+      const meta = [rest, title ? `title="${title.replaceAll('"', "'")}"` : '', width ? `width=${Math.round(width)}` : '']
+        .filter(Boolean)
+        .join(' ')
       return { type: 'code', lang, meta: meta || null, value: textOf(node.content ?? []) }
     }
     case 'callout': {

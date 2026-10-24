@@ -12,6 +12,7 @@ import {
   FileText,
   FileType2,
   Hash,
+  FileDown,
   History,
   House,
   KanbanSquare,
@@ -81,6 +82,8 @@ interface Props {
   renameRequest: string | null
   onRenameRequestDone: () => void
   onHistory: (path: string) => void
+  /** «Exportar…» de una página */
+  onExport: (node: PageNode) => void
   onMovePage: (path: string, toDir: string) => void
   /** Cambiar el icono de una página o carpeta (abre el selector) */
   onPickIcon: (target: IconTarget, anchor: DOMRect) => void
@@ -149,7 +152,7 @@ const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(
 export function Sidebar(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
-  const { onHistory, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
+  const { onHistory, onExport, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
   const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
@@ -903,6 +906,9 @@ export function Sidebar(props: Props) {
               </button>
               <button role="menuitem" onClick={() => onHistory(menuNode.path!)}>
                 <History size={15} /> {tr('menu.history')}
+              </button>
+              <button role="menuitem" onClick={() => onExport(menuNode)}>
+                <FileDown size={15} /> {tr('export.menu')}
               </button>
               {menuNode.path.includes('/') ? (
                 <button role="menuitem" onClick={() => onMovePage(menuNode.path!, '')}>

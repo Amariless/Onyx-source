@@ -2971,6 +2971,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "chrono",
+ "gtk",
  "notify",
  "notify-debouncer-full",
  "onyx-assets",
@@ -2989,6 +2990,8 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "ureq",
+ "webkit2gtk",
+ "zip 2.6.1",
 ]
 
 [[package]]

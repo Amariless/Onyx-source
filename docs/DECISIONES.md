@@ -332,6 +332,41 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   la última release (`latest_release`); en el escritorio el actualizador
   firmado lee `latest.json` de ese repositorio.
 
+## Cuarta ronda: exportar y comodidades del editor (2026-10-24)
+
+- **Exportar como Notion** (menú «⋯» de la página, clic derecho en la barra
+  lateral y Ajustes → «Exportar proyecto»), tomando como referencia un export
+  real de Notion en sus formatos, con y sin subpáginas:
+  - *Markdown y CSV*: `# Título` arriba, las propiedades públicas en
+    frontmatter, los `[[enlaces]]` como enlaces normales a la ruta exportada
+    (escapada: `Unity%20C%23.md`), los adjuntos copiados en la carpeta de la
+    página que los usa, los desplegables como `<details>` y sin comentarios
+    `%% %%`. Las bases salen en CSV (la primera vista). Un enlace a una página
+    que no se exporta queda como texto (Notion lo deja apuntando a su web).
+  - *HTML*: el documento se recorre con el esquema del editor y los nodos de
+    Onyx se cambian por HTML corriente (callouts, `<details>`, código
+    resaltado, fórmulas en MathML para no depender de fuentes, diagramas de
+    Mermaid y partituras ya dibujados, tablas de bases y de Dataview). Estilos
+    dentro del archivo. Una página sola es un único `.html` con las imágenes
+    incrustadas; con subpáginas, un `.zip` con las carpetas del proyecto.
+  - *PDF*: siempre un único archivo con todas las páginas (Notion lo cobra).
+    En Linux, WebKitGTK imprime el HTML a archivo sin diálogo: una vista web
+    fuera de pantalla, sin GPU (no hay contexto GL) ni JavaScript, y la
+    impresora virtual de GTK buscada por capacidades (su nombre va traducido:
+    «Imprimir a un archivo»). En Windows se abre el diálogo de imprimir del
+    webview («Guardar como PDF»); en el móvil no hay PDF.
+  - Los `[[enlaces]]` cuyo nombre lleva `#` (`Unity C#`, de Notion) se
+    resuelven probando primero el nombre entero.
+- **Cajas de código**: las líneas largas no saltan (desplazamiento
+  horizontal). Se ensanchan arrastrando sus bordes, centradas, entre el ancho
+  de la página y el de la vista; el ancho se guarda en el meta del bloque
+  (```` ```cs width=1000 ````) y el CSS lo limita a la ventana, así que con la
+  ventana estrecha se encogen y recuperan su ancho al ampliarla.
+- **Clic bajo la última línea**: lleva a una línea vacía al final (se crea
+  si la última no lo está).
+- **Desplegables**: título algo más grande y en negrilla, y una guía vertical
+  bajo la flecha que marca lo que está dentro.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

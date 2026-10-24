@@ -26,7 +26,7 @@ import { BlockBackground, TextColor } from './textColor'
 import { HeadingFold } from './fold'
 import { CodeEditing } from './codeEditing'
 import { Bookmarks } from './bookmarks'
-import { ClickActions } from './editorActions'
+import { ClickActions, ClickBelowEnd } from './editorActions'
 import { TasksFormat } from './taskExt'
 import { LinkSuggest } from './linkSuggest'
 import { OnyxBlockNode } from './onyxBlock'
@@ -68,6 +68,7 @@ export function editorExtensions(lang: Lang): Extensions {
     Bookmarks,
     TasksFormat,
     ClickActions,
+    ClickBelowEnd,
     LinkSuggest,
     Placeholder.configure({ placeholder: t(lang, 'editor.placeholder') }),
   ]

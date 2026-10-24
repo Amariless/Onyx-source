@@ -306,3 +306,36 @@ test('kanban: una tarjeta nueva se crea sin Intro y se queda con un nombre', asy
   await page.locator('.kanban-canvas').click({ position: { x: 700, y: 400 } })
   await expect(page.locator('.kanban-lane').first().locator('.kanban-text', { hasText: 'Nueva tarea' })).toBeVisible()
 })
+
+test('exportar: una página con sus subpáginas sale en un .zip con su carpeta', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'Proyecto Onyx').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Exportar…' }).click()
+  const dialog = page.locator('.export-dialog')
+  await expect(dialog).toContainText('Exportar «Proyecto Onyx»')
+  await dialog.getByRole('radio', { name: /HTML/ }).click()
+  await dialog.getByRole('button', { name: 'Exportar', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const out = await page.evaluate(
+    () => (window as unknown as { __onyxExport: { out: string; entries: { path: string; text?: string }[] } }).__onyxExport,
+  )
+  expect(out.out).toMatch(/Proyecto Onyx\.zip$/)
+  expect(out.entries.map((e) => e.path)).toEqual(
+    expect.arrayContaining(['Proyecto Onyx.html', 'Proyecto Onyx/Backend.html', 'Proyecto Onyx/Diseño.html']),
+  )
+  expect(out.entries.find((e) => e.path === 'Proyecto Onyx/Diseño.html')!.text).toContain('href="../Proyecto%20Onyx.html"')
+})
+
+test('clic bajo la última línea: una línea vacía al final, sin duplicarla', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  const count = () => page.locator('.ProseMirror > *').count()
+  const before = await count()
+  const box = (await page.locator('.ProseMirror > *').last().boundingBox())!
+  await page.mouse.click(box.x + 40, box.y + box.height + 60)
+  await expect.poll(count).toBe(before + 1)
+  await page.mouse.click(box.x + 40, box.y + box.height + 90)
+  await page.waitForTimeout(150)
+  expect(await count()).toBe(before + 1)
+  await page.keyboard.type('Al final')
+  await expect(page.locator('.ProseMirror > p').last()).toHaveText('Al final')
+})

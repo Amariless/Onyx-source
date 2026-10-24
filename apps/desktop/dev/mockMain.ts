@@ -435,6 +435,15 @@ mockIPC(
           return [{ root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null }]
         case 'reveal_path':
           return null
+        case 'plugin:dialog|save': {
+          const name = String((a.options as { defaultPath?: string } | undefined)?.defaultPath ?? 'exportado')
+          return `/home/demo/Descargas/${name}`
+        }
+        case 'export_save':
+        case 'export_pdf':
+          // para las pruebas: lo que se habría escrito
+          ;(window as unknown as { __onyxExport: unknown }).__onyxExport = { cmd, ...a }
+          return null
         case 'ingest_path': {
           const name = decodeURIComponent(String(a.src).split('/').pop() ?? 'archivo')
           const kind = /\.(png|jpe?g|gif|webp|svg)$/i.test(name) ? 'images' : /\.(mp3|ogg|wav|m4a|flac)$/i.test(name) ? 'audio' : 'docs'

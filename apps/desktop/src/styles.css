@@ -494,19 +494,82 @@ input[type='color'] {
   padding: 2px 6px;
 }
 
+/* las líneas largas no saltan: la caja se desplaza en horizontal */
 .onyx-page .onyx-code pre {
   margin: 0;
   border: none;
   border-radius: 0;
+  white-space: pre;
+  overflow-x: auto;
+  padding: 0;
 }
 
 .onyx-page .onyx-code pre .onyx-code-content {
   outline: none;
   display: block;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
   padding: 12px 14px;
+  white-space: pre;
   font-family: var(--onyx-font-mono);
   font-size: 13px;
   line-height: 1.55;
+}
+
+/* ancho propio: crece por los dos lados, sin pasar del ancho de la vista */
+.onyx-page .onyx-code {
+  position: relative;
+}
+.onyx-page .onyx-code.has-width {
+  --code-real: clamp(100%, var(--code-w), calc(100cqw - 48px));
+  width: var(--code-real);
+  margin-left: calc((100% - var(--code-real)) / 2);
+}
+.onyx-page .onyx-code-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 2;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.onyx-page .onyx-code-resize.is-left {
+  left: 0;
+}
+.onyx-page .onyx-code-resize.is-right {
+  right: 0;
+}
+.onyx-page .onyx-code-resize::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 4px;
+  height: 36px;
+  max-height: 60%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: var(--onyx-text-faint);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.onyx-page .onyx-code:hover > .onyx-code-resize::after {
+  opacity: 0.45;
+}
+.onyx-page .onyx-code > .onyx-code-resize:hover::after,
+.onyx-page .onyx-code.is-resizing > .onyx-code-resize::after {
+  opacity: 1;
+  background: var(--onyx-accent);
+}
+.onyx-page .onyx-code.is-resizing {
+  user-select: none;
+}
+@media (pointer: coarse) {
+  .onyx-page .onyx-code-resize {
+    display: none;
+  }
 }
 
 /* Resaltado de sintaxis (lowlight / highlight.js) */

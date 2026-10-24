@@ -29,10 +29,16 @@ notify = { workspace = true }
 notify-debouncer-full = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+
+# PDF sin diálogo: las mismas versiones que usa Tauri en Linux
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
 
 [dev-dependencies]
 tempfile = "3"

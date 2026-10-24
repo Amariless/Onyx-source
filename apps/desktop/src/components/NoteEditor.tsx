@@ -25,7 +25,7 @@ import { editorExtensions } from '../editorExtensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
-import { editorActions } from '../editorActions'
+import { clickBelowEnd, editorActions } from '../editorActions'
 import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
 import { codeEditingLabels } from '../codeEditing'
 import type { CalloutType } from '../callouts'
@@ -903,7 +903,13 @@ export function NoteEditor(props: Props) {
   return (
     <EditorEnvContext.Provider value={env}>
       <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
-        <div className="editor-content">
+        <div
+          className="editor-content"
+          // el hueco que queda bajo una página corta también lleva a su final
+          onMouseDown={(e) => {
+            if (editor && !kanban && e.target === e.currentTarget) clickBelowEnd(editor.view, e.nativeEvent)
+          }}
+        >
           {cover && !kanban ? (
             <PageCover
               value={cover}

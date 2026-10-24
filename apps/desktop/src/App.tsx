@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowUpLeft,
   Copy,
+  FileDown,
   FileText,
   FolderOpen,
   Image as ImageIcon,
@@ -75,6 +76,7 @@ import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
 import { GraphView } from './components/GraphView'
 import { ImportDialog } from './components/ImportDialog'
+import { ExportDialog } from './components/ExportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
 import { findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
@@ -349,6 +351,8 @@ export function App() {
   }, [selected])
   const [showSync, setShowSync] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  /** «Exportar…»: una página (y sus subpáginas) o el proyecto entero */
+  const [exportReq, setExportReq] = useState<{ roots: PageNode[]; name: string; project?: boolean } | null>(null)
   // plugins del vault: se cargan al abrirlo (cada uno en su worker)
   const plugins = usePlugins()
   const openLinkRef = useRef<(target: string) => unknown>(() => {})
@@ -1492,6 +1496,7 @@ export function App() {
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
     { id: 'syncPanel', label: tr('cmd.syncPanel'), run: () => setShowSync(true) },
     { id: 'importNotion', label: tr('cmd.importNotion'), run: () => setShowImport(true) },
+    ...(selectedNode ? [{ id: 'exportPage', label: tr('export.menu'), run: () => setExportReq({ roots: [selectedNode], name: selectedNode.name }) }] : []),
     { id: 'closeProject', label: tr('project.close'), run: () => void closeProject() },
     { id: 'trash', label: tr('trash.title'), run: () => setShowTrash(true) },
     { id: 'ai', label: tr('cmd.ai'), shortcut: 'Ctrl+J', run: () => setShowAi(true) },
@@ -1777,6 +1782,7 @@ export function App() {
           renameRequest={renameInTree}
           onRenameRequestDone={() => setRenameInTree(null)}
           onHistory={(path) => setHistoryFor(path)}
+          onExport={(node) => setExportReq({ roots: [node], name: node.name })}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
           sections={config.sections}
@@ -1926,6 +1932,7 @@ export function App() {
             'sep',
             { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
             { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
+            ...(selectedNode ? [{ icon: <FileDown size={15} />, label: tr('export.menu'), run: () => setExportReq({ roots: [selectedNode], name: selectedNode.name }) }] : []),
             ...(!isMobile()
               ? [{ icon: <FolderOpen size={15} />, label: tr('menu.reveal'), run: () => void api.revealPath(selected).catch(showError) }]
               : []),
@@ -1993,6 +2000,10 @@ export function App() {
             setSettings(null)
             setShowImport(true)
           }}
+          onExport={() => {
+            setSettings(null)
+            setExportReq({ roots: tree, name, project: true })
+          }}
           onUpdateFound={(u) => {
             setSettings(null)
             setUpdate(u)
@@ -2037,6 +2048,21 @@ export function App() {
             flash(tr('import.done', { notes: r.notes, bases: r.bases, files: r.files, folder: r.folder }))
           }}
           onClose={() => setShowImport(false)}
+          tr={tr}
+        />
+      ) : null}
+
+      {exportReq ? (
+        <ExportDialog
+          roots={exportReq.roots}
+          name={exportReq.name}
+          project={exportReq.project}
+          deps={{ lang, tr, callouts, files: [...new Set([...notes.map((n) => n.path), ...files])], icons }}
+          onDone={(outcome) => {
+            setExportReq(null)
+            if (outcome === 'saved') flash(tr('export.done'))
+          }}
+          onClose={() => setExportReq(null)}
           tr={tr}
         />
       ) : null}
