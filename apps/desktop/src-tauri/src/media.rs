@@ -1,0 +1,157 @@
+//! Archivos que llegan de fuera (arrastrados desde el explorador o pegados
+//! como ruta), «Abrir en la carpeta» y la comprobación de versiones nuevas
+//! en GitHub (el móvil no tiene actualizador: se avisa y se abre la descarga).
+
+use super::{blocking, AppState, CmdResult};
+use anyhow::anyhow;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::State;
+
+/// Lo más grande que se copia al proyecto de una vez.
+const MAX_IMPORT: u64 = 1024 * 1024 * 1024;
+
+/// Copia un archivo del equipo (ruta absoluta o `file://…`) a los adjuntos
+/// del proyecto, con deduplicación por contenido, como al pegarlo.
+#[tauri::command]
+pub async fn ingest_path(
+    state: State<'_, AppState>,
+    src: String,
+) -> CmdResult<onyx_assets::IngestResult> {
+    let s = state.current()?;
+    blocking(move || {
+        let path = file_path(&src).ok_or_else(|| anyhow!("no es un archivo: {src}"))?;
+        let meta = std::fs::metadata(&path)
+            .map_err(|e| anyhow!("no se pudo leer {}: {e}", path.display()))?;
+        if !meta.is_file() {
+            return Err(anyhow!("solo se pueden adjuntar archivos (no carpetas)"));
+        }
+        if meta.len() > MAX_IMPORT {
+            return Err(anyhow!("el archivo es demasiado grande"));
+        }
+        let bytes = std::fs::read(&path)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "archivo".into());
+        let res = onyx_assets::ingest(&s.vault, &bytes, &name)?;
+        s.refresh_files();
+        Ok(res)
+    })
+    .await
+}
+
+/// `file:///home/x/Im%C3%A1genes/a.png` o `/home/x/Imágenes/a.png` → ruta.
+fn file_path(src: &str) -> Option<PathBuf> {
+    let s = src.trim();
+    let raw = if let Some(rest) = s.strip_prefix("file://") {
+        // file://host/ruta (casi siempre sin host)
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        let decoded = onyx_core::links::percent_decode(rest);
+        // Windows: file:///C:/…
+        if decoded.len() > 3 && decoded.as_bytes()[0] == b'/' && decoded.as_bytes()[2] == b':' {
+            decoded[1..].to_string()
+        } else {
+            decoded
+        }
+    } else {
+        s.to_string()
+    };
+    let p = PathBuf::from(raw);
+    p.is_absolute().then_some(p)
+}
+
+/// Abre el explorador de archivos con `path` (ruta del proyecto) seleccionado.
+#[tauri::command]
+pub async fn reveal_path(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        if path.contains("..") {
+            return Err(anyhow!("ruta no válida"));
+        }
+        let abs = if path.is_empty() {
+            s.vault.root().to_path_buf()
+        } else {
+            s.vault.root().join(&path)
+        };
+        #[cfg(desktop)]
+        tauri_plugin_opener::reveal_item_in_dir(&abs).map_err(|e| anyhow!("{e}"))?;
+        #[cfg(not(desktop))]
+        let _ = abs;
+        Ok(())
+    })
+    .await
+}
+
+/// Repositorio público donde se publican las builds (Windows, Linux, Android).
+pub const RELEASES_REPO: &str = "Amariless/Onyx-releases";
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ReleaseInfo {
+    /// Versión publicada (sin la `v`)
+    pub version: String,
+    /// Página de la versión (para descargarla)
+    pub url: String,
+    /// Descarga directa para este sistema, si la hay
+    pub download: Option<String>,
+    pub notes: String,
+}
+
+/// Última versión publicada en GitHub (para comparar con la instalada).
+#[tauri::command]
+pub async fn latest_release() -> CmdResult<ReleaseInfo> {
+    blocking(|| {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(12))
+            .user_agent("Onyx-notes")
+            .build();
+        let v: serde_json::Value = agent
+            .get(&format!(
+                "https://api.github.com/repos/{RELEASES_REPO}/releases/latest"
+            ))
+            .set("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| anyhow!("no se pudo consultar GitHub: {e}"))?
+            .into_json()?;
+        let tag = v["tag_name"].as_str().unwrap_or_default();
+        let wanted = if cfg!(target_os = "android") {
+            ".apk"
+        } else if cfg!(windows) {
+            "-setup.exe"
+        } else {
+            ".AppImage"
+        };
+        let download = v["assets"].as_array().and_then(|a| {
+            a.iter()
+                .filter_map(|x| x["browser_download_url"].as_str())
+                .find(|u| u.ends_with(wanted))
+                .map(String::from)
+        });
+        Ok(ReleaseInfo {
+            version: tag.trim_start_matches('v').to_string(),
+            url: v["html_url"].as_str().unwrap_or_default().to_string(),
+            download,
+            notes: v["body"].as_str().unwrap_or_default().to_string(),
+        })
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rutas_de_archivos_soltados() {
+        assert_eq!(
+            file_path("file:///home/a/Im%C3%A1genes/Captura%20de%20pantalla.png"),
+            Some(PathBuf::from("/home/a/Imágenes/Captura de pantalla.png"))
+        );
+        assert_eq!(
+            file_path(" /home/a/x.png\n"),
+            Some(PathBuf::from("/home/a/x.png"))
+        );
+        assert_eq!(file_path("relativa/x.png"), None);
+    }
+}

@@ -180,8 +180,8 @@ test('Supr borra la página elegida en la barra lateral, y solo ahí', async ({ 
 
 test('icono de página: se elige y se guarda como en Iconize', async ({ page }) => {
   await openNote(page, 'Otra nota')
-  await page.locator('.page-header').hover()
-  await page.getByRole('button', { name: 'Añadir icono' }).click()
+  // sin icono propio se ve el de página; un clic abre el selector
+  await page.locator('.page-icon.is-default').click()
   await page.locator('.icon-picker input').fill('rocket')
   await page.locator('.icon-cell').first().click()
   await expect(page.locator('.page-icon svg')).toBeVisible()
@@ -247,22 +247,62 @@ test('menú /: las flechas lo recorren y Esc o un clic fuera lo cierran', async 
   await expect(page.locator('.slash-menu')).toBeHidden()
 })
 
-test('carpetas: flecha fija, vista propia y ruta de arriba con clic', async ({ page }) => {
+test('carpetas como páginas: abrirla le crea su página y la ruta recuerda de dónde se volvió', async ({ page }) => {
   await page.goto('/dev/mock.html')
-  await expect(page.locator('.tree-row.is-folder', { hasText: 'Carpeta' }).locator('.tree-folder-chevron')).toBeVisible()
-  await sidebarItem(page, 'Carpeta').click()
-  await expect(page.locator('.folder-head h1')).toHaveText('Carpeta')
-  await page.locator('.folder-list .home-row', { hasText: 'Sub nota' }).click()
+  await page.locator('.tree-row', { hasText: 'Carpeta' }).locator('.tree-chevron-btn').click()
+  await sidebarItem(page, 'Sub nota').click()
   await expect(page.locator('.note-title-input')).toHaveValue('Sub nota')
   await page.locator('.crumbs .crumb', { hasText: 'Carpeta' }).click()
-  await expect(page.locator('.folder-head h1')).toHaveText('Carpeta')
+  await expect(page.locator('.note-title-input')).toHaveValue('Carpeta')
+  await expect(page.locator('.crumbs .crumb.is-dim', { hasText: 'Sub nota' })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.has('Carpeta.md')))
+    .toBe(true)
+  // Atrás con Alt+← y con el botón lateral del ratón
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(page.locator('.note-title-input')).toHaveValue('Sub nota')
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(page.locator('.note-title-input')).toHaveValue('Carpeta')
+  await page.mouse.move(600, 400)
+  await page.evaluate(() => {
+    document.body.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true }))
+  })
+  await expect(page.locator('.note-title-input')).toHaveValue('Sub nota')
 })
 
-test('cerrar el proyecto vuelve a la lista de proyectos', async ({ page }) => {
+test('el botón de proyectos vuelve a la lista y borrar un proyecto pide su nombre', async ({ page }) => {
   await page.goto('/dev/mock.html')
-  await page.locator('.project-button').click()
-  await page.getByRole('menuitem', { name: 'Cerrar proyecto' }).click()
-  await expect(page.locator('.welcome')).toBeVisible()
-  await page.locator('.welcome .project-item', { hasText: 'vault-simulado' }).click()
+  await page.locator('.sb-projects').click()
+  await expect(page.locator('.launcher')).toBeVisible()
+  const card = page.locator('.project-card', { hasText: 'Trabajo' })
+  await card.hover()
+  await card.locator('.project-card-more').click()
+  await page.getByRole('menuitem', { name: 'Eliminar proyecto…' }).click()
+  const confirm = page.getByRole('button', { name: 'Eliminar proyecto', exact: true })
+  await expect(confirm).toBeDisabled()
+  await page.locator('.confirm-type input').fill('Trabajo')
+  await expect(confirm).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await page.locator('.project-card', { hasText: 'vault-simulado' }).locator('.project-card-open').click()
   await expect(page.locator('.home-title')).toHaveValue('vault-simulado')
+})
+
+test('portada: un degradado de la galería se guarda en el frontmatter', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.page-header').hover()
+  await page.getByRole('button', { name: 'Añadir portada' }).click()
+  await page.locator('.cover-swatch').first().click()
+  await expect(page.locator('.page-cover')).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md')))
+    .toContain('banner: gradient:aurora')
+})
+
+test('kanban: una tarjeta nueva se crea sin Intro y se queda con un nombre', async ({ page }) => {
+  await openNote(page, 'kanban')
+  await page.locator('.kanban-lane').first().getByRole('button', { name: 'Añadir tarjeta' }).click()
+  const edit = page.locator('.kanban-edit')
+  await expect(edit).toBeFocused()
+  await page.locator('.kanban-canvas').click({ position: { x: 700, y: 400 } })
+  await expect(page.locator('.kanban-lane').first().locator('.kanban-text', { hasText: 'Nueva tarea' })).toBeVisible()
 })

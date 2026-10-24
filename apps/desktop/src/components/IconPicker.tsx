@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ImagePlus, Search } from 'lucide-react'
+import { ColorWheel } from './ColorWheel'
 import type { I18nKey } from '@onyx/i18n'
 import {
   allIconNames,
@@ -20,7 +21,7 @@ import {
 } from '../icons'
 import { iconScore, searchTerms } from '../iconSearch'
 
-/** Los que se ven sin buscar: los temas habituales de una página. */
+/** Los primeros sin buscar: los temas habituales de una página. */
 const POPULAR = [
   'FileText', 'BookOpen', 'Notebook', 'NotebookPen', 'Lightbulb', 'Star', 'Heart', 'Flag', 'Bookmark', 'Target',
   'Rocket', 'Briefcase', 'GraduationCap', 'FlaskConical', 'Code', 'Terminal', 'Bug', 'Database', 'Server', 'Cpu',
@@ -32,12 +33,14 @@ const POPULAR = [
   'Dumbbell', 'HeartPulse', 'Pill', 'Brain', 'Sparkles', 'Zap', 'Flame', 'Shield', 'Lock', 'Key',
 ]
 
-const COLORS = ['', '#8b7cf6', '#4c8bf5', '#19b6c9', '#46a758', '#e8b339', '#f5763b', '#e5484d', '#d6409f', '#8a8a96']
+/** Colores rápidos (el último botón abre la rueda para cualquier otro). */
+const COLORS = [
+  '', '#8a8a96', '#5d5f66', '#b08968', '#e5484d', '#f5763b', '#e8b339', '#c5d93a', '#46a758', '#1aab8a',
+  '#19b6c9', '#4c8bf5', '#3e63dd', '#8b7cf6', '#ab4aba', '#d6409f', '#f28fad',
+]
 
-/** Cuántos iconos se pintan a la vez (el resto aparece al buscar). */
-const LIMIT = 360
-
-type Filter = 'all' | 'lucide' | PackId
+/** Lado de una celda de la cuadrícula (px, con su separación). */
+const CELL = 36
 
 /** Etiquetas de Lucide (en inglés), para buscar por tema y no solo por nombre. */
 let lucideTags: Record<string, string> | null = null
@@ -47,17 +50,23 @@ const loadLucideTags = () =>
     return lucideTags
   })
 
+/** Un icono de la lista (el dibujo se crea solo para los que se ven). */
 interface Item {
   key: string
   value: string
   title: string
-  node: ReactNode
+  render: (color: string) => ReactNode
 }
+
+/** Logos de los otros juegos (Tabler `brand-*`, Phosphor `*-logo`): van con las marcas. */
+const isBrand = (pack: PackId, name: string) =>
+  pack === 'simple' || (pack === 'tabler' && name.startsWith('brand-')) || (pack === 'phosphor' && name.endsWith('-logo'))
 
 interface Props {
   anchor: DOMRect
   current: PageIconData | null
-  onPick: (icon: PageIconData | null) => void
+  /** `stay`: solo cambió el color, el selector sigue abierto */
+  onPick: (icon: PageIconData | null, stay?: boolean) => void
   onClose: () => void
   /** Iconos propios del proyecto (`_onyx/icons/…`); sin ellos, no hay pestaña de imágenes */
   customIcons?: readonly string[]
@@ -69,17 +78,19 @@ interface Props {
 }
 
 /**
- * Selector de icono: miles de iconos libres (Lucide, Tabler, Phosphor y
- * logos de marcas) que se buscan por nombre o tema (también en español), un
- * color opcional, e imágenes propias (PNG, SVG, ICO…) que se reducen al
- * subirlas.
+ * Selector de icono: miles de iconos libres (de Lucide, Tabler y Phosphor,
+ * en una sola lista) y, aparte, logos de marcas; se buscan por nombre o tema,
+ * también en español. Un color (de la lista o cualquiera con la rueda) e
+ * imágenes propias (PNG, SVG, ICO…) que se reducen al subirlas.
  */
 export function IconPicker({ anchor, current, onPick, onClose, customIcons = [], onUpload, lucideOnly = false, tr }: Props) {
   const set = useIconSet()
-  const [tab, setTab] = useState<'icons' | 'mine'>(current && /^_onyx\/icons\//.test(current.icon) ? 'mine' : 'icons')
-  const [filter, setFilter] = useState<Filter>(lucideOnly ? 'lucide' : 'all')
+  const [tab, setTab] = useState<'icons' | 'brands' | 'mine'>(
+    current && /^_onyx\/icons\//.test(current.icon) ? 'mine' : current && /^Si[A-Z0-9]/.test(current.icon) ? 'brands' : 'icons',
+  )
   const [query, setQuery] = useState('')
   const [color, setColor] = useState(current?.color ?? '')
+  const [wheel, setWheel] = useState(false)
   const [loaded, setLoaded] = useState<Partial<Record<PackId, LoadedPack>>>({})
   const [tagsReady, setTagsReady] = useState(!!lucideTags)
   const [busy, setBusy] = useState(false)
@@ -94,9 +105,9 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
     const r = el.getBoundingClientRect()
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - r.width - 8))
     const below = anchor.bottom + 6
-    const top = below + r.height > window.innerHeight - 8 ? Math.max(8, anchor.top - r.height - 6) : below
+    const top = below + r.height > window.innerHeight - 8 ? Math.max(8, Math.min(anchor.top - r.height - 6, window.innerHeight - r.height - 8)) : below
     setPos({ left, top })
-  }, [anchor, tab])
+  }, [anchor, tab, wheel])
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -108,66 +119,84 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
         onClose()
       }
     }
-    window.addEventListener('mousedown', close)
+    window.addEventListener('pointerdown', close, true)
     window.addEventListener('keydown', esc, true)
     return () => {
-      window.removeEventListener('mousedown', close)
+      window.removeEventListener('pointerdown', close, true)
       window.removeEventListener('keydown', esc, true)
     }
   }, [onClose])
 
-  // los juegos se cargan cuando hacen falta (al buscar o al elegir uno)
-  const q = query.trim()
+  // los juegos se cargan al abrir (cada uno es un módulo aparte)
   useEffect(() => {
-    const wanted: PackId[] = filter === 'all' ? (q ? PACKS.map((p) => p.id) : []) : filter === 'lucide' ? [] : [filter]
-    for (const id of wanted) {
-      if (!loaded[id]) void loadPack(id).then((p) => setLoaded((prev) => ({ ...prev, [id]: p })))
+    if (lucideOnly) return
+    for (const p of PACKS) {
+      if (!loaded[p.id]) void loadPack(p.id).then((pack) => setLoaded((prev) => ({ ...prev, [p.id]: pack })))
     }
-    if (q && !tagsReady) void loadLucideTags().then(() => setTagsReady(true))
-  }, [filter, q, loaded, tagsReady])
+    if (!tagsReady) void loadLucideTags().then(() => setTagsReady(true))
+  }, [loaded, tagsReady, lucideOnly])
 
+  const q = query.trim()
+  /** Todos los iconos de la pestaña, ya filtrados y ordenados (sin dibujar). */
   const items = useMemo((): Item[] => {
     if (!set) return []
     const terms = searchTerms(q)
     const scored: (Item & { score: number })[] = []
-    const lucide = filter === 'all' || filter === 'lucide'
-    if (lucide) {
-      const names = q || filter === 'lucide' ? allIconNames() : POPULAR.filter((n) => set[n])
+    const seen = new Set<string>()
+    if (tab === 'icons') {
+      // primero los populares (sin buscar), luego todo Lucide
+      const names = q ? allIconNames() : [...POPULAR.filter((n) => set[n]), ...allIconNames()]
       for (const n of names) {
         const kebab = kebabName(n)
+        if (seen.has(kebab)) continue
         const score = q ? iconScore(terms, kebab, lucideTags?.[kebab] ?? '') : 0
         if (score < 0) continue
         const Icon = set[n]
         if (!Icon) continue
-        scored.push({ key: `li:${n}`, value: iconValue(n), title: kebab, node: <Icon size={20} style={color ? { color } : undefined} />, score: score + 0.2 })
+        seen.add(kebab)
+        scored.push({ key: `li:${n}`, value: iconValue(n), title: kebab, render: (c) => <Icon size={20} style={c ? { color: c } : undefined} />, score: score + 0.2 })
       }
     }
-    for (const pack of PACKS) {
-      if (filter !== 'all' && filter !== pack.id) continue
-      const data = loaded[pack.id]
-      if (!data || (!q && filter === 'all')) continue
-      for (const name of data.names) {
-        const [svg, tags, brand] = data.data[name]
-        const score = q ? iconScore(terms, name, tags) : 0
-        if (score < 0) continue
-        scored.push({
-          key: `${pack.id}:${name}`,
-          value: packValue(pack.id, name),
-          title: pack.id === 'simple' ? tags.split(' ')[0] : name,
-          node: <MaskIcon url={svgDataUrl(packSvg(pack.id, svg))} size={20} color={color || (brand ?? null)} />,
-          score,
-        })
-        if (!q && scored.length >= LIMIT) break
+    if (!lucideOnly) {
+      for (const pack of PACKS) {
+        const data = loaded[pack.id]
+        if (!data) continue
+        for (const name of data.names) {
+          const brand = isBrand(pack.id, name)
+          if ((tab === 'brands') !== brand) continue
+          // mismo nombre en varios juegos: se queda el primero (Lucide, luego Tabler…)
+          const plain = name.replace(/^brand-/, '').replace(/-logo$/, '')
+          if (seen.has(plain)) continue
+          const [svg, tags, own] = data.data[name]
+          const score = q ? iconScore(terms, plain, tags) : 0
+          if (score < 0) continue
+          seen.add(plain)
+          const url = () => svgDataUrl(packSvg(pack.id, svg))
+          scored.push({
+            key: `${pack.id}:${name}`,
+            value: packValue(pack.id, name),
+            title: pack.id === 'simple' ? tags.split(' ')[0] : plain,
+            render: (c) => <MaskIcon url={url()} size={20} color={c || (own ?? null)} />,
+            score,
+          })
+        }
       }
     }
     if (q) scored.sort((a, b) => b.score - a.score)
-    return scored.slice(0, LIMIT)
+    else if (tab === 'brands') scored.sort((a, b) => a.title.localeCompare(b.title))
+    return scored
     // tagsReady: las etiquetas de Lucide llegaron
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [set, q, filter, loaded, color, tagsReady])
+  }, [set, q, tab, loaded, tagsReady, lucideOnly])
 
-  const waiting = filter !== 'all' && filter !== 'lucide' && !loaded[filter]
+  const waiting = !set || (!lucideOnly && tab === 'brands' && !loaded.simple)
   const currentKey = current ? (lucideName(current.icon) ? iconValue(lucideName(current.icon)!) : current.icon) : null
+
+  /** Color elegido: se ve en la lista y, si ya hay icono, se aplica sin cerrar. */
+  const pickColor = (c: string) => {
+    setColor(c)
+    onPick({ icon: current?.icon ?? iconValue('FileText'), color: c || null }, true)
+  }
 
   const upload = async (file: File) => {
     setBusy(true)
@@ -179,12 +208,19 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
     }
   }
 
+  const custom = color && !COLORS.includes(color)
+
   return (
     <div className="icon-picker" ref={ref} style={pos} role="dialog" aria-label={tr('icon.change')}>
       <div className="icon-picker-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'icons'} className={tab === 'icons' ? 'is-active' : ''} onClick={() => setTab('icons')}>
           {tr('icon.tabIcons')}
         </button>
+        {!lucideOnly ? (
+          <button type="button" role="tab" aria-selected={tab === 'brands'} className={tab === 'brands' ? 'is-active' : ''} onClick={() => setTab('brands')}>
+            {tr('icon.packBrands')}
+          </button>
+        ) : null}
         {onUpload ? (
           <button type="button" role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'is-active' : ''} onClick={() => setTab('mine')}>
             {tr('icon.tabMine')}
@@ -198,53 +234,50 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
         ) : null}
       </div>
 
-      {tab === 'icons' ? (
+      <div className="icon-picker-colors" hidden={lucideOnly}>
+        {COLORS.map((c) => (
+          <button
+            key={c || 'auto'}
+            type="button"
+            className={`icon-color ${color === c && !wheel ? 'is-active' : ''} ${c ? '' : 'is-auto'}`}
+            style={c ? { background: c } : undefined}
+            title={c || tr('icon.defaultColor')}
+            onClick={() => {
+              setWheel(false)
+              pickColor(c)
+            }}
+          />
+        ))}
+        <button
+          type="button"
+          className={`icon-color is-wheel ${wheel || custom ? 'is-active' : ''}`}
+          style={custom ? { background: color } : undefined}
+          title={tr('icon.customColor')}
+          onClick={() => setWheel((w) => !w)}
+        />
+      </div>
+      {wheel ? <ColorWheel value={color || '#8b7cf6'} onChange={pickColor} /> : null}
+
+      {tab !== 'mine' ? (
         <>
           <div className="icon-picker-head">
             <div className="icon-picker-search">
               <Search size={14} />
               <input autoFocus value={query} placeholder={tr('icon.search')} onChange={(e) => setQuery(e.target.value)} />
             </div>
+            <span className="icon-picker-count">{waiting ? '…' : items.length.toLocaleString()}</span>
           </div>
-          <div className="icon-picker-packs" hidden={lucideOnly}>
-            {(['all', 'lucide', ...PACKS.map((p) => p.id)] as Filter[]).map((f) => (
-              <button key={f} type="button" className={`icon-pack ${filter === f ? 'is-active' : ''}`} onClick={() => setFilter(f)}>
-                {f === 'all' ? tr('icon.packAll') : f === 'lucide' ? 'Lucide' : f === 'simple' ? tr('icon.packBrands') : PACKS.find((p) => p.id === f)!.label}
-              </button>
-            ))}
-          </div>
-          <div className="icon-picker-colors">
-            {COLORS.map((c) => (
-              <button
-                key={c || 'auto'}
-                type="button"
-                className={`icon-color ${color === c ? 'is-active' : ''} ${c ? '' : 'is-auto'}`}
-                style={c ? { background: c } : undefined}
-                title={c || tr('icon.defaultColor')}
-                onClick={() => {
-                  setColor(c)
-                  if (current) onPick({ icon: current.icon, color: c || null })
-                }}
-              />
-            ))}
-          </div>
-          {!q && filter === 'all' ? <div className="menu-label">{tr('icon.popular')}</div> : null}
-          <div className="icon-grid">
-            {!set || waiting ? <p className="icon-empty">…</p> : null}
-            {set && !waiting && items.length === 0 ? <p className="icon-empty">{tr('icon.none')}</p> : null}
-            {items.map((it) => (
-              <button
-                key={it.key}
-                type="button"
-                className={`icon-cell ${it.value === currentKey ? 'is-active' : ''}`}
-                title={it.title}
-                onClick={() => onPick({ icon: it.value, color: color || null })}
-              >
-                {it.node}
-              </button>
-            ))}
-          </div>
-          {!q && filter === 'all' ? <p className="icon-picker-hint">{tr('icon.searchHint')}</p> : null}
+          {waiting ? <p className="icon-empty">…</p> : null}
+          {!waiting && items.length === 0 ? <p className="icon-empty">{tr('icon.none')}</p> : null}
+          {!waiting && items.length > 0 ? (
+            <VirtualGrid
+              key={`${tab}:${q}`}
+              items={items}
+              color={color}
+              currentKey={currentKey}
+              onPick={(it) => onPick({ icon: it.value, color: color || null })}
+            />
+          ) : null}
         </>
       ) : (
         <>
@@ -279,6 +312,50 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * Cuadrícula que solo dibuja las filas visibles: así caben los miles de
+ * iconos sin que el selector se vuelva lento.
+ */
+function VirtualGrid({ items, color, currentKey, onPick }: { items: Item[]; color: string; currentKey: string | null; onPick: (it: Item) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ top: 0, height: 300, cols: 10 })
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => setView({ top: el.scrollTop, height: el.clientHeight, cols: Math.max(1, Math.floor((el.clientWidth - 4) / CELL)) })
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const rows = Math.ceil(items.length / view.cols)
+  const first = Math.max(0, Math.floor(view.top / CELL) - 3)
+  const last = Math.min(rows, Math.ceil((view.top + view.height) / CELL) + 3)
+  const slice = items.slice(first * view.cols, last * view.cols)
+  return (
+    <div ref={box} className="icon-grid is-virtual" onScroll={(e) => setView((v) => ({ ...v, top: e.currentTarget.scrollTop }))}>
+      <div style={{ height: rows * CELL, position: 'relative' }}>
+        <div
+          className="icon-grid-rows"
+          style={{ transform: `translateY(${first * CELL}px)`, gridTemplateColumns: `repeat(${view.cols}, ${CELL}px)` }}
+        >
+          {slice.map((it) => (
+            <button
+              key={it.key}
+              type="button"
+              className={`icon-cell ${it.value === currentKey ? 'is-active' : ''}`}
+              title={it.title}
+              onClick={() => onPick(it)}
+            >
+              {it.render(color)}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

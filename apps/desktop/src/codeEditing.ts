@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
-import type { EditorView } from '@tiptap/pm/view'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { commentStyle, indentUnit } from './codeLanguages'
 
 /**
@@ -102,9 +102,39 @@ function indent(view: EditorView, out: boolean): boolean {
   return true
 }
 
+/** Texto del aviso al vaciar una caja (lo pone la nota abierta, en su idioma). */
+export const codeEditingLabels = { deleteHint: 'Pulsa Retroceso otra vez para borrar la caja' }
+
+const armKey = new PluginKey<number | null>('onyxCodeDeleteArm')
+
+/**
+ * En una caja vacía, el primer Retroceso solo avisa (la caja se marca) y el
+ * segundo, seguido, la borra: vaciarla del todo no la elimina sin querer.
+ */
+function backspaceEmpty(view: EditorView, code: Code): boolean {
+  const pos = code.start - 1
+  const armed = armKey.getState(view.state)
+  if (armed === pos) {
+    const node = view.state.doc.nodeAt(pos)
+    if (!node) return false
+    const para = view.state.schema.nodes.paragraph.create()
+    const tr = view.state.tr.replaceWith(pos, pos + node.nodeSize, para)
+    tr.setSelection(TextSelection.create(tr.doc, pos + 1)).setMeta(armKey, null)
+    view.dispatch(tr.scrollIntoView())
+    return true
+  }
+  view.dispatch(view.state.tr.setMeta(armKey, pos))
+  // el aviso caduca solo
+  window.setTimeout(() => {
+    if (armKey.getState(view.state) === pos) view.dispatch(view.state.tr.setMeta(armKey, null))
+  }, 2500)
+  return true
+}
+
 function backspace(view: EditorView): boolean {
   const code = codeAt(view.state)
   if (!code || code.from !== code.to) return false
+  if (code.text === '') return backspaceEmpty(view, code)
   const { text, from, lang } = code
   // entre un par vacío «(|)»: se borran los dos
   if (PAIRS[text[from - 1]] && PAIRS[text[from - 1]] === text[from]) {
@@ -178,6 +208,28 @@ export const CodeEditing = Extension.create({
 
   addProseMirrorPlugins() {
     return [
+      new Plugin<number | null>({
+        key: armKey,
+        state: {
+          init: () => null,
+          apply: (tr, prev) => {
+            const meta = tr.getMeta(armKey)
+            if (meta !== undefined) return meta as number | null
+            // cualquier otra cosa (escribir, mover el cursor) cancela el aviso
+            return tr.docChanged || tr.selectionSet ? null : prev
+          },
+        },
+        props: {
+          decorations(state) {
+            const pos = armKey.getState(state)
+            const node = pos === null || pos === undefined ? null : state.doc.nodeAt(pos)
+            if (pos === null || pos === undefined || !node) return null
+            return DecorationSet.create(state.doc, [
+              Decoration.node(pos, pos + node.nodeSize, { class: 'is-delete-armed', 'data-hint': codeEditingLabels.deleteHint }),
+            ])
+          },
+        },
+      }),
       new Plugin({
         key: new PluginKey('onyxCodePairs'),
         props: {

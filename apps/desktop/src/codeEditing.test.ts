@@ -30,6 +30,23 @@ const text = (ed: Editor) => ed.state.doc.firstChild!.textContent
 const caret = (ed: Editor) => ed.state.selection.from - 1
 
 describe('cajas de código', () => {
+  it('una caja vacía necesita dos Retroceso seguidos para borrarse', () => {
+    const ed = code('js', '', 0)
+    key(ed, 'Backspace')
+    expect(ed.state.doc.firstChild!.type.name).toBe('codeBlock')
+    expect(ed.view.dom.querySelector('.is-delete-armed')).not.toBeNull()
+    key(ed, 'Backspace')
+    expect(ed.state.doc.firstChild!.type.name).toBe('paragraph')
+  })
+
+  it('escribir entre los dos Retroceso cancela el aviso', () => {
+    const ed = code('js', '', 0)
+    key(ed, 'Backspace')
+    type(ed, 'x')
+    expect(ed.view.dom.querySelector('.is-delete-armed')).toBeNull()
+    expect(text(ed)).toBe('x')
+  })
+
   it('Intro conserva la sangría y la aumenta tras «{»', () => {
     const ed = code('js', 'if (x) {}', 8)
     key(ed, 'Enter')

@@ -44,7 +44,7 @@ describe('diario', () => {
 
   it('la barra lateral y el diario se leen de la configuración', () => {
     const cfg = resolveVaultConfig(null, 'es')
-    expect(cfg.sidebar).toEqual({ journal: false, calendar: true, tasks: false, graph: true, tags: true, pagesName: null })
+    expect(cfg.sidebar).toEqual({ journal: false, calendar: true, tasks: false, graph: true, tags: true, pagesName: null, pagesAt: null })
     expect(cfg.project).toEqual({ name: null, icon: null })
     expect(cfg.sections).toEqual([])
     const own = resolveVaultConfig(

@@ -112,6 +112,13 @@ describe('árbol de páginas', () => {
       { 'Suelta/': ['x'] },
     ])
   })
+  it('una base de datos es la página de su carpeta de filas', () => {
+    const t = buildPageTree(['Libros.base', 'Libros/Dune.md', 'Manual.pdf'])
+    expect(t.map((n) => [n.name, n.path, n.children.map((c) => c.name)])).toEqual([
+      ['Libros', 'Libros.base', ['Dune']],
+      ['Manual', 'Manual.pdf', []],
+    ])
+  })
   it('carpeta de subpáginas y ancestros', () => {
     expect(childFolderOf('Proyecto.md', tree)).toBe('Proyecto')
     expect(childFolderOf('Area/Area.md', tree)).toBe('Area')

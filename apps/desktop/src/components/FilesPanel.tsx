@@ -17,6 +17,7 @@ import {
 import { noteName, type AssetUsage, type PageNode } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText, vaultFileUrl } from '../api'
+import { AudioPlayer } from './AudioPlayer'
 import { PageGlyph, type PageIconData } from '../icons'
 import type { ConfirmRequest } from './ConfirmDialog'
 
@@ -327,9 +328,14 @@ function FilePreview(props: {
         </header>
         <div className="file-preview-media">
           {a.kind === 'images' ? <img src={url} alt={a.name} /> : null}
-          {a.kind === 'audio' ? <audio src={url} controls /> : null}
+          {a.kind === 'audio' ? <AudioPlayer url={url} name={a.name} /> : null}
           {a.kind === 'video' ? <video src={url} controls /> : null}
-          {a.kind !== 'images' && a.kind !== 'audio' && a.kind !== 'video' ? (
+          {/\.pdf$/i.test(a.path) ? (
+            <button type="button" className="btn-primary" onClick={() => onOpenPage(a.path)}>
+              {tr('files.openPdf')}
+            </button>
+          ) : null}
+          {a.kind !== 'images' && a.kind !== 'audio' && a.kind !== 'video' && !/\.pdf$/i.test(a.path) ? (
             <span className="file-preview-icon">
               <Icon size={48} />
             </span>

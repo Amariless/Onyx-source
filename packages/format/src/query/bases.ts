@@ -342,7 +342,9 @@ export function removeBaseView(text: string, index: number): string {
 }
 
 /** Contenido de una base nueva (una tabla con el nombre de las notas). */
-export function newBaseText(viewName: string, folder?: string): string {
+export function newBaseText(viewName: string, folder?: string, columns: readonly string[] = []): string {
   const filters = folder ? `filters:\n  and:\n    - file.inFolder("${folder.replace(/"/g, '\\"')}")\n` : ''
-  return `${filters}views:\n  - type: table\n    name: ${JSON.stringify(viewName)}\n    order:\n      - file.name\n`
+  const order = ['file.name', ...columns].map((c) => `      - ${c}\n`).join('')
+  const name = /^[\w ñÑáéíóúÁÉÍÓÚüÜ.-]+$/.test(viewName) && !/^\s/.test(viewName) ? viewName : JSON.stringify(viewName)
+  return `${filters}views:\n  - type: table\n    name: ${name}\n    order:\n${order}`
 }

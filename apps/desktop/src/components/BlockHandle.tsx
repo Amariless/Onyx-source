@@ -173,8 +173,8 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
     const close = (e: MouseEvent) => {
       if (!(e.target as HTMLElement).closest('.block-menu, .block-handle')) setMenu(null)
     }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('pointerdown', close, true)
+    return () => window.removeEventListener('pointerdown', close, true)
   }, [menu])
   useEffect(() => setColors(false), [menu])
 

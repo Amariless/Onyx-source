@@ -8,6 +8,10 @@ export const editorActions = {
   openAi: () => {},
   /** Inserta en la nota abierta una referencia a un archivo del vault (panel de archivos) */
   insertFile: (_vaultPath: string) => {},
+  /** Abre el selector de portada de la página abierta */
+  openCover: (() => {}) as (() => void) | undefined,
+  /** «Añadir propiedad» de la página abierta (`/propiedad`) */
+  addProperty: () => {},
 }
 
 /** Clic en un `#tag` → vista de la etiqueta. */

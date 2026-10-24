@@ -2,7 +2,29 @@ import { getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 
+import { api, type ReleaseInfo } from './api'
+
 export type { Update }
+
+/** ¿`a` es una versión más nueva que `b`? (semver sencillo: 0.2.10 > 0.2.9) */
+export function newerThan(a: string, b: string): boolean {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
+  }
+  return false
+}
+
+/**
+ * Compara la versión instalada con la última publicada en el repositorio de
+ * builds de GitHub. Sirve donde no hay actualizador integrado (Android) y de
+ * respaldo en el escritorio. `null` si estás al día.
+ */
+export async function findRelease(): Promise<ReleaseInfo | null> {
+  const [latest, mine] = await Promise.all([api.latestRelease(), appVersion()])
+  return latest.version && newerThan(latest.version, mine) ? latest : null
+}
 
 /**
  * Busca una versión nueva (firmada) en el canal de publicación. `null` si

@@ -25,7 +25,7 @@ import vim from 'highlight.js/lib/languages/vim'
  * cualquiera de sus alias (```py); aquí está su nombre visible, cómo se
  * comenta una línea y cuánto se sangra.
  */
-export const lowlight = createLowlight({
+const base = createLowlight({
   ...common,
   clojure,
   cmake,
@@ -47,6 +47,75 @@ export const lowlight = createLowlight({
   scala,
   vim,
 })
+
+// ── resaltado más completo ──────────────────────────────────────────────
+//
+// highlight.js marca las definiciones (funciones, clases) pero no las
+// llamadas, los accesos a propiedades ni los operadores. Sobre su resultado,
+// el texto que quedó sin marcar (fuera de comentarios y cadenas) se repasa.
+
+type HastText = { type: 'text'; value: string }
+type HastElement = { type: 'element'; tagName: string; properties: { className?: string[] }; children: HastNode[] }
+type HastNode = HastText | HastElement | { type: string; children?: HastNode[] }
+type HastRoot = { type: 'root'; children: HastNode[]; data?: unknown }
+
+/** Dentro de estos no se toca nada. */
+const OPAQUE = new Set(['hljs-comment', 'hljs-string', 'hljs-regexp', 'hljs-doctag', 'hljs-meta', 'hljs-quote', 'hljs-code', 'hljs-formula', 'hljs-template-variable', 'hljs-title', 'hljs-number', 'hljs-keyword', 'hljs-built_in', 'hljs-literal', 'hljs-attr', 'hljs-property', 'hljs-name', 'hljs-tag', 'hljs-selector-tag'])
+/** Lenguajes de texto (sin «llamadas» ni operadores). */
+const PROSE = new Set(['markdown', 'plaintext', 'text', 'latex', 'diff', 'csv'])
+
+const TOKEN = /([A-Za-z_$][\w$]*)(?=\s*\()|\.([A-Za-z_$][\w$]*)|(=>|[=!<>]=?=?|&&|\|\||[+\-*/%^~?:|&]=?)|([{}()[\];,.])/g
+
+const span = (cls: string[], value: string): HastElement => ({
+  type: 'element',
+  tagName: 'span',
+  properties: { className: cls },
+  children: [{ type: 'text', value }],
+})
+
+function enrichText(value: string): HastNode[] {
+  const out: HastNode[] = []
+  let last = 0
+  for (const m of value.matchAll(TOKEN)) {
+    const at = m.index ?? 0
+    if (at > last) out.push({ type: 'text', value: value.slice(last, at) })
+    if (m[1]) out.push(span(['hljs-title', 'function_', 'is-call'], m[1]))
+    else if (m[2]) {
+      out.push(span(['hljs-punctuation'], '.'))
+      out.push(span(['hljs-property'], m[2]))
+    } else if (m[3]) out.push(span(['hljs-operator'], m[3]))
+    else out.push(span(['hljs-punctuation'], m[4]))
+    last = at + m[0].length
+  }
+  if (last === 0) return [{ type: 'text', value }]
+  if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
+  return out
+}
+
+function enrich(nodes: HastNode[]): HastNode[] {
+  return nodes.flatMap((n) => {
+    if (n.type === 'text') return enrichText((n as HastText).value)
+    if (n.type === 'element') {
+      const el = n as HastElement
+      if ((el.properties.className ?? []).some((c) => OPAQUE.has(c))) return [el]
+      return [{ ...el, children: enrich(el.children) }]
+    }
+    return [n]
+  })
+}
+
+const enriched = <T extends HastRoot>(tree: T, language: string | undefined): T =>
+  language && PROSE.has(language) ? tree : { ...tree, children: enrich(tree.children) }
+
+export const lowlight: typeof base = {
+  ...base,
+  highlight: ((language: string, value: string, options?: unknown) =>
+    enriched(base.highlight(language, value, options as never) as unknown as HastRoot, base.registered(language) ? language : undefined)) as unknown as typeof base.highlight,
+  highlightAuto: ((value: string, options?: unknown) => {
+    const tree = base.highlightAuto(value, options as never) as unknown as HastRoot & { data?: { language?: string } }
+    return enriched(tree, tree.data?.language)
+  }) as unknown as typeof base.highlightAuto,
+}
 
 /** Nombres visibles (los que no están aquí se muestran tal cual). */
 const NAMES: Record<string, string> = {

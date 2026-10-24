@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorEvents } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import { LayoutGrid, ListPlus, Smile, TextQuote } from 'lucide-react'
+import { FileText, ImagePlus, LayoutGrid, TextQuote } from 'lucide-react'
 import {
   baseName,
   fileKind,
@@ -13,6 +13,7 @@ import {
   resolveWiki,
   parseMarkdown,
   serializeMarkdown,
+  type IngestResult,
   type MarkdownSource,
   type OnyxDoc,
   type PropType,
@@ -26,6 +27,7 @@ import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
 import { editorActions } from '../editorActions'
 import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
+import { codeEditingLabels } from '../codeEditing'
 import type { CalloutType } from '../callouts'
 import type { AiBridge } from '../ai'
 import type { QueryActions } from '../queryData'
@@ -38,6 +40,7 @@ import { LinkHoverPreview } from './LinkPreview'
 import { PageOutline } from './PageOutline'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
 import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
+import { COVER_KEY, COVER_Y_KEY, CoverPicker, PageCover, coverPath } from './PageCover'
 
 /** Documento ProseMirror (inmutable). */
 type PMNode = Editor['state']['doc']
@@ -129,6 +132,20 @@ function pastedName(file: File, prefix: string): string {
 }
 
 /**
+ * Rutas de archivos locales en un texto pegado o soltado: líneas `file://…`
+ * o rutas absolutas (`/home/…`, `C:\…`). Si alguna línea no lo es, nada.
+ */
+export function localPaths(text: string): string[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+  if (lines.length === 0 || lines.length > 20) return []
+  const ok = lines.every((l) => /^file:\/\//i.test(l) || /^\/[^\s/][^\n]*\.[A-Za-z0-9]{1,8}$/.test(l) || /^[A-Za-z]:\\[^\n]*\.[A-Za-z0-9]{1,8}$/.test(l))
+  return ok ? lines : []
+}
+
+/**
  * Editor WYSIWYG de la nota: el Markdown es un detalle de almacenamiento.
  * El usuario nunca ve `#` ni `**`; esos "metadatos" solo afectan al render.
  * Al guardar se aplica diff mínimo: solo cambian en disco los bloques editados.
@@ -161,6 +178,9 @@ export function NoteEditor(props: Props) {
   const [asMarkdown, setAsMarkdown] = useState(false)
   const [addingProp, setAddingProp] = useState(false)
   const [iconAnchor, setIconAnchor] = useState<DOMRect | null>(null)
+  /** Selector de portada abierto (junto a este rectángulo) */
+  const [coverAnchor, setCoverAnchor] = useState<DOMRect | null>(null)
+  const headerRef = useRef<HTMLDivElement>(null)
 
   /** Una página «Sin título» (o «Sin título 2»…) se ve con el título vacío, como en Notion. */
   const untitled = t(lang, 'note.untitled')
@@ -278,25 +298,57 @@ export function NoteEditor(props: Props) {
 
   // ── adjuntos ──────────────────────────────────────────────────────────
 
+  /** Inserta la referencia a un adjunto ya guardado en el proyecto. */
+  const insertIngested = useCallback(
+    (editor: Editor, res: IngestResult, at?: { from: number; to: number }) => {
+      const rel = relativeTo(path, res.asset.path)
+      const kind = fileKind(res.asset.path)
+      let chain = editor.chain().focus()
+      if (at) chain = chain.deleteRange({ from: at.from, to: at.to })
+      if (kind === 'file') {
+        chain.insertContent({ type: 'text', text: res.asset.name, marks: [{ type: 'link', attrs: { href: rel } }] }).run()
+      } else {
+        chain.insertContent({ type: 'image', attrs: { src: rel, alt: res.asset.name, title: null } }).run()
+      }
+    },
+    [path],
+  )
+
+  /**
+   * Archivos del equipo por su ruta (arrastrados desde el explorador llegan
+   * como `file://…`; pegados, como ruta): se copian al proyecto. Devuelve
+   * false si ninguno era un archivo.
+   */
+  const insertPaths = useCallback(
+    async (editor: Editor, paths: string[], at?: { from: number; to: number }) => {
+      let any = false
+      for (const p of paths) {
+        try {
+          const res = await api.ingestPath(p)
+          insertIngested(editor, res, any ? undefined : at)
+          any = true
+        } catch (e) {
+          console.warn('onyx: no se pudo adjuntar', p, e)
+        }
+      }
+      if (any) onAssetRenamed([])
+      return any
+    },
+    [insertIngested, onAssetRenamed],
+  )
+
   /** Ingresa un archivo al vault e inserta su referencia (Markdown estándar, ruta relativa). */
   const insertAssetFile = useCallback(
     async (editor: Editor, file: File, at?: { from: number; to: number }) => {
       try {
         const res = await api.ingestAsset(file, pastedName(file, tr('asset.pasted')))
-        const rel = relativeTo(path, res.asset.path)
-        const kind = fileKind(res.asset.path)
-        let chain = editor.chain().focus()
-        if (at) chain = chain.deleteRange({ from: at.from, to: at.to })
-        if (kind === 'file') {
-          chain.insertContent({ type: 'text', text: res.asset.name, marks: [{ type: 'link', attrs: { href: rel } }] }).run()
-        } else {
-          chain.insertContent({ type: 'image', attrs: { src: rel, alt: res.asset.name, title: null } }).run()
-        }
+        insertIngested(editor, res, at)
+        onAssetRenamed([])
       } catch (e) {
         console.error('onyx: error al ingresar adjunto', e)
       }
     },
-    [path, tr],
+    [tr, insertIngested, onAssetRenamed],
   )
 
   /** `/página`: crea la subpágina, deja su enlace aquí y la abre (como Notion). */
@@ -400,6 +452,15 @@ export function NoteEditor(props: Props) {
           return true
         }
         const text = data.getData('text/plain')
+        // una ruta de archivo del equipo (copiada en el explorador): el archivo
+        const paths = localPaths(data.getData('text/uri-list') || text)
+        if (paths.length && !view.state.selection.$from.parent.type.spec.code) {
+          const at = { from: view.state.selection.from, to: view.state.selection.to }
+          void insertPaths(ed, paths, at).then((ok) => {
+            if (!ok) ed.chain().focus().insertContent(text).run()
+          })
+          return true
+        }
         const url = text.trim()
         if (WEB_URL.test(url) && !view.state.selection.$from.parent.type.spec.code) {
           const { selection } = view.state
@@ -432,8 +493,16 @@ export function NoteEditor(props: Props) {
       handleDrop: (view, event) => {
         const dropped = event.dataTransfer?.files
         const ed = editorRef.current
-        if (!dropped || dropped.length === 0 || !ed) return false
+        if (!ed) return false
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        if (!dropped || dropped.length === 0) {
+          // del explorador de archivos llega la ruta (`file://…`), no el archivo
+          const paths = localPaths(event.dataTransfer?.getData('text/uri-list') ?? '')
+          if (paths.length === 0) return false
+          event.preventDefault()
+          void insertPaths(ed, paths, coords ? { from: coords.pos, to: coords.pos } : undefined)
+          return true
+        }
         for (const file of Array.from(dropped)) {
           void insertAssetFile(ed, file, coords ? { from: coords.pos, to: coords.pos } : undefined)
         }
@@ -757,6 +826,39 @@ export function NoteEditor(props: Props) {
     onIconChange(icon)
   }
 
+  // ── portada ───────────────────────────────────────────────────────────
+  const cover = typeof frontmatter[COVER_KEY] === 'string' && (frontmatter[COVER_KEY] as string).trim() ? (frontmatter[COVER_KEY] as string) : null
+  const coverYRaw = Number(frontmatter[COVER_Y_KEY])
+  const coverY = Number.isFinite(coverYRaw) ? Math.min(1, Math.max(0, coverYRaw)) : 0.5
+  /** Cambia (o quita) la portada; la imagen anterior se borra si ya nadie la usa. */
+  const setCover = useCallback(
+    async (value: string | null) => {
+      const old = typeof disk.current.frontmatter === 'object' && disk.current.frontmatter
+        ? ((disk.current.frontmatter as Record<string, unknown>)[COVER_KEY] as string | undefined)
+        : undefined
+      const next: Record<string, unknown> = { ...(disk.current.frontmatter as Record<string, unknown>) }
+      if (value) next[COVER_KEY] = value
+      else {
+        delete next[COVER_KEY]
+        delete next[COVER_Y_KEY]
+      }
+      changeProps(next)
+      await flushNow()
+      const oldPath = typeof old === 'string' ? coverPath(old) : null
+      if (oldPath && oldPath !== value && oldPath.startsWith('_onyx/covers/')) void api.coverRelease(oldPath).catch(() => {})
+    },
+    [changeProps, flushNow],
+  )
+  const openCover = useCallback(() => {
+    // bajo la portada (si hay) o sobre el título
+    const band = wrapRef.current?.querySelector('.page-cover')?.getBoundingClientRect()
+    const r = headerRef.current?.getBoundingClientRect()
+    if (band) setCoverAnchor(new DOMRect(Math.max(band.left, band.right - 600), band.bottom - 4, 1, 1))
+    else if (r) setCoverAnchor(new DOMRect(r.left + 40, r.top + 30, 1, 1))
+  }, [])
+  editorActions.openCover = openCover
+  editorActions.addProperty = () => setAddingProp(true)
+
   editorActions.openTag = onOpenTag
   editorActions.insertFile = (vaultPath) => {
     const ed = editorRef.current
@@ -771,6 +873,8 @@ export function NoteEditor(props: Props) {
   }
 
   const customIcons = useMemo(() => files.filter((f) => f.startsWith('_onyx/icons/')), [files])
+
+  codeEditingLabels.deleteHint = tr('code.deleteHint')
 
   // fuente del autocompletado de [[ (una sola nota abierta a la vez)
   linkSource.files = files
@@ -800,16 +904,20 @@ export function NoteEditor(props: Props) {
     <EditorEnvContext.Provider value={env}>
       <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
         <div className="editor-content">
-          <div className={`page-header ${pageIcon ? 'has-icon' : ''}`}>
+          {cover && !kanban ? (
+            <PageCover
+              value={cover}
+              y={coverY}
+              onPick={() => (coverAnchor ? setCoverAnchor(null) : openCover())}
+              onPosition={(y) => changeProps({ ...(disk.current.frontmatter as Record<string, unknown>), [COVER_Y_KEY]: y })}
+              tr={tr}
+            />
+          ) : null}
+          <div ref={headerRef} className={`page-header ${cover && !kanban ? 'has-cover' : ''}`}>
             <div className="page-hover-actions">
-              {!pageIcon ? (
-                <button type="button" onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}>
-                  <Smile size={15} /> {tr('icon.add')}
-                </button>
-              ) : null}
-              {!isKanban(frontmatter) && !hasProps && !addingProp ? (
-                <button type="button" onClick={() => setAddingProp(true)} title={tr('props.explain')}>
-                  <ListPlus size={15} /> {tr('props.add')}
+              {!cover && !isKanban(frontmatter) ? (
+                <button type="button" data-popover-toggle onClick={() => (coverAnchor ? setCoverAnchor(null) : openCover())}>
+                  <ImagePlus size={15} /> {tr('cover.add')}
                 </button>
               ) : null}
               {isKanban(frontmatter) ? (
@@ -820,34 +928,32 @@ export function NoteEditor(props: Props) {
               ) : null}
             </div>
             <div className="page-title-row">
-            {/* el icono, junto al título (como el de una carpeta en el explorador) */}
-            {pageIcon ? (
+              {/* el icono, junto al título; sin uno propio, el de página (un clic lo cambia) */}
               <button
                 type="button"
-                className="page-icon"
+                className={`page-icon ${pageIcon ? '' : 'is-default'}`}
                 title={tr('icon.change')}
                 onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}
               >
-                <PageGlyph icon={pageIcon} size={40} strokeWidth={1.6} />
+                <PageGlyph icon={pageIcon} fallback={FileText} size={40} strokeWidth={1.5} />
               </button>
-            ) : null}
-            <input
-              ref={titleRef}
-              className="note-title-input"
-              type="text"
-              placeholder={tr('note.untitled')}
-              value={titleInput}
-              onChange={(e) => setTitleInput(e.target.value)}
-              onBlur={() => void commitTitle()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  editor?.commands.focus('start')
-                }
-                if (e.key === 'Escape') setTitleInput(shownTitle(path))
-              }}
-              aria-label={tr('note.untitled')}
-            />
+              <input
+                ref={titleRef}
+                className="note-title-input"
+                type="text"
+                placeholder={tr('note.untitled')}
+                value={titleInput}
+                onChange={(e) => setTitleInput(e.target.value)}
+                onBlur={() => void commitTitle()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    editor?.commands.focus('start')
+                  }
+                  if (e.key === 'Escape') setTitleInput(shownTitle(path))
+                }}
+                aria-label={tr('note.untitled')}
+              />
             </div>
             {titleError ? <p className="note-duplicate">{titleError}</p> : null}
             {isKanban(frontmatter) ? null : (
@@ -862,7 +968,7 @@ export function NoteEditor(props: Props) {
               />
             )}
           </div>
-          {kanban ? <KanbanView body={kanbanBody} onChange={writeKanban} onOpenLink={onOpenLink} tr={tr} /> : null}
+          {kanban ? <KanbanView body={kanbanBody} onChange={writeKanban} onOpenLink={onOpenLink} storageKey={path} tr={tr} /> : null}
           <div style={kanban ? { display: 'none' } : undefined}>
             <EditorContent editor={editor} />
           </div>
@@ -899,11 +1005,21 @@ export function NoteEditor(props: Props) {
             current={pageIcon}
             customIcons={customIcons}
             onUpload={onUploadIcon}
-            onPick={(icon) => {
+            onPick={(icon, stay) => {
               setPageIcon(icon)
-              if (!icon || icon.icon !== pageIcon?.icon) setIconAnchor(null)
+              if (!stay) setIconAnchor(null)
             }}
             onClose={() => setIconAnchor(null)}
+            tr={tr}
+          />
+        ) : null}
+        {coverAnchor ? (
+          <CoverPicker
+            anchor={coverAnchor}
+            hasCover={!!cover}
+            onPick={(v) => void setCover(v)}
+            onClose={() => setCoverAnchor(null)}
+            lang={lang}
             tr={tr}
           />
         ) : null}

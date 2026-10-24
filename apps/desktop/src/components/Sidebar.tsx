@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Calendar as CalendarIcon,
   CalendarDays,
@@ -9,12 +10,12 @@ import {
   CornerLeftUp,
   FilePlus2,
   FileText,
-  Folder,
-  FolderOpen,
+  FileType2,
   Hash,
   History,
   House,
   KanbanSquare,
+  LayoutGrid,
   LayoutTemplate,
   ListChecks,
   MoreHorizontal,
@@ -46,6 +47,7 @@ import { PageGlyph, type PageIconData } from '../icons'
 import type { SyncController } from '../useSync'
 import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
+import { useOutsideClose } from './popover'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
 
@@ -63,8 +65,6 @@ interface Props {
   icons: ReadonlyMap<string, PageIconData>
   folderIcons: Readonly<Record<string, IconChoice>>
   selected: string | null
-  /** Carpeta abierta (vista de carpeta) */
-  selectedFolder: string | null
   view: MainView
   onSelect: (path: string) => void
   onOpenFolder: (folder: string) => void
@@ -75,6 +75,8 @@ interface Props {
   onDelete: (node: PageNode) => void
   /** Renombra en la propia línea; false si no se pudo (nombre ocupado) */
   onRenamePage: (path: string, title: string) => Promise<boolean>
+  /** Igual, para una carpeta sin página */
+  onRenameFolder: (folder: string, name: string) => Promise<boolean>
   /** Ruta de una página recién creada: se renombra en su línea */
   renameRequest: string | null
   onRenameRequestDone: () => void
@@ -89,13 +91,13 @@ interface Props {
   /** Secciones propias y nombre de la sección por defecto */
   sections: SidebarSection[]
   pagesName: string | null
-  onSaveSections: (sections: SidebarSection[], pagesName?: string | null) => void
+  /** Lugar de «Páginas» entre las secciones (null = al final) */
+  pagesAt: number | null
+  onSaveSections: (sections: SidebarSection[], pages?: { name?: string | null; at?: number | null }) => void
   /** Soltar una página sobre una sección (null = «Páginas») */
   onDropToSection: (path: string, section: string | null) => void
   /** Abre la papelera */
   onTrash: () => void
-  /** Rutas con cambios sin guardar (para el circulito) */
-  dirtyPaths: Set<string>
   vaultRoot: string
   sidebar: SidebarConfig
   onSearch: () => void
@@ -116,6 +118,8 @@ interface Props {
 }
 
 const DRAG_TYPE = 'application/x-onyx-page'
+/** Arrastrar una sección (para reordenarlas) */
+const SECTION_DRAG = 'application/x-onyx-section'
 const nodeId = (n: PageNode) => n.path ?? `dir:${n.folder}`
 
 function load(key: string, fallback: string[]): Set<string> {
@@ -143,10 +147,10 @@ const countPages = (nodes: PageNode[]): number => nodes.reduce((n, c) => n + (c.
 const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 export function Sidebar(props: Props) {
-  const { projectName, projectIcon, project, tree, icons, folderIcons, selected, selectedFolder, view } = props
-  const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, renameRequest, onRenameRequestDone } = props
-  const { onHistory, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName } = props
-  const { onSaveSections, onDropToSection, onTrash, dirtyPaths, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
+  const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
+  const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
+  const { onHistory, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
+  const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
   const sectionsKey = `onyx.sections:${vaultRoot}`
@@ -156,6 +160,8 @@ export function Sidebar(props: Props) {
   const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; id: string | null } | null>(null)
   const [newMenu, setNewMenu] = useState<DOMRect | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  /** Sección sobre la que se arrastra otra (y de qué lado caería) */
+  const [sectionDrop, setSectionDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null)
   /** Línea (o sección) que se está renombrando en su sitio */
   const [editing, setEditing] = useState<{ id: string; value: string; error?: boolean } | null>(null)
   /** Calendario abierto: posición (flota a la derecha de la barra lateral) */
@@ -163,6 +169,7 @@ export function Sidebar(props: Props) {
   const calendarOpen = calendarAt !== null
   const setCalendarOpen = (open: boolean) => setCalendarAt(open ? calendarAt : null)
   const calendarRef = useRef<HTMLDivElement>(null)
+  const calendarPopRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => save(treeKey, expanded), [treeKey, expanded])
   useEffect(() => save(sectionsKey, collapsedSections), [sectionsKey, collapsedSections])
@@ -184,10 +191,11 @@ export function Sidebar(props: Props) {
 
   // Página recién creada: se escribe su nombre en su línea (sin abrirla)
   useEffect(() => {
-    if (!renameRequest || !findNode(tree, renameRequest)) return
+    const target = renameRequest ? findNode(tree, renameRequest) : null
+    if (!renameRequest || !target) return
     const need = ancestorsOf(tree, renameRequest).filter((f) => !expanded.has(f))
     if (need.length) setExpanded((prev) => new Set([...prev, ...need]))
-    setEditing({ id: renameRequest, value: '' })
+    setEditing({ id: renameRequest, value: target.name })
     onRenameRequestDone()
     // solo cuando llega la petición (y el árbol ya tiene la página)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -200,20 +208,30 @@ export function Sidebar(props: Props) {
       setMenu(null)
       setSectionMenu(null)
     }
+    // en captura: la zona de arrastre de la ventana no deja pasar el evento
+    const down = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest('.context-menu')) close()
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('pointerdown', down, true)
     window.addEventListener('click', close)
+    window.addEventListener('keydown', esc)
     window.addEventListener('blur', close)
     return () => {
+      window.removeEventListener('pointerdown', down, true)
       window.removeEventListener('click', close)
+      window.removeEventListener('keydown', esc)
       window.removeEventListener('blur', close)
     }
   }, [menu, sectionMenu])
   useEffect(() => {
     if (!calendarOpen) return
     const close = (e: MouseEvent) => {
-      if (!calendarRef.current?.contains(e.target as Node)) setCalendarOpen(false)
+      const t = e.target as Node
+      if (!calendarRef.current?.contains(t) && !calendarPopRef.current?.contains(t)) setCalendarOpen(false)
     }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('pointerdown', close, true)
+    return () => window.removeEventListener('pointerdown', close, true)
   }, [calendarOpen])
 
   const toggle = (folder: string) =>
@@ -262,9 +280,7 @@ export function Sidebar(props: Props) {
     return walk(tree)
   }
 
-  const startRename = (node: PageNode) => {
-    if (node.path) setEditing({ id: node.path, value: node.name })
-  }
+  const startRename = (node: PageNode) => setEditing({ id: nodeId(node), value: node.name })
 
   const commitRename = async () => {
     if (!editing) return
@@ -273,16 +289,16 @@ export function Sidebar(props: Props) {
       const id = editing.id.slice('section:'.length)
       setEditing(null)
       if (!value) return
-      if (id === 'pages') onSaveSections(sections, value)
+      if (id === 'pages') onSaveSections(sections, { name: value })
       else onSaveSections(sections.map((s) => (s.id === id ? { ...s, name: value } : s)))
       return
     }
     const node = nodeById(editing.id)
-    if (!node?.path || !value || value === node.name) {
+    if (!node || !value || value === node.name) {
       setEditing(null)
       return
     }
-    const ok = await onRenamePage(node.path, value)
+    const ok = node.path ? await onRenamePage(node.path, value) : node.folder ? await onRenameFolder(node.folder, value) : false
     if (ok) setEditing(null)
     else setEditing({ ...editing, error: true })
   }
@@ -298,13 +314,12 @@ export function Sidebar(props: Props) {
     if (e.key === 'Delete') {
       e.preventDefault()
       onDelete(node)
-    } else if (e.key === 'F2' && node.path) {
+    } else if (e.key === 'F2') {
       e.preventDefault()
       startRename(node)
     } else if (e.key === 'Enter' && e.target === row) {
       e.preventDefault()
-      if (node.path) onSelect(node.path)
-      else if (node.folder) onOpenFolder(node.folder)
+      openNode(node)
     } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && node.folder && node.children.length) {
       const open = expanded.has(node.folder)
       if ((e.key === 'ArrowRight') !== open) toggle(node.folder)
@@ -316,30 +331,41 @@ export function Sidebar(props: Props) {
     }
   }
 
+  /** Abre lo que hay en la línea: la página (una carpeta sin página estrena la suya). */
+  const openNode = (node: PageNode) => {
+    if (node.path) onSelect(node.path)
+    else if (node.folder) onOpenFolder(node.folder)
+  }
+
   const renderNode = (node: PageNode, depth: number): ReactNode => {
     const id = nodeId(node)
-    const isFolder = !node.path
     const open = node.folder ? expanded.has(node.folder) : false
     const hasChildren = node.children.length > 0
-    const active =
-      (view === 'note' && node.path !== null && node.path === selected) ||
-      (view === 'folder' && isFolder && node.folder === selectedFolder)
-    const folderOf = (p: string) => p.replace(/\.(md|base)$/i, '')
+    const active = view === 'note' && node.path !== null && node.path === selected
+    const folderOf = (p: string) => p.replace(/\.(md|base|pdf)$/i, '')
     const icon = node.path ? icons.get(node.path) : node.folder ? folderIcons[node.folder] : undefined
-    const Fallback = isFolder ? (open ? FolderOpen : Folder) : node.path && /\.base$/i.test(node.path) ? Table2 : FileText
+    const Fallback = node.path && /\.base$/i.test(node.path) ? Table2 : node.path && /\.pdf$/i.test(node.path) ? FileType2 : FileText
     const isEditing = editing?.id === id
-    const chevron = open ? <ChevronDown size={14} /> : <ChevronRight size={14} />
+    const iconTarget: IconTarget | null =
+      node.path && /\.md$/i.test(node.path) ? { kind: 'page', path: node.path } : !node.path && node.folder ? { kind: 'folder', path: node.folder } : null
     return (
       <div key={id} className="tree-branch" role="treeitem" aria-expanded={hasChildren ? open : undefined}>
         <div
-          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${hasChildren ? 'has-children' : ''} ${isFolder ? 'is-folder' : ''}`}
-          style={{ paddingLeft: 6 + depth * 14 }}
+          className={`tree-row ${active ? 'is-active' : ''} ${dropTarget === id ? 'is-drop' : ''} ${hasChildren ? 'has-children' : ''}`}
+          style={{ paddingLeft: 4 + depth * 14 }}
           data-node={id}
           tabIndex={-1}
           draggable={node.path !== null && !isEditing}
-          // clic en el hueco de la línea: la elige (F2 renombra, Supr borra)
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) e.currentTarget.focus()
+          // un clic en cualquier parte de la línea abre la página (y la deja
+          // elegida: F2 la renombra, Supr la borra)
+          onClick={(e) => {
+            if (isEditing || (e.target as HTMLElement).closest('.tree-actions, .tree-glyph-btn, .tree-chevron-btn')) return
+            e.currentTarget.focus()
+            openNode(node)
+          }}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('.tree-actions, .tree-glyph-btn, .tree-chevron-btn')) return
+            startRename(node)
           }}
           onDragStart={(e) => {
             if (!node.path) return
@@ -360,33 +386,28 @@ export function Sidebar(props: Props) {
             setMenu({ x: e.clientX, y: e.clientY, node })
           }}
         >
-          {/* las carpetas llevan siempre su flecha: así se distinguen de las páginas */}
-          {isFolder ? (
-            <button
-              type="button"
-              className="tree-folder-chevron"
-              tabIndex={-1}
-              onClick={() => node.folder && toggle(node.folder)}
-              aria-label={open ? tr('tree.collapse') : tr('tree.expand')}
-            >
-              {chevron}
-            </button>
-          ) : null}
           <button
             type="button"
-            className="tree-toggle"
+            className={`tree-chevron-btn ${hasChildren ? '' : 'is-empty'}`}
             tabIndex={-1}
-            onClick={() => {
-              if (hasChildren && node.folder && !isFolder) toggle(node.folder)
-              else if (node.path) onSelect(node.path)
-              else if (node.folder) onOpenFolder(node.folder)
-            }}
-            aria-label={hasChildren && !isFolder ? (open ? tr('tree.collapse') : tr('tree.expand')) : undefined}
+            onClick={() => hasChildren && node.folder && toggle(node.folder)}
+            aria-label={hasChildren ? (open ? tr('tree.collapse') : tr('tree.expand')) : undefined}
+            aria-hidden={!hasChildren}
           >
-            <span className="tree-glyph">
-              <PageGlyph icon={icon} fallback={Fallback} size={16} />
-            </span>
-            {hasChildren && !isFolder ? <span className="tree-chevron">{chevron}</span> : null}
+            {hasChildren ? open ? <ChevronDown size={14} /> : <ChevronRight size={14} /> : null}
+          </button>
+          {/* el icono: un clic abre el selector de iconos */}
+          <button
+            type="button"
+            className="tree-glyph-btn"
+            tabIndex={-1}
+            title={iconTarget ? tr('icon.change') : undefined}
+            onClick={(e) => {
+              if (iconTarget) onPickIcon(iconTarget, e.currentTarget.getBoundingClientRect())
+              else openNode(node)
+            }}
+          >
+            <PageGlyph icon={icon} fallback={Fallback} size={16} />
           </button>
           {isEditing ? (
             <input
@@ -404,20 +425,9 @@ export function Sidebar(props: Props) {
               }}
             />
           ) : (
-            <button
-              type="button"
-              className="tree-title"
-              onClick={() => {
-                if (node.path) onSelect(node.path)
-                else if (node.folder) {
-                  if (!open) toggle(node.folder)
-                  onOpenFolder(node.folder)
-                }
-              }}
-            >
+            <span className="tree-title">
               <span className="tree-name">{node.name}</span>
-              {dirtyPaths.has(node.path ?? '') ? <span className="dirty-dot" title={tr('status.dirty')} /> : null}
-            </button>
+            </span>
           )}
           <span className="tree-actions">
             <button
@@ -474,6 +484,25 @@ export function Sidebar(props: Props) {
     return out
   }, [sections, tree])
 
+  /** Orden de los bloques: las secciones propias con «Páginas» en su sitio. */
+  const blockOrder = useMemo(() => {
+    const ids = sections.map((x) => x.id)
+    ids.splice(Math.min(pagesAt ?? ids.length, ids.length), 0, 'pages')
+    return ids
+  }, [sections, pagesAt])
+
+  const reorderSections = (moving: string, target: string, side: 'before' | 'after') => {
+    if (moving === target) return
+    const order = blockOrder.filter((x) => x !== moving)
+    const at = order.indexOf(target) + (side === 'after' ? 1 : 0)
+    order.splice(at, 0, moving)
+    const byId = new Map(sections.map((x) => [x.id, x]))
+    onSaveSections(
+      order.filter((x) => x !== 'pages').map((x) => byId.get(x)!),
+      { at: order.indexOf('pages') },
+    )
+  }
+
   const navItem = (icon: ReactNode, label: string, onClick: () => void, active = false, extra?: ReactNode) => (
     <button type="button" className={`sb-item ${active ? 'is-active' : ''}`} onClick={onClick}>
       <span className="sb-item-icon">{icon}</span>
@@ -486,10 +515,43 @@ export function Sidebar(props: Props) {
     const collapsed = collapsedSections.has(id)
     const editingThis = editing?.id === `section:${id}`
     const sectionId = id === 'pages' ? null : id
+    const reorderable = opts.editable && !editingThis
     return (
       <div
-        className={`sb-section ${dropTarget === `section:${id}` ? 'is-drop' : ''}`}
-        {...(opts.drop ?? {})}
+        className={`sb-section ${dropTarget === `section:${id}` ? 'is-drop' : ''} ${sectionDrop?.id === id ? `is-section-drop-${sectionDrop.side}` : ''}`}
+        draggable={reorderable}
+        onDragStart={
+          reorderable
+            ? (e) => {
+                e.dataTransfer.setData(SECTION_DRAG, id)
+                e.dataTransfer.effectAllowed = 'move'
+              }
+            : undefined
+        }
+        onDragOver={(e) => {
+          if (reorderable && e.dataTransfer.types.includes(SECTION_DRAG)) {
+            e.preventDefault()
+            const r = e.currentTarget.getBoundingClientRect()
+            setSectionDrop({ id, side: e.clientY < r.top + r.height / 2 ? 'before' : 'after' })
+            return
+          }
+          opts.drop?.onDragOver(e)
+        }}
+        onDragLeave={() => {
+          setSectionDrop((d) => (d?.id === id ? null : d))
+          opts.drop?.onDragLeave()
+        }}
+        onDrop={(e) => {
+          const moving = e.dataTransfer.getData(SECTION_DRAG)
+          if (moving) {
+            e.preventDefault()
+            const side = sectionDrop?.side ?? 'before'
+            setSectionDrop(null)
+            reorderSections(moving, id, side)
+            return
+          }
+          opts.drop?.onDrop(e)
+        }}
         onContextMenu={
           opts.editable
             ? (e) => {
@@ -575,7 +637,7 @@ export function Sidebar(props: Props) {
     )
   }
 
-  const newMenuRef = useOutsideCloseWhen(newMenu !== null, () => setNewMenu(null))
+  const newMenuRef = useOutsideClose<HTMLDivElement>(() => setNewMenu(null), newMenu !== null)
   const addSection = () => {
     const id = newSectionId()
     onSaveSections([...sections, { id, name: tr('section.untitled'), items: [] }])
@@ -590,6 +652,9 @@ export function Sidebar(props: Props) {
   return (
     <aside className="sidebar" aria-label={tr('sidebar.label')}>
       <header className="sb-top" data-tauri-drag-region>
+        <button type="button" className="sb-icon-btn sb-projects" onClick={project.onCloseProject} title={tr('project.all')}>
+          <LayoutGrid size={16} />
+        </button>
         <ProjectSwitcher name={projectName} icon={projectIcon} actions={project} tr={tr} />
         <button type="button" className="sb-icon-btn sb-collapse" onClick={onCollapse} title={tr('sidebar.collapse')}>
           <ChevronsLeft size={18} />
@@ -604,7 +669,7 @@ export function Sidebar(props: Props) {
           <SquarePen size={17} />
         </button>
       </header>
-      {newMenu ? (
+      {newMenu ? createPortal(
         <div ref={newMenuRef} className="context-menu" style={{ top: newMenu.bottom + 6, left: Math.max(8, newMenu.right - 240) }} role="menu">
           <button role="menuitem" onClick={pick(() => onNew(''))}>
             <FilePlus2 size={15} /> {tr('sidebar.new')}
@@ -623,7 +688,8 @@ export function Sidebar(props: Props) {
           <button role="menuitem" onClick={pick(() => onNewKind('template'))}>
             <LayoutTemplate size={15} /> {tr('cmd.newFromTemplate')}
           </button>
-        </div>
+        </div>,
+        document.body,
       ) : null}
 
       <button type="button" className="sb-search" onClick={onSearch}>
@@ -660,11 +726,14 @@ export function Sidebar(props: Props) {
                 >
                   <CalendarIcon size={16} />
                 </button>
-                {calendarAt ? (
-                  <div className="sb-popover" style={calendarAt}>
-                    {calendar(() => setCalendarOpen(false))}
-                  </div>
-                ) : null}
+                {calendarAt
+                  ? createPortal(
+                      <div ref={calendarPopRef} className="sb-popover" style={calendarAt}>
+                        {calendar(() => setCalendarOpen(false))}
+                      </div>,
+                      document.body,
+                    )
+                  : null}
               </span>
             ) : null}
             {sidebar.tasks ? (
@@ -693,7 +762,27 @@ export function Sidebar(props: Props) {
         </div>
       </nav>
 
-      <div className="sb-scroll">
+      <div
+        className={`sb-scroll ${dropTarget === 'root' ? 'is-drop-root' : ''}`}
+        // soltar una página en un hueco (fuera de las líneas): pasa al primer nivel
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(DRAG_TYPE) || (e.target as HTMLElement).closest('.tree-row, .sb-section')) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          setDropTarget('root')
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget((t) => (t === 'root' ? null : t))
+        }}
+        onDrop={(e) => {
+          if ((e.target as HTMLElement).closest('.tree-row, .sb-section')) return
+          const path = e.dataTransfer.getData(DRAG_TYPE)
+          setDropTarget(null)
+          if (!path) return
+          e.preventDefault()
+          if (path.includes('/')) onMovePage(path, '')
+        }}
+      >
         {favoriteNodes.length > 0 ? (
           <div className="sb-block">
             {sectionHeader('favorites', tr('sidebar.favorites'))}
@@ -705,8 +794,11 @@ export function Sidebar(props: Props) {
           </div>
         ) : null}
 
-        {sections.map((s) => sectionBlock(s.id, s.name, bySection.get(s.id) ?? []))}
-        {sectionBlock('pages', pagesName || tr('sidebar.pages'), bySection.get('pages') ?? [])}
+        {blockOrder.map((id) =>
+          id === 'pages'
+            ? sectionBlock('pages', pagesName || tr('sidebar.pages'), bySection.get('pages') ?? [])
+            : sectionBlock(id, sections.find((x) => x.id === id)?.name ?? '', bySection.get(id) ?? []),
+        )}
 
         {sidebar.tags && tagRows.length > 0 ? (
           <div className="sb-block">
@@ -731,6 +823,7 @@ export function Sidebar(props: Props) {
             ) : null}
           </div>
         ) : null}
+        <div className="sb-drop-space">{dropTarget === 'root' ? tr('tree.dropRoot') : null}</div>
       </div>
 
       <footer className="sb-bottom">
@@ -739,7 +832,7 @@ export function Sidebar(props: Props) {
         {navItem(<Settings size={16} />, tr('settings.title'), onSettings)}
       </footer>
 
-      {sectionMenu ? (
+      {sectionMenu ? createPortal(
         <div className="context-menu" style={{ left: sectionMenu.x, top: sectionMenu.y }} role="menu">
           <button
             role="menuitem"
@@ -770,11 +863,12 @@ export function Sidebar(props: Props) {
               </button>
             </>
           ) : null}
-        </div>
+        </div>,
+        document.body,
       ) : null}
 
-      {menu && menuNode ? (
-        <div className="context-menu" style={{ left: menu.x, top: menu.y }} role="menu">
+      {menu && menuNode ? createPortal(
+        <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 380) }} role="menu">
           <button role="menuitem" onClick={() => onNew(dropFolder(menuNode, tree))}>
             <Plus size={15} /> {tr('tree.addChild')}
           </button>
@@ -822,33 +916,11 @@ export function Sidebar(props: Props) {
             <Trash2 size={15} /> {tr('menu.delete')}
             <kbd>Supr</kbd>
           </button>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </aside>
   )
-}
-
-/** Cierra un menú abierto con clic fuera o Esc (solo mientras `active`). */
-function useOutsideCloseWhen(active: boolean, onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose)
-  close.current = onClose
-  useEffect(() => {
-    if (!active) return
-    const down = (e: MouseEvent) => {
-      const t = e.target as HTMLElement
-      if (ref.current?.contains(t) || t.closest('[data-popover-toggle]')) return
-      close.current()
-    }
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
-    window.addEventListener('mousedown', down)
-    window.addEventListener('keydown', esc)
-    return () => {
-      window.removeEventListener('mousedown', down)
-      window.removeEventListener('keydown', esc)
-    }
-  }, [active])
-  return ref
 }
 
 export { countPages }

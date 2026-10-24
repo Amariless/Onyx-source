@@ -47,9 +47,15 @@ async function phosphor(): Promise<Pack> {
 }
 
 function simple(): Pack {
-  const data = JSON.parse(read('simple-icons', '_data', 'simple-icons.json')) as {
-    icons: { title: string; hex: string; slug?: string; aliases?: { aka?: string[] } }[]
+  type SimpleIcon = { title: string; hex: string; slug?: string; aliases?: { aka?: string[] } }
+  // v16: `data/simple-icons.json` es la lista; antes, `_data/…` con `{ icons }`
+  let raw: SimpleIcon[] | { icons: SimpleIcon[] }
+  try {
+    raw = JSON.parse(read('simple-icons', 'data', 'simple-icons.json'))
+  } catch {
+    raw = JSON.parse(read('simple-icons', '_data', 'simple-icons.json'))
   }
+  const data = { icons: Array.isArray(raw) ? raw : raw.icons }
   const files = new Set(readdirSync(join(modules, 'simple-icons', 'icons')))
   const slugOf = (title: string) =>
     title

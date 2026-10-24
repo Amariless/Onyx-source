@@ -7,7 +7,9 @@
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
 mod ai;
+mod covers;
 mod link_preview;
+mod media;
 mod plugins;
 mod sync;
 
@@ -673,6 +675,54 @@ fn forget_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>> {
     let mut settings = load_app_settings(&app);
     settings.recent.retain(|r| r != &root);
     write_app_settings(&app, &settings)?;
+    Ok(list_vaults(app))
+}
+
+/// Borra un proyecto del disco entero (la UI pide antes escribir su nombre):
+/// si está abierto se cierra, se borran su carpeta y su caché (índice,
+/// historial) y sale de la lista. No se puede deshacer.
+#[tauri::command]
+async fn delete_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>> {
+    let state = app.state::<AppState>();
+    let open = state
+        .session
+        .read()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.vault.root().to_string_lossy() == root.as_str());
+    if open {
+        close_vault(app.clone(), state)?;
+    }
+    let app2 = app.clone();
+    blocking(move || {
+        let settings = load_app_settings(&app2);
+        if !settings.recent.iter().any(|r| r == &root) {
+            return Err(anyhow!("ese proyecto no está en la lista"));
+        }
+        let path = PathBuf::from(&root);
+        // nunca una carpeta de sistema ni la del usuario entera
+        let home = app2.path().home_dir().ok();
+        if !path.is_absolute()
+            || path.components().count() < 3
+            || home.as_deref() == Some(path.as_path())
+        {
+            return Err(anyhow!("no se puede borrar esa carpeta"));
+        }
+        if path.is_dir() {
+            fs::remove_dir_all(&path)?;
+        }
+        if let Ok(data) = vault_data_dir(&app2, &path) {
+            let _ = fs::remove_dir_all(data);
+        }
+        let mut settings = load_app_settings(&app2);
+        settings.recent.retain(|r| r != &root);
+        if settings.vault.as_deref() == Some(root.as_str()) {
+            settings.vault = None;
+        }
+        write_app_settings(&app2, &settings)?;
+        Ok(())
+    })
+    .await?;
     Ok(list_vaults(app))
 }
 
@@ -1537,6 +1587,17 @@ pub fn run() {
         .manage(ai::AiRuns::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            // tamaño inicial: el de la configuración, sin pasarse de la pantalla
+            #[cfg(desktop)]
+            if let Some(w) = app.get_webview_window("main") {
+                if let Ok(Some(m)) = w.current_monitor() {
+                    let screen = m.size().to_logical::<f64>(m.scale_factor());
+                    let width = 1440f64.min(screen.width * 0.92);
+                    let height = 880f64.min(screen.height * 0.9);
+                    let _ = w.set_size(tauri::LogicalSize::new(width, height));
+                    let _ = w.center();
+                }
+            }
             // Git por HTTPS en Android: certificados raíz del sistema
             #[cfg(target_os = "android")]
             if let Ok(cache) = handle.path().app_cache_dir() {
@@ -1556,6 +1617,7 @@ pub fn run() {
             open_vault,
             list_vaults,
             forget_vault,
+            delete_vault,
             close_vault,
             default_vaults_dir,
             create_vault,
@@ -1583,6 +1645,13 @@ pub fn run() {
             restore_trash,
             purge_trash,
             link_preview::link_preview,
+            covers::cover_search,
+            covers::cover_download,
+            covers::cover_save,
+            covers::cover_release,
+            media::ingest_path,
+            media::reveal_path,
+            media::latest_release,
             backlinks,
             unlinked_mentions,
             link_mention,

@@ -30,9 +30,9 @@ export const TYPE_ICON: Record<PropType, LucideIcon> = {
 
 /**
  * Claves que Onyx gestiona por su cuenta y no se muestran como propiedades
- * (el icono de la página se ve sobre el título; el tablero, como tablero).
+ * (el icono se ve junto al título, la portada encima y el tablero, como tablero).
  */
-export const HIDDEN_PROPS = new Set(['kanban-plugin', 'icon', 'iconColor'])
+export const HIDDEN_PROPS = new Set(['kanban-plugin', 'icon', 'iconColor', 'banner', 'banner_y'])
 
 interface Props {
   frontmatter: Record<string, unknown>
@@ -62,8 +62,8 @@ export function PropertiesPanel({ frontmatter, types, onChange, onSetType, addin
     const close = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setMenu(null)
     }
-    window.addEventListener('mousedown', close)
-    return () => window.removeEventListener('mousedown', close)
+    window.addEventListener('pointerdown', close, true)
+    return () => window.removeEventListener('pointerdown', close, true)
   }, [menu])
 
   const set = (key: string, value: unknown) => onChange({ ...frontmatter, [key]: value })

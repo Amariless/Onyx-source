@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Plus, SlidersHorizontal } from 'lucide-react'
 import {
-  forceCenter,
   forceCollide,
   forceLink,
   forceManyBody,
@@ -246,11 +245,14 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     const sim: Simulation<Node, Link> = forceSimulation(nodes)
       .force('link', forceLink<Node, Link>(links).distance(55).strength(0.4))
       .force('charge', forceManyBody().strength(-140).distanceMax(500))
-      .force('center', forceCenter(0, 0))
+      // (sin forceCenter: al arrastrar una nota, todo el grafo se desplazaba
+      // en sentido contrario, como si la cámara la persiguiera)
       // atracción suave al centro: las notas sueltas no se alejan sin fin
       .force('x', forceX(0).strength(0.07))
       .force('y', forceY(0).strength(0.07))
-      .force('collide', forceCollide<Node>((n) => radius(n) + 3))
+      .force('collide', forceCollide<Node>((n) => radius(n) + 3).strength(0.8))
+      // menos rozamiento: los enlaces actúan como muelles y las notas rebotan
+      .velocityDecay(0.26)
       // si casi todo ya estaba colocado, solo se ajusta un poco (sin saltos)
       .alpha(known >= nodes.length * 0.8 ? 0.08 : 1)
       .on('tick', () => {
@@ -280,14 +282,20 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       return best
     }
     let drag: { node: Node | null; startX: number; startY: number; ox: number; oy: number; moved: boolean } | null = null
+    /** Últimas posiciones del puntero: la velocidad al soltar (inercia). */
+    let trail: { x: number; y: number; t: number }[] = []
+    let glide = 0
+    const stopGlide = () => cancelAnimationFrame(glide)
     const down = (e: PointerEvent) => {
       canvas.setPointerCapture(e.pointerId)
+      stopGlide()
       const node = pick(e)
       drag = { node, startX: e.clientX, startY: e.clientY, ox: v.x, oy: v.y, moved: false }
+      trail = [{ x: e.clientX, y: e.clientY, t: performance.now() }]
       if (node) {
         node.fx = node.x
         node.fy = node.y
-        sim.alphaTarget(0.25).restart()
+        sim.alphaTarget(0.18).restart()
       }
     }
     const move = (e: PointerEvent) => {
@@ -301,6 +309,8 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         return
       }
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 3) drag.moved = true
+      trail.push({ x: e.clientX, y: e.clientY, t: performance.now() })
+      if (trail.length > 6) trail.shift()
       if (drag.node) {
         const p = toWorld(e)
         drag.node.fx = p.x
@@ -315,26 +325,58 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       if (!drag) return
       const { node, moved } = drag
       drag = null
+      // velocidad del puntero en los últimos milisegundos (px/ms)
+      const a = trail[0]
+      const b = trail[trail.length - 1]
+      const dt = b && a ? Math.max(1, b.t - a.t) : 1
+      const vx = b && a && b.t - a.t < 160 ? (b.x - a.x) / dt : 0
+      const vy = b && a && b.t - a.t < 160 ? (b.y - a.y) / dt : 0
       if (node) {
         node.fx = null
         node.fy = null
-        sim.alphaTarget(0)
+        // se suelta con impulso: sale lanzada y los enlaces la devuelven
+        node.vx = (vx * 16) / v.k
+        node.vy = (vy * 16) / v.k
+        sim.alphaTarget(0).alpha(Math.max(sim.alpha(), 0.35)).restart()
         if (!moved) {
           if (node.kind === 'note') actions.current.onOpen(node.id)
           else if (node.kind === 'tag') actions.current.onOpenTag(node.label.slice(1))
         }
+      } else if (moved && (vx || vy)) {
+        // arrastre del lienzo: sigue deslizándose y frena poco a poco
+        let sx = vx * 16
+        let sy = vy * 16
+        const step = () => {
+          sx *= 0.9
+          sy *= 0.9
+          v.x += sx
+          v.y += sy
+          draw()
+          if (Math.hypot(sx, sy) > 0.3) glide = requestAnimationFrame(step)
+        }
+        glide = requestAnimationFrame(step)
       }
+    }
+    // zoom suave: la rueda fija un objetivo y la vista se acerca a él
+    let zoomTarget = v.k
+    let zoomAt = { x: 0, y: 0 }
+    let zooming = 0
+    const zoomStep = () => {
+      const k = v.k + (zoomTarget - v.k) * 0.22
+      const done = Math.abs(zoomTarget - k) < 0.002
+      const nk = done ? zoomTarget : k
+      v.x = zoomAt.x - ((zoomAt.x - v.x) * nk) / v.k
+      v.y = zoomAt.y - ((zoomAt.y - v.y) * nk) / v.k
+      v.k = nk
+      draw()
+      zooming = done ? 0 : requestAnimationFrame(zoomStep)
     }
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       const rect = canvas.getBoundingClientRect()
-      const mx = e.clientX - rect.left - width / 2
-      const my = e.clientY - rect.top - height / 2
-      const k = Math.min(6, Math.max(0.15, v.k * Math.exp(-e.deltaY * 0.0015)))
-      v.x = mx - ((mx - v.x) * k) / v.k
-      v.y = my - ((my - v.y) * k) / v.k
-      v.k = k
-      draw()
+      zoomAt = { x: e.clientX - rect.left - width / 2, y: e.clientY - rect.top - height / 2 }
+      zoomTarget = Math.min(6, Math.max(0.15, zoomTarget * Math.exp(-e.deltaY * 0.0015)))
+      if (!zooming) zooming = requestAnimationFrame(zoomStep)
     }
     const leave = () => {
       v.hover = null
@@ -354,6 +396,8 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
 
     return () => {
       sim.stop()
+      stopGlide()
+      cancelAnimationFrame(zooming)
       ro.disconnect()
       themeObs.disconnect()
       canvas.removeEventListener('pointerdown', down)

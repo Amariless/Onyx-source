@@ -257,3 +257,63 @@ export function newKanbanText(lanes: string[], completeLane?: string): string {
     .join('')
   return `---\n\nkanban-plugin: basic\n\n---\n\n${body}\n%% kanban:settings\n\`\`\`\n{"kanban-plugin":"basic"}\n\`\`\`\n%%`
 }
+
+// ── ajustes del tablero (`%% kanban:settings`) ──────────────────────────
+
+const SETTINGS = /(%% kanban:settings\r?\n```\r?\n)([\s\S]*?)(\r?\n```\r?\n%%)/
+
+/** Ajustes JSON del tablero (los del plugin y los propios de Onyx). */
+export function kanbanSettings(board: KanbanBoard): Record<string, unknown> {
+  const m = SETTINGS.exec(board.post)
+  if (!m) return {}
+  try {
+    const v = JSON.parse(m[2])
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Cambia claves de los ajustes (null borra); el resto del archivo no se toca. */
+export function withKanbanSettings(board: KanbanBoard, patch: Record<string, unknown>): KanbanBoard {
+  const next = { ...kanbanSettings(board) }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null || v === undefined) delete next[k]
+    else next[k] = v
+  }
+  const json = JSON.stringify(next)
+  const nl = board.nl
+  const post = SETTINGS.test(board.post)
+    ? board.post.replace(SETTINGS, (_, a: string, _b: string, c: string) => `${a}${json}${c}`)
+    : `${board.post}${board.post && !board.post.endsWith(nl) ? nl : ''}${nl}%% kanban:settings${nl}\`\`\`${nl}${json}${nl}\`\`\`${nl}%%`
+  return { ...board, post }
+}
+
+/** Posición y ancho de una columna en el lienzo de Onyx. */
+export interface LaneBox {
+  x: number
+  y: number
+  w: number
+}
+
+/** Clave de cada columna en la disposición: su título (y `#2`… si se repite). */
+export function laneKeys(board: KanbanBoard): string[] {
+  const seen = new Map<string, number>()
+  return board.lanes.map((l) => {
+    const n = (seen.get(l.title) ?? 0) + 1
+    seen.set(l.title, n)
+    return n === 1 ? l.title : `${l.title}#${n}`
+  })
+}
+
+/** Disposición guardada (`onyx-layout`): columna → caja. */
+export function kanbanLayout(board: KanbanBoard): Record<string, LaneBox> {
+  const raw = kanbanSettings(board)['onyx-layout']
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, LaneBox> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const b = v as Partial<LaneBox>
+    if (typeof b?.x === 'number' && typeof b.y === 'number') out[k] = { x: b.x, y: b.y, w: typeof b.w === 'number' ? b.w : 280 }
+  }
+  return out
+}

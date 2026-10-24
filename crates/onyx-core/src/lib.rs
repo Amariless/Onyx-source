@@ -325,7 +325,12 @@ impl Vault {
     /// `Página.md` + `Página/` al lado (como Notion y el plugin Folder notes)
     /// o `Página/Página.md` dentro de su carpeta.
     pub fn page_folder(&self, rel: &str) -> Option<String> {
-        let stem = note_title(rel);
+        // una base (`Libros.base`) también tiene sus páginas en `Libros/`
+        let stem = if is_text_file(Path::new(rel)) {
+            links::base_name(rel).trim_end_matches(".base").to_string()
+        } else {
+            note_title(rel)
+        };
         let outside = join_rel(dir_of(rel), &stem);
         if self.root.join(&outside).is_dir() {
             return Some(outside);
@@ -349,7 +354,8 @@ impl Vault {
         };
         let new_rel = join_rel(dir_of(rel), &format!("{name}.{ext}"));
         let mut moves = vec![(rel.to_string(), new_rel.clone())];
-        if let Some(folder) = self.page_folder(rel).filter(|_| ext == "md") {
+        let folder_of_base = self.page_folder(rel).filter(|_| ext == "base");
+        if let Some(folder) = self.page_folder(rel) {
             let inside = folder == dir_of(rel);
             let new_folder = join_rel(dir_of(&folder), &name);
             if inside {
@@ -365,7 +371,18 @@ impl Vault {
                 moves.extend(self.folder_moves(&folder, &new_folder)?);
             }
         }
-        self.relocate(&moves)
+        let outcome = self.relocate(&moves)?;
+        // la base filtra por su carpeta: el filtro sigue a la carpeta renombrada
+        if let Some(old_folder) = folder_of_base {
+            let new_folder = join_rel(dir_of(&old_folder), &name);
+            let text = self.read_raw(&new_rel)?;
+            let from = format!("file.inFolder(\"{}\")", old_folder.replace('"', "\\\""));
+            if text.contains(&from) {
+                let to = format!("file.inFolder(\"{}\")", new_folder.replace('"', "\\\""));
+                self.write_text(&new_rel, &text.replace(&from, &to))?;
+            }
+        }
+        Ok(outcome)
     }
 
     /// Mueve una página (y su carpeta de subpáginas) dentro de `to_dir`.
@@ -706,6 +723,11 @@ impl Vault {
 
 /// Escritura atómica (tmp + rename): un corte nunca deja un archivo a medias.
 pub fn atomic_write(path: &Path, content: &str) -> Result<()> {
+    atomic_write_bytes(path, content.as_bytes())
+}
+
+/// Como [`atomic_write`], para archivos binarios (imágenes descargadas…).
+pub fn atomic_write_bytes(path: &Path, content: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1058,6 +1080,23 @@ mod tests {
         put(&v, "n.md", "---\nestado: hecho\n---\nviejo\n");
         v.write_note("n.md", None, "nuevo\n").unwrap();
         assert_eq!(get(&v, "n.md"), "---\nestado: hecho\n---\nnuevo\n");
+    }
+
+    #[test]
+    fn renombrar_una_base_se_lleva_su_carpeta_y_su_filtro() {
+        let (_t, v) = vault();
+        put(
+            &v,
+            "Libros.base",
+            "filters:\n  and:\n    - file.inFolder(\"Libros\")\nviews: []\n",
+        );
+        put(&v, "Libros/Dune.md", "ciencia ficción\n");
+        let out = v.rename_note("Libros.base", "Lecturas").unwrap();
+        assert!(out.moved.iter().any(|m| m.to == "Lecturas/Dune.md"));
+        assert_eq!(
+            get(&v, "Lecturas.base"),
+            "filters:\n  and:\n    - file.inFolder(\"Lecturas\")\nviews: []\n"
+        );
     }
 
     #[test]

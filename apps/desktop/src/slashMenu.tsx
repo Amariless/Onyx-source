@@ -15,6 +15,8 @@ import {
   ListChecks,
   ListCollapse,
   ListOrdered,
+  ListPlus,
+  PanelTop,
   ListTodo,
   type LucideIcon,
   Minus,
@@ -90,6 +92,8 @@ const GROUP_OF: Record<string, SlashGroup> = {
   'columns-3': 'boxes',
   image: 'media',
   attach: 'media',
+  cover: 'media',
+  property: 'data',
   base: 'data',
   dataview: 'data',
   'tasks-query': 'data',
@@ -297,6 +301,17 @@ function allEntries(lang: Lang, callouts: readonly CalloutType[]): SlashEntry[] 
       },
     },
     {
+      id: 'property',
+      icon: ListPlus,
+      label: 'slash.property',
+      desc: 'slash.propertyDesc',
+      keywords: 'propiedad propiedades property properties dato campo estado fecha etiqueta frontmatter',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        editorActions.addProperty()
+      },
+    },
+    {
       id: 'base',
       icon: Database,
       label: 'slash.base',
@@ -434,6 +449,17 @@ function allEntries(lang: Lang, callouts: readonly CalloutType[]): SlashEntry[] 
       desc: 'slash.attachDesc',
       keywords: 'archivo adjunto audio video pdf attach',
       apply: () => 'pick:file',
+    },
+    {
+      id: 'cover',
+      icon: PanelTop,
+      label: 'slash.cover',
+      desc: 'slash.coverDesc',
+      keywords: 'portada cover banner cabecera imagen fondo header',
+      apply: (ed, f, to) => {
+        del(ed, f, to)
+        editorActions.openCover?.()
+      },
     },
   ]
   return builtins

@@ -4,7 +4,8 @@ import {
   ArrowUpLeft,
   Copy,
   FileText,
-  Folder,
+  FolderOpen,
+  Image as ImageIcon,
   Hash,
   History,
   House,
@@ -52,7 +53,8 @@ import {
   type TagCount,
   type TaskInfo,
 } from '@onyx/format'
-import { api, errorText, isCmdError, setVaultRoot, type VaultEntry, type VaultInfo } from './api'
+import { api, errorText, isCmdError, setVaultRoot, vaultFileUrl, type ReleaseInfo, type VaultEntry, type VaultInfo } from './api'
+import { PdfView } from './components/PdfView'
 import { BasePage } from './components/BasePage'
 import { Calendar } from './components/Calendar'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
@@ -67,7 +69,6 @@ import { ProjectDialog } from './components/ProjectDialog'
 import { SearchDialog } from './components/SearchDialog'
 import { SettingsMenu, type SettingsSection } from './components/SettingsMenu'
 import { countPages, Sidebar, type IconTarget, type MainView, type NewKind } from './components/Sidebar'
-import { FolderView } from './components/FolderView'
 import { SyncPanel } from './components/SyncPanel'
 import { ConflictDialog } from './components/ConflictDialog'
 import { Topbar, type Crumb } from './components/Topbar'
@@ -75,7 +76,7 @@ import { useSync } from './useSync'
 import { GraphView } from './components/GraphView'
 import { ImportDialog } from './components/ImportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
-import { findUpdate, type Update } from './updater'
+import { findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { AiDialog } from './components/AiDialog'
 import type { AiBridge } from './ai'
@@ -86,6 +87,8 @@ import { TasksView } from './components/TasksView'
 import { TrashDialog } from './components/TrashDialog'
 import { LinksMenu } from './components/LinksMenu'
 import { useOutsideClose } from './components/popover'
+import { useZoom } from './zoom'
+import { isMobile } from './platform'
 import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
@@ -97,10 +100,14 @@ type Palette = 'commands' | 'templates-insert' | 'templates-new'
 
 /** Dónde está el usuario (para Atrás/Adelante). */
 interface Loc {
+  id: number
   view: MainView
   path: string | null
   tag: string | null
 }
+
+let locSeq = 0
+const newLoc = (l: Omit<Loc, 'id'>): Loc => ({ ...l, id: ++locSeq })
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -159,7 +166,6 @@ export function App() {
   const [reloadSeq, setReloadSeq] = useState(0)
   const [indexing, setIndexing] = useState(false)
   const [settings, setSettings] = useState<SettingsSection | null>(null)
-  const [showCloseDialog, setShowCloseDialog] = useState(false)
   const [historyFor, setHistoryFor] = useState<string | null>(null)
   const [palette, setPalette] = useState<Palette | null>(null)
   const [showSearch, setShowSearch] = useState(false)
@@ -168,16 +174,12 @@ export function App() {
   const [projectDialog, setProjectDialog] = useState<'new' | 'clone' | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [iconPick, setIconPick] = useState<{ target: IconTarget; anchor: DOMRect } | null>(null)
-  /** Carpeta abierta en la vista de carpeta */
-  const [activeFolder, setActiveFolder] = useState<string | null>(null)
   /** Página recién creada desde la barra lateral: se nombra en su línea */
   const [renameInTree, setRenameInTree] = useState<string | null>(null)
   const [pageMenu, setPageMenu] = useState<DOMRect | null>(null)
   /** Desplegable «Enlaces» (páginas que enlazan aquí y menciones) */
   const [linksMenu, setLinksMenu] = useState<DOMRect | null>(null)
   const [backlinks, setBacklinks] = useState<Backlink[]>([])
-  /** Rutas con cambios sin guardar (circulito en el sidebar). */
-  const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set())
   const flushRef = useRef<() => Promise<void>>(async () => {})
   const insertRef = useRef<InsertTemplate | null>(null)
   const selectedRef = useRef<string | null>(null)
@@ -212,6 +214,22 @@ export function App() {
     setToast({ text, action })
     window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), action ? 7000 : 3500)
+  }, [])
+
+  // zoom (Ctrl+rueda, Ctrl +/−/0): el de la página y, aparte, el de la barra lateral
+  const zoom = useZoom((which, value) =>
+    flash(tr(which === 'sidebar' ? 'zoom.sidebar' : 'zoom.page', { n: Math.round(value * 100) })),
+  )
+  // borde de la ventana: solo cuando no está maximizada
+  useEffect(() => {
+    const sync = () =>
+      void win
+        .isMaximized()
+        .then((m) => document.documentElement.classList.toggle('is-maximized', m))
+        .catch(() => {})
+    sync()
+    const un = win.onResized(sync)
+    return () => void un.then((f) => f())
   }, [])
 
   const refreshNotes = useCallback(async () => {
@@ -367,15 +385,23 @@ export function App() {
 
   // actualizaciones: se buscan en segundo plano poco después de abrir
   const [update, setUpdate] = useState<Update | null>(null)
+  /** Versión nueva sin actualizador integrado (Android): se descarga del repositorio */
+  const [release, setRelease] = useState<ReleaseInfo | null>(null)
   useEffect(() => {
-    if (!vault) return
     const timer = window.setTimeout(() => {
-      findUpdate()
-        .then(setUpdate)
-        .catch(() => {}) // build sin canal de actualizaciones
-    }, 8000)
+      // el escritorio se actualiza solo (firmado); el móvil avisa y abre la descarga
+      const viaRelease = () =>
+        findRelease()
+          .then(setRelease)
+          .catch(() => {})
+      if (isMobile()) void viaRelease()
+      else
+        findUpdate()
+          .then((u) => (u ? setUpdate(u) : null))
+          .catch(viaRelease) // build sin canal de actualizaciones: al menos se avisa
+    }, 6000)
     return () => window.clearTimeout(timer)
-  }, [vault])
+  }, [])
 
   // ── navegación (Atrás/Adelante) y páginas recientes ──────────────────
 
@@ -394,44 +420,128 @@ export function App() {
     [recentKey],
   )
 
-  const [nav, setNav] = useState<{ stack: Loc[]; at: number }>({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+  // El historial vive también en el del webview (`history.pushState`): así
+  // Atrás/Adelante del ratón y Alt+flechas, que el webview ya entiende, mueven
+  // el de la app (llega un `popstate`). Cada sitio lleva un id.
+  const [nav, setNav] = useState<{ stack: Loc[]; at: number }>(() => ({ stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }))
+  const navRef = useRef(nav)
+  navRef.current = nav
+  useEffect(() => {
+    try {
+      history.replaceState({ onyx: navRef.current.stack[0].id }, '')
+    } catch {
+      // sin historial (no debería pasar): solo los botones de la barra
+    }
+  }, [])
+  /**
+   * Página más honda de la ruta actual: al volver (Atrás, o un clic en la
+   * ruta) a una de sus páginas padre, la ruta la sigue mostrando, tenue.
+   */
+  const [trail, setTrail] = useState<string | null>(null)
   const apply = useCallback(
     (loc: Loc) => {
       setView(loc.view)
-      // en la vista de carpeta, `path` es la carpeta (no hay página abierta)
-      setSelected(loc.view === 'folder' ? null : loc.path)
-      setActiveFolder(loc.view === 'folder' ? loc.path : null)
+      setSelected(loc.path)
       setActiveTag(loc.tag)
       if (loc.view === 'note' && loc.path) remember(loc.path)
     },
     [remember],
   )
   const go = useCallback(
-    async (loc: Loc) => {
+    async (target: Omit<Loc, 'id'>) => {
       setNavOpen(false)
       setPageMenu(null)
       await flush()
+      const n = navRef.current
+      const cur = n.stack[n.at]
+      if (cur && cur.view === target.view && cur.path === target.path && cur.tag === target.tag) {
+        apply(cur)
+        return
+      }
+      const loc = newLoc(target)
       apply(loc)
-      setNav((n) => {
-        const cur = n.stack[n.at]
-        if (cur && cur.view === loc.view && cur.path === loc.path && cur.tag === loc.tag) return n
-        const stack = [...n.stack.slice(0, n.at + 1), loc].slice(-100)
-        return { stack, at: stack.length - 1 }
-      })
+      const stack = [...n.stack.slice(0, n.at + 1), loc]
+      const next = { stack, at: stack.length - 1 }
+      navRef.current = next
+      setNav(next)
+      try {
+        history.pushState({ onyx: loc.id }, '')
+      } catch {
+        // sin historial del webview
+      }
     },
     [flush, apply],
   )
-  const step = useCallback(
-    async (delta: number) => {
-      const at = nav.at + delta
-      const loc = nav.stack[at]
-      if (!loc) return
+  /** Historial nuevo (otro proyecto): empieza en Inicio. */
+  const resetNav = useCallback(() => {
+    const next = { stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }
+    navRef.current = next
+    setNav(next)
+    try {
+      history.replaceState({ onyx: next.stack[0].id }, '')
+    } catch {
+      // sin historial del webview
+    }
+  }, [])
+  /** Va al sitio `id` del historial (lo pide el `popstate`). */
+  const jumpTo = useCallback(
+    async (id: number) => {
+      const n = navRef.current
+      const at = n.stack.findIndex((l) => l.id === id)
+      if (at < 0 || at === n.at) return
       await flush()
-      apply(loc)
-      setNav((n) => ({ ...n, at }))
+      apply(n.stack[at])
+      const next = { ...n, at }
+      navRef.current = next
+      setNav(next)
     },
-    [nav, flush, apply],
+    [flush, apply],
   )
+  /** Atrás (-1) / Adelante (+1): a través del historial del webview. */
+  const step = useCallback((delta: number) => {
+    const n = navRef.current
+    if (!n.stack[n.at + delta]) return
+    history.go(delta)
+  }, [])
+  const popCount = useRef(0)
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      popCount.current++
+      const id = (e.state as { onyx?: number } | null)?.onyx
+      if (typeof id === 'number') void jumpTo(id)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [jumpTo])
+  // Botones laterales del ratón y Alt+flechas: si el webview no navega por
+  // su cuenta (no llega `popstate` enseguida), se navega desde aquí.
+  useEffect(() => {
+    const later = (delta: number) => {
+      const before = popCount.current
+      window.setTimeout(() => {
+        if (popCount.current === before) step(delta)
+      }, 90)
+    }
+    const onMouse = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return
+      e.preventDefault()
+      if (e.type === 'mouseup') later(e.button === 3 ? -1 : 1)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      e.preventDefault()
+      e.stopPropagation()
+      later(e.key === 'ArrowLeft' ? -1 : 1)
+    }
+    window.addEventListener('mousedown', onMouse, true)
+    window.addEventListener('mouseup', onMouse, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', onMouse, true)
+      window.removeEventListener('mouseup', onMouse, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [step])
 
   const selectNote = useCallback(
     async (path: string | null) => {
@@ -455,7 +565,7 @@ export function App() {
         setVaultRoot(info.root)
         setSelected(null)
         setView('home')
-        setNav({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+        resetNav()
         setFilesOpen(false)
         setVault(info)
         setIndexing(true)
@@ -468,7 +578,7 @@ export function App() {
         return false
       }
     },
-    [refreshNotes, refreshConfig, refreshProjects, checkIndex, tr, lang, flush],
+    [refreshNotes, refreshConfig, refreshProjects, checkIndex, tr, lang, flush, resetNav],
   )
 
   const chooseVault = useCallback(async () => {
@@ -540,38 +650,34 @@ export function App() {
   )
   openLinkRef.current = openLink
 
-  // el estado del editor alimenta el circulito de "sin guardar" del sidebar
-  useEffect(() => {
-    setDirtyPaths((prev) => {
-      const next = new Set(prev)
-      const dirty = editorStatus === 'dirty' || editorStatus === 'saving'
-      if (selected && dirty) next.add(selected)
-      else next.delete(selected ?? '')
-      return next
-    })
-  }, [editorStatus, selected])
-
-  // cierre de la app: si hay cambios pendientes, se pregunta primero
+  // Cierre de la app: lo pendiente se guarda solo (unos segundos como mucho);
+  // mientras tanto la barra de título dice «Guardando…» y luego se cierra.
+  const [closing, setClosing] = useState(false)
   useEffect(() => {
     const unlistenP = win.onCloseRequested(async (event) => {
-      if (dirtyPaths.size === 0) return
       event.preventDefault()
-      setShowCloseDialog(true)
+      setClosing(true)
+      await flush()
+      await win.destroy()
     })
     return () => {
       unlistenP.then((f) => f())
     }
-  }, [dirtyPaths])
+  }, [flush])
 
-  const closeAndExit = useCallback(
-    async (save: boolean) => {
-      if (save) await flush()
-      setShowCloseDialog(false)
-      setDirtyPaths(new Set())
-      await win.destroy()
-    },
-    [flush],
-  )
+  /** Última edición de la página abierta (para «Editado hace…»). */
+  const [editedAt, setEditedAt] = useState<number | null>(null)
+  const lastStatus = useRef<EditorStatus>('saved')
+  useEffect(() => {
+    if (editorStatus === 'saved' && lastStatus.current === 'saving') setEditedAt(Date.now())
+    lastStatus.current = editorStatus
+  }, [editorStatus])
+  useEffect(() => {
+    const updated = selected ? notes.find((n) => n.path === selected)?.updated : null
+    setEditedAt(updated ? Date.parse(updated) : null)
+    // solo al cambiar de página: la lista se refresca tras cada guardado
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected])
 
   /** Favoritas (en la configuración del proyecto: viajan con la sincronización). */
   const saveFavorites = useCallback(
@@ -771,12 +877,20 @@ export function App() {
     [config.project, saveOnyx, refreshProjects],
   )
 
-  /** Secciones de la barra lateral (y el nombre de «Páginas»). */
+  /** Secciones de la barra lateral (y el nombre y el lugar de «Páginas»). */
   const saveSections = useCallback(
-    (sections: SidebarSection[], pagesName?: string | null) =>
+    (sections: SidebarSection[], pages?: { name?: string | null; at?: number | null }) =>
       void saveOnyx({
         sections,
-        ...(pagesName !== undefined ? { sidebar: { ...rawConfig.current?.onyx?.sidebar as object, pagesName } } : {}),
+        ...(pages
+          ? {
+              sidebar: {
+                ...(rawConfig.current?.onyx?.sidebar as object),
+                ...(pages.name !== undefined ? { pagesName: pages.name } : {}),
+                ...(pages.at !== undefined ? { pagesAt: pages.at } : {}),
+              },
+            }
+          : {}),
       }),
     [saveOnyx],
   )
@@ -993,7 +1107,7 @@ export function App() {
   const saveSidebar = useCallback(
     async (s: SidebarConfig) => {
       try {
-        await api.writeVaultConfig('onyx', { sidebar: { tasks: s.tasks, graph: s.graph, tags: s.tags } })
+        await api.writeVaultConfig('onyx', { sidebar: { ...(rawConfig.current?.onyx?.sidebar as object), tasks: s.tasks, graph: s.graph, tags: s.tags } })
         await refreshConfig()
       } catch (e) {
         showError(e)
@@ -1141,7 +1255,11 @@ export function App() {
   const newBase = useCallback(
     async (dir = '') => {
       try {
-        const path = await api.createFile(tr('base.untitled'), tr('base.untitled'), dir, 'base', newBaseText(tr('base.defaultView'), dir || undefined))
+        // como en Notion: la base es una página y sus filas, páginas dentro de
+        // ella (en la carpeta del mismo nombre, que es lo que la base filtra)
+        const path = await api.createFile(tr('base.untitled'), tr('base.untitled'), dir, 'base', '')
+        const folder = path.replace(/\.base$/i, '')
+        await api.writeText(path, newBaseText(tr('base.defaultView'), folder, ['tags']))
         await refreshNotes()
         await selectNote(path)
       } catch (e) {
@@ -1161,10 +1279,15 @@ export function App() {
     () =>
       buildPageTree([
         ...notes.map((n) => n.path),
-        ...files.filter((f) => /\.base$/i.test(f) && !f.startsWith('_onyx/')),
+        // bases y PDF fuera de `_onyx/`: se abren como páginas
+        ...files.filter((f) => /\.(base|pdf)$/i.test(f) && !f.startsWith('_onyx/')),
       ]),
     [notes, files],
   )
+  useEffect(() => {
+    if (view !== 'note' || !selected) return
+    setTrail((prev) => (prev && prev !== selected && chainOf(tree, prev).some((n) => n.path === selected) ? prev : selected))
+  }, [view, selected, tree])
   const folders = useMemo(() => {
     const out = new Set<string>()
     for (const n of notes) {
@@ -1195,16 +1318,31 @@ export function App() {
     [sidebarHidden, newNote, assignSection],
   )
 
-  const openFolder = useCallback((folder: string) => void go({ view: 'folder', path: folder, tag: null }), [go])
-
-  /** «Convertir en página»: la carpeta gana su página (`Carpeta.md` al lado), como en Notion. */
-  const makeFolderPage = useCallback(
+  /**
+   * Toda carpeta es una página: abrir una carpeta sin página le crea la suya
+   * (`Carpeta.md` al lado, el formato de las subpáginas) y la abre, con el
+   * icono que tuviera la carpeta.
+   */
+  const openFolder = useCallback(
     async (folder: string) => {
+      const node = findFolder(tree, folder)
+      if (node?.path) return selectNote(node.path)
       const name = folder.split('/').pop() ?? folder
       const path = await newNote(name, dirOf(folder))
       if (path && config.folderIcons[folder]) void setIconOf(path, config.folderIcons[folder])
     },
-    [newNote, config.folderIcons, setIconOf],
+    [tree, selectNote, newNote, config.folderIcons, setIconOf],
+  )
+
+  /** Renombrar una carpeta sin página: estrena su página con el nombre nuevo (se lleva la carpeta). */
+  const renameFolder = useCallback(
+    async (folder: string, name: string) => {
+      const path = await newNote(folder.split('/').pop() ?? folder, dirOf(folder), undefined, false)
+      if (!path) return false
+      if (config.folderIcons[folder]) await setIconOf(path, config.folderIcons[folder])
+      return renameNote(path, name)
+    },
+    [newNote, config.folderIcons, setIconOf, renameNote],
   )
 
   /** Cierra el proyecto: vuelve a la pantalla de proyectos. */
@@ -1214,13 +1352,46 @@ export function App() {
       await api.closeVault()
       setSelected(null)
       setView('home')
-      setNav({ stack: [{ view: 'home', path: null, tag: null }], at: 0 })
+      resetNav()
       setVault(null)
       void refreshProjects()
     } catch (e) {
       showError(e)
     }
-  }, [flush, refreshProjects, showError])
+  }, [flush, refreshProjects, showError, resetNav])
+
+  /** Borrar un proyecto del disco: hay que escribir su nombre para confirmar. */
+  const requestDeleteProject = useCallback(
+    (root: string) => {
+      const name = projects.find((p) => p.root === root)?.name ?? projectName(root)
+      setConfirmReq({
+        title: tr('project.deleteTitle', { name }),
+        body: tr('project.deleteBody', { path: root.replace(/^\/home\/[^/]+/, '~') }),
+        confirm: tr('project.deleteConfirm'),
+        cancel: tr('rename.cancel'),
+        danger: true,
+        typeToConfirm: { text: name, label: tr('project.deleteType') },
+        onConfirm: () =>
+          void (async () => {
+            try {
+              const isOpen = vault?.root === root
+              if (isOpen) await flush()
+              setProjects(await api.deleteVault(root))
+              if (isOpen) {
+                setSelected(null)
+                setView('home')
+                resetNav()
+                setVault(null)
+              }
+              flash(tr('project.deleted', { name }))
+            } catch (e) {
+              showError(e)
+            }
+          })(),
+      })
+    },
+    [projects, vault, tr, flush, resetNav, flash, showError],
+  )
 
   /** Lo que se crea desde el menú «Nuevo» de la barra lateral. */
   const newKind = (kind: NewKind) => {
@@ -1237,14 +1408,28 @@ export function App() {
     return newNote(undefined, childFolderOf(parent, tree), undefined, false)
   }, [flush, newNote, tree])
 
+  /** Renombrar la página abierta: en su línea de la barra lateral (o en un diálogo si está oculta). */
+  const renameCurrent = useCallback(() => {
+    const path = selectedRef.current
+    if (!path) return
+    if (sidebarHidden) setRenaming({ path, value: noteName(path) })
+    else setRenameInTree(path)
+  }, [sidebarHidden])
+  useEffect(() => {
+    // en burbuja: el editor se queda F2 si hay un adjunto elegido (lo renombra él)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F2' || e.defaultPrevented || (e.target as HTMLElement).closest?.('.tree, .dialog')) return
+      if (view !== 'note' || !selectedRef.current) return
+      e.preventDefault()
+      renameCurrent()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [view, renameCurrent])
+
   // Atajos globales (como Notion/Obsidian)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        e.preventDefault()
-        void step(e.key === 'ArrowLeft' ? -1 : 1)
-        return
-      }
       const mod = e.ctrlKey || e.metaKey
       if (!mod || e.altKey) return
       const key = e.key.toLowerCase()
@@ -1261,11 +1446,13 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [createPage, openDaily, openView, step, config.sidebar.journal])
+  }, [createPage, openDaily, openView, config.sidebar.journal])
 
   // páginas que enlazan a la abierta (contador del botón «Enlaces»)
+  // (el desplegable solo se cierra al cambiar de página: guardar al abrirlo
+  // —el editor pierde el foco— no debe cerrarlo)
+  useEffect(() => setLinksMenu(null), [selected, view])
   useEffect(() => {
-    setLinksMenu(null)
     if (view !== 'note' || !selected) return setBacklinks([])
     let alive = true
     api
@@ -1322,15 +1509,29 @@ export function App() {
             run: () => void newNote(undefined, childFolderOf(selected, tree)),
           },
           { id: 'history', label: tr('cmd.history'), run: () => setHistoryFor(selected) },
-          {
-            id: 'rename',
-            label: tr('cmd.rename'),
-            run: () => setRenaming({ path: selected, value: noteName(selected) }),
-          },
+          { id: 'rename', label: tr('cmd.rename'), shortcut: 'F2', run: () => renameCurrent() },
           ...(selectedNode ? [{ id: 'delete', label: tr('cmd.delete'), run: () => requestDelete(selectedNode) }] : []),
         ]
       : []),
   ]
+
+  /** Avisos de versión nueva (también en la pantalla de proyectos). */
+  const updates = (
+    <>
+      {update ? <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
+      {!update && release ? (
+        <div className="update-banner" role="status">
+          <span>{tr('update.available', { version: release.version })}</span>
+          <button className="btn-primary btn-small" onClick={() => void api.openUrl(release.download ?? release.url)}>
+            {tr('update.download')}
+          </button>
+          <button className="btn-ghost btn-small" onClick={() => setRelease(null)}>
+            {tr('update.later')}
+          </button>
+        </div>
+      ) : null}
+    </>
+  )
 
   if (vault === undefined) return <div className="boot" aria-busy="true" />
 
@@ -1338,13 +1539,28 @@ export function App() {
     return (
       <div className="app-frame is-welcome">
         <Welcome
+          projects={projects}
           onOpen={(root) => void switchVault(() => api.openVault(root), 'error.vaultOpen')}
           onChoose={chooseVault}
           onCreate={createVault}
           onClone={cloneVault}
+          onForget={(root) =>
+            void api
+              .forgetVault(root)
+              .then(setProjects)
+              .catch(showError)
+          }
+          onDelete={requestDeleteProject}
           error={error}
           tr={tr}
         />
+        {confirmReq ? <ConfirmDialog req={confirmReq} onClose={() => setConfirmReq(null)} /> : null}
+        {updates}
+        {toast ? (
+          <div className="toast" role="status">
+            <span>{toast.text}</span>
+          </div>
+        ) : null}
       </div>
     )
 
@@ -1359,41 +1575,23 @@ export function App() {
     if (view === 'tasks') return [{ key: 'tasks', label: tr('nav.tasks'), icon: <ListChecks size={15} /> }]
     if (view === 'graph') return [{ key: 'graph', label: tr('nav.graph'), icon: <Waypoints size={15} /> }]
     if (view === 'tag') return [{ key: 'tag', label: activeTag ?? '', icon: <Hash size={15} /> }]
-    if (view === 'folder' && activeFolder) {
-      // la carpeta y las de encima, cada una se abre con un clic
-      const parts = activeFolder.split('/')
-      return parts.map((part, i) => {
-        const folder = parts.slice(0, i + 1).join('/')
-        return {
-          key: `dir:${folder}`,
-          label: part,
-          icon: <PageGlyph icon={config.folderIcons[folder]} fallback={Folder} size={15} />,
-          onClick: folder !== activeFolder ? () => openFolder(folder) : undefined,
-        }
-      })
-    }
     if (!selected) return []
-    const out: Crumb[] = []
-    const walk = (nodes: PageNode[], trail: PageNode[]): PageNode[] | null => {
-      for (const n of nodes) {
-        if (n.path === selected) return [...trail, n]
-        const hit = walk(n.children, [...trail, n])
-        if (hit) return hit
-      }
-      return null
-    }
-    for (const n of walk(tree, []) ?? []) {
-      out.push({
-        key: n.path ?? `dir:${n.folder}`,
-        label: n.name,
-        icon: n.path ? pageGlyph(n.path) : <PageGlyph icon={n.folder ? config.folderIcons[n.folder] : undefined} fallback={Folder} size={15} />,
-        onClick: n.path ? (n.path !== selected ? () => void selectNote(n.path!) : undefined) : n.folder ? () => openFolder(n.folder!) : undefined,
-      })
-    }
+    // con un sitio más hondo del que se volvió, la ruta sigue mostrándolo (tenue)
+    const chain = chainOf(tree, selected)
+    const deeper = trail && trail !== selected ? chainOf(tree, trail) : null
+    const full = deeper && deeper.some((n) => n.path === selected) ? deeper : chain
+    const at = full.findIndex((n) => n.path === selected)
+    const out: Crumb[] = full.map((n, i) => ({
+      key: n.path ?? `dir:${n.folder}`,
+      label: n.name,
+      icon: n.path ? pageGlyph(n.path) : <PageGlyph icon={n.folder ? config.folderIcons[n.folder] : undefined} fallback={FileText} size={15} />,
+      dim: i > at,
+      onClick: n.path ? (n.path !== selected ? () => void selectNote(n.path!) : undefined) : n.folder ? () => openFolder(n.folder!) : undefined,
+    }))
     return out.length ? out : [{ key: selected, label: noteName(selected), icon: pageGlyph(selected) }]
   }
 
-  const isNote = view === 'note' && !!selected && !/\.base$/i.test(selected)
+  const isNote = view === 'note' && !!selected && /\.md$/i.test(selected)
   const topActions = (
     <>
       {view === 'note' || view === 'home' ? (
@@ -1454,22 +1652,6 @@ export function App() {
     if (view === 'tag' && activeTag) {
       return <TagView tag={activeTag} seq={dataSeq} onOpen={(p) => void selectNote(p)} tr={tr} />
     }
-    if (view === 'folder' && activeFolder) {
-      return (
-        <FolderView
-          folder={activeFolder}
-          node={findFolder(tree, activeFolder)}
-          icons={icons}
-          folderIcons={config.folderIcons}
-          onOpen={(p) => void selectNote(p)}
-          onOpenFolder={openFolder}
-          onNewHere={() => void createPage(activeFolder)}
-          onMakePage={() => void makeFolderPage(activeFolder)}
-          onPickIcon={(anchor) => setIconPick({ target: { kind: 'folder', path: activeFolder }, anchor })}
-          tr={tr}
-        />
-      )
-    }
     if (view === 'home' || !selected) {
       return (
         <HomeView
@@ -1488,6 +1670,14 @@ export function App() {
           onJournal={config.sidebar.journal ? () => void openDaily() : undefined}
           tr={tr}
         />
+      )
+    }
+    if (/\.pdf$/i.test(selected)) {
+      return (
+        <div className="view pdf-page-view">
+          <h1 className="pdf-title">{noteName(selected).replace(/\.pdf$/i, '')}</h1>
+          <PdfView key={selected} url={vaultFileUrl(selected)} />
+        </div>
       )
     }
     if (/\.base$/i.test(selected)) {
@@ -1533,7 +1723,9 @@ export function App() {
     e.preventDefault()
     const startX = e.clientX
     const startW = sidebarWidth
-    const move = (ev: PointerEvent) => setSidebarWidth(Math.round(Math.min(440, Math.max(200, startW + ev.clientX - startX))))
+    const scale = zoom.sidebar / zoom.page
+    const move = (ev: PointerEvent) =>
+      setSidebarWidth(Math.round(Math.min(440, Math.max(200, startW + (ev.clientX - startX) / scale))))
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -1546,8 +1738,8 @@ export function App() {
 
   return (
     <div
-      className={`app-frame ${sidebarHidden ? 'sidebar-hidden' : ''} ${narrow ? 'is-narrow' : ''} ${navOpen ? 'nav-open' : ''}`}
-      style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+      className={`app-frame ${sidebarHidden ? 'sidebar-hidden' : ''} ${narrow ? 'is-narrow' : ''} ${navOpen ? 'nav-open' : ''} ${zoom.sidebar !== zoom.page ? 'sb-zoomed' : ''}`}
+      style={{ '--sidebar-width': `${sidebarWidth}px`, '--sb-scale': zoom.sidebar / zoom.page } as React.CSSProperties}
     >
       {narrow && navOpen ? <div className="nav-backdrop" onClick={() => setNavOpen(false)} /> : null}
       <div className="sidebar-slot">
@@ -1568,19 +1760,20 @@ export function App() {
                 .then(setProjects)
                 .catch(showError),
             onCloseProject: () => void closeProject(),
+            onDelete: requestDeleteProject,
           }}
           tree={tree}
           icons={icons}
           folderIcons={config.folderIcons}
           selected={selected}
-          selectedFolder={activeFolder}
           view={view}
           onSelect={(p) => void selectNote(p)}
-          onOpenFolder={openFolder}
+          onOpenFolder={(f) => void openFolder(f)}
           onNew={(dir, section) => void createPage(dir, section ?? null)}
           onNewKind={newKind}
           onDelete={requestDelete}
           onRenamePage={renameNote}
+          onRenameFolder={renameFolder}
           renameRequest={renameInTree}
           onRenameRequestDone={() => setRenameInTree(null)}
           onHistory={(path) => setHistoryFor(path)}
@@ -1588,13 +1781,13 @@ export function App() {
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
           sections={config.sections}
           pagesName={config.sidebar.pagesName}
+          pagesAt={config.sidebar.pagesAt}
           onSaveSections={saveSections}
           onDropToSection={(path, section) => void dropToSection(path, section)}
           onCopyLink={copyLink}
           favorites={config.favorites}
           onToggleFavorite={toggleFavorite}
           onTrash={() => setShowTrash(true)}
-          dirtyPaths={dirtyPaths}
           vaultRoot={vault.root}
           sidebar={config.sidebar}
           onSearch={() => setShowSearch(true)}
@@ -1634,7 +1827,8 @@ export function App() {
           onBack={() => void step(-1)}
           onForward={() => void step(1)}
           crumbs={crumbs()}
-          status={isNote ? editorStatus : null}
+          saveInfo={closing ? 'closing' : isNote ? editedAt : null}
+          lang={lang}
           actions={topActions}
           tr={tr}
         />
@@ -1710,10 +1904,21 @@ export function App() {
         <PageMenu
           anchor={pageMenu}
           onClose={() => setPageMenu(null)}
+          footer={
+            <>
+              {editedAt ? <span>{tr('status.edited', { when: new Date(editedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
+              <span className="page-menu-path" title={selected}>
+                {selected}
+              </span>
+            </>
+          }
           items={[
-            { icon: <Pencil size={15} />, label: tr('menu.rename'), run: () => setRenaming({ path: selected, value: noteName(selected) }) },
+            { icon: <Pencil size={15} />, label: tr('menu.rename'), kbd: 'F2', run: () => renameCurrent() },
             ...(isNote
-              ? [{ icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ target: { kind: 'page', path: selected }, anchor: pageMenu }) }]
+              ? [
+                  { icon: <Smile size={15} />, label: tr('icon.change'), run: () => setIconPick({ target: { kind: 'page', path: selected }, anchor: pageMenu }) },
+                  { icon: <ImageIcon size={15} />, label: tr('cover.menu'), run: () => editorActions.openCover?.() },
+                ]
               : []),
             config.favorites.includes(selected)
               ? { icon: <StarOff size={15} />, label: tr('favorites.remove'), run: () => toggleFavorite(selected) }
@@ -1721,6 +1926,9 @@ export function App() {
             'sep',
             { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
             { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
+            ...(!isMobile()
+              ? [{ icon: <FolderOpen size={15} />, label: tr('menu.reveal'), run: () => void api.revealPath(selected).catch(showError) }]
+              : []),
             ...(selectedNode
               ? (['sep', { icon: <Trash2 size={15} />, label: tr('menu.delete'), danger: true, run: () => requestDelete(selectedNode) }] as const)
               : []),
@@ -1751,12 +1959,12 @@ export function App() {
                 ? (config.folderIcons[iconPick.target.path] ?? null)
                 : config.project.icon
           }
-          onPick={(icon) => {
+          onPick={(icon, stay) => {
             const t = iconPick.target
             if (t.kind === 'page') void setIconOf(t.path, icon)
             else if (t.kind === 'folder') setFolderIcon(t.path, icon)
             else void saveProject({ icon })
-            setIconPick(null)
+            if (!stay) setIconPick(null)
           }}
           onClose={() => setIconPick(null)}
           customIcons={files.filter((f) => f.startsWith('_onyx/icons/'))}
@@ -1819,7 +2027,7 @@ export function App() {
         />
       ) : null}
 
-      {update ? <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
+      {updates}
 
       {showImport ? (
         <ImportDialog
@@ -1902,26 +2110,6 @@ export function App() {
 
       {confirmReq ? <ConfirmDialog req={confirmReq} onClose={() => setConfirmReq(null)} /> : null}
 
-      {showCloseDialog ? (
-        <div className="dialog-overlay" role="dialog" aria-modal="true">
-          <div className="dialog">
-            <h2>{tr('close.unsavedTitle')}</h2>
-            <p className="dialog-msg">{tr('close.unsavedBody')}</p>
-            <div className="dialog-actions">
-              <button className="btn-ghost" onClick={() => setShowCloseDialog(false)}>
-                {tr('close.cancel')}
-              </button>
-              <button className="btn-ghost" onClick={() => void closeAndExit(false)}>
-                {tr('close.discard')}
-              </button>
-              <button className="btn-primary" onClick={() => void closeAndExit(true)}>
-                {tr('close.save')}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {renaming ? (
         <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={() => setRenaming(null)}>
           <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
@@ -1967,9 +2155,9 @@ export function App() {
 }
 
 /** Menú «…» de la página (barra superior); `'sep'` separa grupos. */
-type PageMenuItem = { icon: React.ReactNode; label: string; danger?: boolean; run: () => void } | 'sep'
+type PageMenuItem = { icon: React.ReactNode; label: string; kbd?: string; danger?: boolean; run: () => void } | 'sep'
 
-function PageMenu({ anchor, items, onClose }: { anchor: DOMRect; items: readonly PageMenuItem[]; onClose: () => void }) {
+function PageMenu({ anchor, items, footer, onClose }: { anchor: DOMRect; items: readonly PageMenuItem[]; footer?: React.ReactNode; onClose: () => void }) {
   const ref = useOutsideClose<HTMLDivElement>(onClose)
   return (
     <div
@@ -1992,11 +2180,26 @@ function PageMenu({ anchor, items, onClose }: { anchor: DOMRect; items: readonly
             }}
           >
             {it.icon} {it.label}
+            {it.kbd ? <kbd>{it.kbd}</kbd> : null}
           </button>
         ),
       )}
+      {footer ? <div className="page-menu-footer">{footer}</div> : null}
     </div>
   )
+}
+
+/** La página `path` y las que tiene encima en el árbol (de la raíz hacia abajo). */
+function chainOf(tree: readonly PageNode[], path: string): PageNode[] {
+  const walk = (nodes: readonly PageNode[], trail: PageNode[]): PageNode[] | null => {
+    for (const n of nodes) {
+      if (n.path === path) return [...trail, n]
+      const hit = walk(n.children, [...trail, n])
+      if (hit) return hit
+    }
+    return null
+  }
+  return walk(tree, []) ?? []
 }
 
 /** Nodo del árbol de una carpeta (carpeta suelta o página con subpáginas). */

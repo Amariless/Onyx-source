@@ -430,6 +430,36 @@ mockIPC(
           return null
         case 'link_preview':
           return { title: 'Ejemplo de página web', description: 'Descripción de la página, leída de sus metadatos.' }
+        case 'delete_vault':
+          if (a.root === vaultOpen.root) vaultOpen.root = null
+          return [{ root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null }]
+        case 'reveal_path':
+          return null
+        case 'ingest_path': {
+          const name = decodeURIComponent(String(a.src).split('/').pop() ?? 'archivo')
+          const kind = /\.(png|jpe?g|gif|webp|svg)$/i.test(name) ? 'images' : /\.(mp3|ogg|wav|m4a|flac)$/i.test(name) ? 'audio' : 'docs'
+          const path = `_onyx/assets/${kind}/${name}`
+          files.set(path, '')
+          return { asset: { path, size: 1, kind, name }, deduped: false }
+        }
+        case 'cover_search': {
+          const hue = (i: number) => (i * 47 + String(a.query).length * 13) % 360
+          return Array.from({ length: 12 }, (_, i) => {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="hsl(${hue(i)},70%,55%)"/><stop offset="1" stop-color="hsl(${hue(i) + 60},70%,40%)"/></linearGradient></defs><rect width="480" height="200" fill="url(#g)"/></svg>`
+            const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+            return { thumb: url, full: url, title: `${a.query} ${i + 1}`, credit: a.source === 'nasa' ? 'NASA' : a.source === 'met' ? 'The Met' : 'Wikimedia Commons' }
+          })
+        }
+        case 'cover_download':
+        case 'cover_save': {
+          const path = `_onyx/covers/portada-${files.size}.jpg`
+          files.set(path, '')
+          return path
+        }
+        case 'cover_release':
+          return true
+        case 'latest_release':
+          return { version: '0.2.0', url: 'https://github.com/Amariless/Onyx-releases/releases', download: null, notes: '' }
         case 'rename_note': {
           const ext = a.path.endsWith('.base') ? 'base' : 'md'
           const next = `${dirOf(a.path) ? `${dirOf(a.path)}/` : ''}${a.newTitle}.${ext}`

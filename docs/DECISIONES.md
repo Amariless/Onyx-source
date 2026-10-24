@@ -298,6 +298,40 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Cerrar proyecto**: `close_vault` deja la app en la lista de proyectos (y
   así arranca la próxima vez).
 
+## Tercera ronda de correcciones (2026-10-23)
+
+- **Toda carpeta es una página**: abrir una carpeta sin página le crea la suya
+  (`Carpeta.md` al lado, el formato de subpáginas de siempre). Ya no hay vista
+  de carpeta. Una base `.base` también es la página de su carpeta
+  (`Libros.base` + `Libros/`): sus filas son subpáginas, como en Notion; al
+  renombrarla se mueven la carpeta y su filtro `file.inFolder(...)`.
+- **Historial en el del webview** (`history.pushState`): los botones laterales
+  del ratón y Alt+flechas mueven Atrás/Adelante; si el webview no navega solo,
+  se navega desde la app (comprobando que no llegó un `popstate`). La ruta de
+  arriba conserva tenue la página más honda de la que se volvió.
+- **Portadas** con el formato del plugin Banners (`banner`, `banner_y`) más
+  colores (`#hex`) y degradados propios (`gradient:id`). Galerías solo de
+  dominio público o CC0: NASA Images, la API del Met (v1.1) y Wikimedia
+  Commons filtrado por licencia. El Art Institute of Chicago bloquea las
+  descargas de su IIIF (Cloudflare); Texturelabs no tiene API. Al elegir una,
+  se descarga a `_onyx/covers/`; al cambiarla, la anterior se borra si ninguna
+  página la usa (se busca su nombre en el principio de cada nota).
+- **Zoom**: el de la página es el nativo del webview (los menús y el editor
+  siguen cuadrando); la barra lateral se escala con `transform` compensando el
+  nativo, y sus menús van en `document.body` para no quedar dentro del escalado.
+- **Kanban en lienzo**: posición y ancho de cada columna en los ajustes del
+  plugin (`%% kanban:settings`, clave `onyx-layout`, por título de columna),
+  que el plugin conserva. Arrastre de tarjetas con eventos de puntero (no el
+  drag and drop de HTML, que daba cursores de «prohibido» e índices imprecisos).
+- **PDF con pdf.js** (Linux y Android no los muestran en un iframe): CSP con
+  `wasm-unsafe-eval` y `connect-src asset:`.
+- **Resaltado**: sobre el resultado de highlight.js se marcan llamadas,
+  propiedades, operadores y puntuación en el texto que quedó sin clase.
+- **Repositorios**: `Amariless/Onyx` (privado, código) y
+  `Amariless/Onyx-releases` (público, builds). La app compara su versión con
+  la última release (`latest_release`); en el escritorio el actualizador
+  firmado lee `latest.json` de ese repositorio.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

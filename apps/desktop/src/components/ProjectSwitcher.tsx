@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronsUpDown, FolderOpen, GitBranch, LogOut, Plus, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Check, ChevronsUpDown, FolderOpen, GitBranch, Plus, Trash2, X } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
 import { PageGlyph } from '../icons'
@@ -17,6 +18,8 @@ export interface ProjectActions {
   onForget: (root: string) => void
   /** Cierra el proyecto y vuelve a la lista de proyectos */
   onCloseProject: () => void
+  /** Borra el proyecto del disco (la app pide escribir su nombre) */
+  onDelete: (root: string) => void
 }
 
 /** Icono del proyecto o, si no tiene, su inicial sobre el color del acento (como el espacio de Notion). */
@@ -54,16 +57,19 @@ export function ProjectSwitcher({
     setAt(on && r ? { top: r.bottom + 4, left: r.left, width: Math.max(r.width, 300) } : null)
   }
   const ref = useRef<HTMLDivElement>(null)
+  /** El menú va en `body`: la barra lateral puede tener su propio zoom */
+  const menuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false)
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('mousedown', close)
+    window.addEventListener('pointerdown', close, true)
     window.addEventListener('keydown', esc)
     return () => {
-      window.removeEventListener('mousedown', close)
+      window.removeEventListener('pointerdown', close, true)
       window.removeEventListener('keydown', esc)
     }
   }, [open])
@@ -87,8 +93,8 @@ export function ProjectSwitcher({
         <span className="project-name">{name}</span>
         <ChevronsUpDown size={14} className="project-chevron" />
       </button>
-      {open ? (
-        <div className="project-menu" role="menu" style={at ?? undefined}>
+      {open ? createPortal(
+        <div ref={menuRef} className="project-menu" role="menu" style={at ?? undefined}>
           <div className="menu-label">{tr('project.list')}</div>
           {actions.list.map((v) => {
             const isCurrent = v.root === actions.current
@@ -134,10 +140,11 @@ export function ProjectSwitcher({
             <GitBranch size={15} /> {tr('project.clone')}
           </button>
           <div className="context-sep" />
-          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onCloseProject)}>
-            <LogOut size={15} /> {tr('project.close')}
+          <button type="button" role="menuitem" className="menu-item is-danger" onClick={run(() => actions.onDelete(actions.current))}>
+            <Trash2 size={15} /> {tr('project.delete')}
           </button>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   )

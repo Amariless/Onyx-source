@@ -21,7 +21,7 @@ export interface PageNode {
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-const stem = (path: string) => baseName(path).replace(/\.(md|base)$/i, '')
+const stem = (path: string) => baseName(path).replace(/\.(md|base|pdf)$/i, '')
 const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name)
 
 export function buildPageTree(notes: readonly string[]): PageNode[] {
@@ -48,6 +48,9 @@ export function buildPageTree(notes: readonly string[]): PageNode[] {
     const name = baseName(dir)
     const outside = `${join(dirOf(dir), name)}.md`
     if (lower.has(outside.toLowerCase())) return { path: notes.find((n) => n.toLowerCase() === outside.toLowerCase())!, inside: false }
+    // una base de datos y la carpeta de sus filas (`Libros.base` + `Libros/`)
+    const base = `${join(dirOf(dir), name)}.base`
+    if (lower.has(base.toLowerCase())) return { path: notes.find((n) => n.toLowerCase() === base.toLowerCase())!, inside: false }
     const inside = `${dir}/${name}.md`
     if (lower.has(inside.toLowerCase())) return { path: notes.find((n) => n.toLowerCase() === inside.toLowerCase())!, inside: true }
     return null

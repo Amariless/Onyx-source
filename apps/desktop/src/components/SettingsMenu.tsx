@@ -387,7 +387,8 @@ export function SettingsMenu(props: Props) {
                 lucideOnly
                 anchor={iconFor.anchor}
                 current={{ icon: draft[iconFor.index]?.icon ?? 'diamond', color: null }}
-                onPick={(icon) => {
+                onPick={(icon, stay) => {
+                  if (stay) return
                   const name = icon?.icon.replace(/^Li/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase() ?? 'diamond'
                   setDraft(draft.map((x, j) => (j === iconFor.index ? { ...x, icon: name } : x)))
                   setIconFor(null)

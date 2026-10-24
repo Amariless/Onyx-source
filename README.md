@@ -38,6 +38,13 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   incrustar (imágenes, vídeo, YouTube, Vimeo)
 - Pegar Markdown (de Obsidian, VS Code…) lo convierte en formato; copiar
   desde Onyx deja Markdown en el portapapeles
+- **Portadas** como en Notion: colores, degradados, imágenes propias y galerías
+  libres (NASA, Museo Met, Wikimedia Commons), con reposicionado
+- **Toda carpeta es una página**; arrastrar al vacío saca una página al primer
+  nivel; Atrás/Adelante con los botones del ratón y Alt+flechas
+- Zoom con Ctrl+rueda o Ctrl +/−, con zoom aparte para la barra lateral
+- Imágenes, **audio con mini reproductor** y **PDF** (en la nota o como
+  página) al arrastrar o pegar archivos del equipo
 - Árbol de páginas con subpáginas sobre carpetas normales (`Página.md` +
   `Página/`, como Notion y el plugin Folder notes): arrastrar para mover,
   renombrar o borrar una página se lleva sus subpáginas; Supr con la página
@@ -65,7 +72,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   editables; también incrustadas (`![[Libros.base]]` o ` ```base `)
 - Consultas Dataview (` ```dataview `: TABLE, LIST, TASK, campos
   `clave:: valor`) y bloques ` ```tasks ` del plugin Tasks, sin ejecutar JS
-- Tableros Kanban sobre la nota (formato del plugin Kanban): arrastrar
+- Tableros Kanban en un **lienzo** (formato del plugin Kanban): listas libres
+  con cuadrícula, zoom, selección múltiple y ancho ajustable; arrastrar
   tarjetas solo mueve sus líneas
 - Callouts propios (y los definidos en los fragmentos CSS de Obsidian) con
   selector de tipo

@@ -1,14 +1,16 @@
 import { InputRule, Node, mergeAttributes, nodePasteRule, type NodeViewProps } from '@tiptap/core'
-import { Check, ChevronDown, ChevronRight, Copy, FileText, Music, Paperclip, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, FileText, Paperclip, X } from 'lucide-react'
 import { Code } from '@tiptap/extension-code'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { HardBreak } from '@tiptap/extension-hard-break'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { DOMSerializer } from '@tiptap/pm/model'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { baseName, fileKind, noteName, resolveFrom, resolveWiki } from '@onyx/format'
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { BUILTIN_CALLOUTS } from './callouts'
 import { assetUrl, vaultFileUrl } from './api'
 import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
@@ -19,6 +21,8 @@ import { usePlugins } from './plugins/host'
 import { PageGlyph } from './icons'
 import { PluginBlockView } from './plugins/PluginBlock'
 import { webEmbedOf } from './webEmbed'
+import { AudioPlayer } from './components/AudioPlayer'
+import { PdfView } from './components/PdfView'
 import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
 
 declare module '@tiptap/core' {
@@ -83,10 +87,11 @@ function CodeBlockView(props: NodeViewProps): JSX.Element {
 function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewProps): JSX.Element {
   const { tr } = useEditorEnv()
   const { language, title } = node.attrs as { language: string | null; title: string | null }
-  const [picking, setPicking] = useState(false)
+  /** Selector de lenguaje abierto, junto a este botón */
+  const [picking, setPicking] = useState<DOMRect | null>(null)
   const shown = title ?? languageName(language)
   const pick = (id: string | null) => {
-    setPicking(false)
+    setPicking(null)
     rememberLanguage(id)
     // un título igual al nombre del lenguaje anterior era el de por defecto: se va con él
     const auto = !title || title === languageName(language)
@@ -113,13 +118,16 @@ function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewPro
             type="button"
             className={`onyx-code-lang ${picking ? 'is-open' : ''}`}
             title={tr('code.language')}
+            data-popover-toggle
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setPicking((p) => !p)}
+            onClick={(e) => setPicking(picking ? null : e.currentTarget.getBoundingClientRect())}
           >
             {languageName(language)}
             <ChevronDown size={12} />
           </button>
-          {picking ? <LanguagePicker current={languageId(language)} onPick={pick} onClose={() => setPicking(false)} tr={tr} /> : null}
+          {picking ? (
+            <LanguagePicker anchor={picking} current={languageId(language)} onPick={pick} onClose={() => setPicking(null)} tr={tr} />
+          ) : null}
         </span>
         <CopyButton text={() => node.textContent} title={tr('code.copy')} />
       </div>
@@ -130,12 +138,18 @@ function PlainCodeView({ node, updateAttributes, selected, editor }: NodeViewPro
   )
 }
 
+/**
+ * Lista de lenguajes con búsqueda. Flota sobre la página (fuera de la caja
+ * de código: no se recorta ni la desplaza al hacer scroll en la lista).
+ */
 function LanguagePicker({
+  anchor,
   current,
   onPick,
   onClose,
   tr,
 }: {
+  anchor: DOMRect
   current: string | null
   onPick: (id: string | null) => void
   onClose: () => void
@@ -149,17 +163,34 @@ function LanguagePicker({
   const items = q ? all.filter((l) => l.name.toLowerCase().includes(q) || l.id.includes(q)) : all
   useEffect(() => {
     const down = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (!box.current?.contains(t) && !t.closest?.('[data-popover-toggle]')) onClose()
+    }
+    // la página se mueve: la lista (fija en pantalla) se cierra
+    const scroll = (e: Event) => {
       if (!box.current?.contains(e.target as globalThis.Node)) onClose()
     }
-    window.addEventListener('mousedown', down)
-    return () => window.removeEventListener('mousedown', down)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('scroll', scroll, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('scroll', scroll, true)
+    }
   }, [onClose])
+  // debajo del botón, o encima si no cabe
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: anchor.bottom + 4, left: Math.max(8, anchor.right - 240) })
+  useLayoutEffect(() => {
+    const h = box.current?.offsetHeight ?? 320
+    const below = anchor.bottom + 4
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, anchor.top - h - 4) : below
+    setPos({ top, left: Math.max(8, Math.min(anchor.right - 240, window.innerWidth - 248)) })
+  }, [anchor])
   useEffect(() => setSel(0), [q])
   useEffect(() => {
     box.current?.querySelector('.lang-item.is-active')?.scrollIntoView({ block: 'nearest' })
   }, [sel])
-  return (
-    <div className="lang-picker" ref={box} role="listbox">
+  return createPortal(
+    <div className="lang-picker" ref={box} role="listbox" style={pos}>
       <input
         autoFocus
         className="lang-search"
@@ -195,7 +226,8 @@ function LanguagePicker({
           </button>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -476,6 +508,35 @@ export const OnyxImage = Image.extend({
   addNodeView() {
     return ReactNodeViewRenderer(MediaView)
   },
+  // Una imagen (o audio, vídeo, PDF) sola en su línea ocupa la línea entera:
+  // lo que se escriba junto a ella va a una línea nueva debajo (o encima,
+  // si el cursor está delante).
+  addProseMirrorPlugins() {
+    const name = this.name
+    return [
+      new Plugin({
+        key: new PluginKey('onyxMediaLine'),
+        props: {
+          handleTextInput(view, from, to, text) {
+            const { $from } = view.state.selection
+            const para = $from.parent
+            if (para.type.name !== 'paragraph' || para.childCount === 0 || from !== to) return false
+            let onlyMedia = true
+            para.forEach((child) => {
+              if (child.type.name !== name) onlyMedia = false
+            })
+            if (!onlyMedia) return false
+            const before = $from.parentOffset === 0
+            const at = before ? $from.before() : $from.after()
+            const tr = view.state.tr.insert(at, view.state.schema.nodes.paragraph.create(null, view.state.schema.text(text)))
+            tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length))
+            view.dispatch(tr.scrollIntoView())
+            return true
+          },
+        },
+      }),
+    ]
+  },
   // inline es opción del nodo (el método inline() lee this.options): nunca
   // sobreescribir el método con un booleano — TipTap lo invoca y crashea.
 }).configure({ inline: true, allowBase64: false })
@@ -512,12 +573,11 @@ function Media({ kind, url, name, width }: { kind: string; url: string; name: st
     case 'image':
       return <img src={url} alt={name} draggable={false} style={width ? { width } : undefined} />
     case 'audio':
+      return <AudioPlayer url={url} name={name} />
+    case 'pdf':
       return (
-        <span className="embed-card" contentEditable={false}>
-          <span className="embed-name">
-            <Music size={15} /> {name}
-          </span>
-          <audio controls src={url} preload="metadata" />
+        <span className="embed-pdf" contentEditable={false}>
+          <PdfView url={url} compact />
         </span>
       )
     case 'video':

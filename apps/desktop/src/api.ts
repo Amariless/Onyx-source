@@ -49,6 +49,22 @@ export interface LinkPreview {
   description: string | null
 }
 
+/** Una imagen de una galería de portadas (ver `covers.rs`). */
+export interface CoverHit {
+  thumb: string
+  full: string
+  title: string
+  credit: string
+}
+
+/** Última versión publicada (repositorio de builds en GitHub). */
+export interface ReleaseInfo {
+  version: string
+  url: string
+  download: string | null
+  notes: string
+}
+
 /** Raíz del vault activo, para resolver rutas de assets (se actualiza al abrir). */
 let vaultRoot = ''
 
@@ -102,6 +118,8 @@ export const api = {
   /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
   listVaults: () => invoke<VaultEntry[]>('list_vaults'),
   forgetVault: (root: string) => invoke<VaultEntry[]>('forget_vault', { root }),
+  /** Borra el proyecto del disco (carpeta y caché); no se puede deshacer */
+  deleteVault: (root: string) => invoke<VaultEntry[]>('delete_vault', { root }),
   /** Cierra el proyecto abierto (vuelve a la lista de proyectos) */
   closeVault: () => invoke<void>('close_vault'),
   defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
@@ -135,6 +153,24 @@ export const api = {
     invoke<IngestResult>('ingest_asset', new Uint8Array(await file.arrayBuffer()), {
       headers: { 'x-onyx-name': encodeURIComponent(name) },
     }),
+
+  /** Copia al proyecto un archivo del equipo (arrastrado o pegado como ruta / `file://`). */
+  ingestPath: (src: string) => invoke<IngestResult>('ingest_path', { src }),
+  /** Abre el explorador del sistema con ese archivo (ruta del proyecto) seleccionado */
+  revealPath: (path: string) => invoke<void>('reveal_path', { path }),
+
+  // ── portadas ──
+  coverSearch: (source: 'nasa' | 'met' | 'commons', query: string, page = 1) =>
+    invoke<CoverHit[]>('cover_search', { source, query, page }),
+  /** Descarga una imagen a `_onyx/covers/` y devuelve su ruta */
+  coverDownload: (url: string) => invoke<string>('cover_download', { url }),
+  coverSave: async (file: Blob, name: string): Promise<string> =>
+    invoke<string>('cover_save', new Uint8Array(await file.arrayBuffer()), {
+      headers: { 'x-onyx-name': encodeURIComponent(name) },
+    }),
+  /** La portada dejó de usarse aquí: se borra si ninguna otra página la usa */
+  coverRelease: (path: string) => invoke<boolean>('cover_release', { path }),
+  latestRelease: () => invoke<ReleaseInfo>('latest_release'),
 
   /** Renombra un asset y reescribe todas las referencias del vault. */
   renameAsset: (oldPath: string, newName: string) =>

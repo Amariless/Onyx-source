@@ -181,7 +181,12 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                       type="button"
                       onClick={() => {
                         setNewView(false)
-                        edit(addBaseView(text, { type, name: tr(`base.view.${type}` as I18nKey), order: view.order.length ? view.order : undefined }))
+                        // «Tabla», «Tabla 2»…: dos vistas no se llaman igual
+                        const label = tr(`base.view.${type}` as I18nKey)
+                        const taken = new Set(config.views.map((x) => x.name.toLowerCase()))
+                        let name = label
+                        for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${label} ${n}`
+                        edit(addBaseView(text, { type, name, order: view.order.length ? view.order : undefined }))
                         setViewIdx(config.views.length)
                       }}
                     >

@@ -43,11 +43,11 @@ export function PasteLinkMenu({
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     editor.on('transaction', close)
-    window.addEventListener('mousedown', outside)
+    window.addEventListener('pointerdown', outside, true)
     window.addEventListener('keydown', esc, true)
     return () => {
       editor.off('transaction', close)
-      window.removeEventListener('mousedown', outside)
+      window.removeEventListener('pointerdown', outside, true)
       window.removeEventListener('keydown', esc, true)
     }
   }, [editor, onClose])

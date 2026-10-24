@@ -31,6 +31,8 @@ export interface SidebarConfig {
   tags: boolean
   /** Nombre propio de la sección «Páginas» (null = el de siempre) */
   pagesName: string | null
+  /** Lugar de «Páginas» entre las secciones propias (0 = arriba; null = al final) */
+  pagesAt: number | null
 }
 
 export interface TemplatesConfig {
@@ -131,6 +133,7 @@ export function resolveVaultConfig(cfg: VaultConfig | null, lang: DateLang): Res
     graph: flag(side, 'graph', true),
     tags: flag(side, 'tags', true),
     pagesName: str(side, 'pagesName') || null,
+    pagesAt: typeof side?.pagesAt === 'number' && Number.isInteger(side.pagesAt) && side.pagesAt >= 0 ? side.pagesAt : null,
   }
   const favs = cfg?.onyx?.favorites
   const favorites = Array.isArray(favs) ? [...new Set(favs.filter((f): f is string => typeof f === 'string' && f.length > 0))] : []

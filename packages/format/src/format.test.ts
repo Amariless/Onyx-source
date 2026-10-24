@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseMarkdown } from './parse'
 import { serializeMarkdown } from './serialize'
+import { kanbanLayout, kanbanSettings, laneKeys, parseKanban as pk, serializeKanban as sk, withKanbanSettings } from './kanban'
 
 /**
  * La propiedad que garantiza el formato: idempotencia canónica.
@@ -164,5 +165,24 @@ describe('round-trip canónico', () => {
     expect(out).toContain('- [x] Elegir stack')
     expect(out).toContain('![idea.webm](_onyx/assets/audio/idea.webm)')
     expect(out).toContain('[la spec](https://example.com/spec)')
+  })
+})
+
+
+describe('ajustes del tablero Kanban', () => {
+  const body = '## A\n\n- [ ] uno\n\n## A\n\n\n%% kanban:settings\n```\n{"kanban-plugin":"basic"}\n```\n%%'
+  it('guarda la disposición sin tocar el resto', () => {
+    const b = pk(body)
+    expect(kanbanSettings(b)).toEqual({ 'kanban-plugin': 'basic' })
+    expect(laneKeys(b)).toEqual(['A', 'A#2'])
+    const next = withKanbanSettings(b, { 'onyx-layout': { A: { x: 0, y: 0, w: 300 } } })
+    const text = sk(next)
+    expect(text.startsWith('## A\n\n- [ ] uno\n\n## A\n')).toBe(true)
+    expect(text).toContain('{"kanban-plugin":"basic","onyx-layout":{"A":{"x":0,"y":0,"w":300}}}')
+    expect(kanbanLayout(pk(text))).toEqual({ A: { x: 0, y: 0, w: 300 } })
+  })
+  it('crea el bloque de ajustes si no existe', () => {
+    const text = sk(withKanbanSettings(pk('## A\n\n- [ ] x\n'), { 'onyx-layout': {} }))
+    expect(text).toContain('%% kanban:settings\n```\n{"onyx-layout":{}}\n```\n%%')
   })
 })

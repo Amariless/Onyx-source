@@ -11,11 +11,17 @@ interface Props {
   onRename: (title: string) => Promise<boolean>
 }
 
-/** Un archivo `.base` abierto como página: la base de datos a pantalla completa. */
+/** Carpeta de las filas: la del filtro `file.inFolder("…")`, si lo hay. */
+const folderOf = (text: string) => /file\.inFolder\("((?:[^"\\]|\\.)*)"\)/.exec(text)?.[1] ?? null
+
+/**
+ * Un archivo `.base` abierto como página: la base de datos a pantalla
+ * completa. Cada fila es una página (dentro de la carpeta de la base) y
+ * cada columna, una de sus propiedades.
+ */
 export function BasePage({ path, reloadSeq, q, onRename }: Props) {
   const [text, setText] = useState<string | null>(null)
   const [title, setTitle] = useState(baseName(path).replace(/\.base$/i, ''))
-  const [source, setSource] = useState(false)
   const own = useRef<string | null>(null)
   useEffect(() => setTitle(baseName(path).replace(/\.base$/i, '')), [path])
 
@@ -56,21 +62,8 @@ export function BasePage({ path, reloadSeq, q, onRename }: Props) {
           onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           aria-label={q.tr('note.untitled')}
         />
-        <div className="view-tools">
-          <button type="button" className={`btn-ghost btn-small ${source ? 'is-active' : ''}`} onClick={() => setSource((s) => !s)}>
-            {'</>'} {q.tr('base.source')}
-          </button>
-        </div>
       </header>
-      {source ? (
-        <textarea
-          key={text}
-          className="base-source"
-          spellCheck={false}
-          defaultValue={text}
-          onBlur={(e) => e.target.value !== text && save(e.target.value)}
-        />
-      ) : null}
+      <p className="base-explain">{q.tr('base.explain', { folder: folderOf(text) ?? baseName(path).replace(/\.base$/i, '') })}</p>
       <BaseView text={text} from={path} q={q} onChangeText={save} storageKey={path} />
     </div>
   )
