@@ -138,6 +138,15 @@ files.set(
 files.set('.obsidian/appearance.json', JSON.stringify({ enabledCssSnippets: ['callouts'] }))
 files.set('.obsidian/snippets/callouts.css', '.callout[data-callout="receta"] {\n  --callout-color: 232, 89, 12;\n  --callout-icon: lucide-chef-hat;\n}\n')
 files.set('_onyx/assets/docs/viejo.pdf', '')
+// medios de verdad (dev/fixtures) para probar visores: imagen, PDF, audio
+files.set('Medios/doc.pdf', '')
+files.set('Medios/foto.png', '')
+files.set('Medios/tono.mp3', '')
+files.set('Medios/informe.docx', '')
+files.set(
+  'Medios.md',
+  ['# Medios', '', '![foto|400](Medios/foto.png)', '', '![doc](Medios/doc.pdf)', '', '![tono](Medios/tono.mp3)', '', '[informe.docx](Medios/informe.docx)', '', 'Fin.', ''].join('\n'),
+)
 
 const writes: { path: string; body: string }[] = []
 ;(window as unknown as { __onyxWrites: typeof writes; __onyxFiles: typeof files }).__onyxWrites = writes
@@ -373,6 +382,16 @@ const toChannel = (id: number, index: number, message: unknown) =>
 
 mockWindows('main')
 mockConvertFileSrc('linux')
+{
+  // los archivos de dev/fixtures se sirven de verdad (Vite); el resto, como asset://
+  const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string, proto?: string) => string } }).__TAURI_INTERNALS__
+  const asset = internals.convertFileSrc
+  const FIXTURES = ['doc.pdf', 'foto.png', 'tono.mp3']
+  internals.convertFileSrc = (p, proto) => {
+    const name = p.split('/').pop() ?? ''
+    return /\/Medios\//.test(p) && FIXTURES.includes(name) ? `/dev/fixtures/${name}` : asset(p, proto)
+  }
+}
 mockIPC(
   (cmd, payload) => {
     const a = (payload ?? {}) as Record<string, any>
@@ -398,6 +417,12 @@ mockIPC(
         }
         case 'reorder_vaults':
           vaultOrder.splice(0, vaultOrder.length, ...(a.roots as string[]))
+          return null
+        case 'open_vault_file':
+          ;(window as unknown as { __onyxOpened: string[] }).__onyxOpened = [
+            ...((window as unknown as { __onyxOpened?: string[] }).__onyxOpened ?? []),
+            a.path,
+          ]
           return null
         case 'open_vault_folder':
           ;(window as unknown as { __onyxOpened?: string }).__onyxOpened = a.root

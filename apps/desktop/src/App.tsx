@@ -41,7 +41,7 @@ import {
   noteName,
   resolveVaultConfig,
   resolveWiki,
-  wikiFile,
+  splitWikiTarget,
   toggleTaskLine,
   type Backlink,
   type MoveOutcome,
@@ -645,19 +645,32 @@ export function App() {
   )
 
   /** `[[wikilink]]`: abre la nota; si no existe, la crea (como Obsidian). */
+  /** Sitio de la nota al que lleva un enlace (`#^id`, `#Título`): el editor va ahí al abrirse */
+  const [anchor, setAnchor] = useState<{ path: string; sub: string; seq: number } | null>(null)
   const openLink = useCallback(
     async (target: string) => {
-      const file = wikiFile(target).trim()
+      const [rawFile, sub] = splitWikiTarget(target)
+      const file = rawFile.trim()
       const from = selectedRef.current ?? ''
-      if (!file) return
+      // `[[#^id]]`: un sitio de la propia nota
+      if (!file) {
+        if (from && sub.trim()) setAnchor((a) => ({ path: from, sub, seq: (a?.seq ?? 0) + 1 }))
+        return
+      }
       const found = resolveWiki(from, file, files)
       if (found) {
-        if (/\.(md|base)$/i.test(found)) await selectNote(found)
+        if (/\.(md|base|pdf)$/i.test(found)) {
+          await selectNote(found)
+          if (sub.trim() && /\.md$/i.test(found)) setAnchor((a) => ({ path: found, sub, seq: (a?.seq ?? 0) + 1 }))
+        } else {
+          // un .docx, .zip…: con su programa
+          void api.openVaultFile(found).catch(showError)
+        }
         return
       }
       await newNote(file.split('/').pop() ?? file)
     },
-    [files, selectNote, newNote],
+    [files, selectNote, newNote, showError],
   )
   openLinkRef.current = openLink
 
@@ -1249,7 +1262,20 @@ export function App() {
   )
 
   const openTag = useCallback((tag: string) => void go({ view: 'tag', path: selectedRef.current, tag }), [go])
-  const openView = useCallback((v: MainView) => void go({ view: v, path: selectedRef.current, tag: null }), [go])
+  /** Abre una vista (grafo, tareas…); pedirla otra vez estando en ella vuelve a donde se estaba. */
+  const openView = useCallback(
+    (v: MainView) => {
+      const n = navRef.current
+      if (n.stack[n.at]?.view === v) {
+        const prev = n.stack[n.at - 1]
+        if (prev && prev.view !== v) step(-1)
+        else void go({ view: selectedRef.current ? 'note' : 'home', path: selectedRef.current, tag: null })
+        return
+      }
+      void go({ view: v, path: selectedRef.current, tag: null })
+    },
+    [go, step],
+  )
 
   /** Las plantillas no cuentan como notas (tareas, grafo). */
   const templatesFolder = config.templates.folder
@@ -1761,7 +1787,7 @@ export function App() {
       return (
         <div className="view pdf-page-view">
           <h1 className="pdf-title">{noteName(selected).replace(/\.pdf$/i, '')}</h1>
-          <PdfView key={selected} url={vaultFileUrl(selected)} />
+          <PdfView key={selected} url={vaultFileUrl(selected)} active tr={tr} />
         </div>
       )
     }
@@ -1772,6 +1798,7 @@ export function App() {
       <NoteEditor
         key={selected}
         path={selected}
+        anchor={anchor?.path === selected ? anchor : null}
         lang={lang}
         reloadSeq={reloadSeq}
         onStatus={setEditorStatus}

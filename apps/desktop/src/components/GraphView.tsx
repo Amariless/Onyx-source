@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { Minus, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
 import {
   forceCollide,
   forceLink,
@@ -18,6 +18,19 @@ import { useOutsideClose } from './popover'
 import { ColorWheel } from './ColorWheel'
 
 type Node = GraphNode & SimulationNodeDatum
+/** Sitio de una etiqueta junto a su punto y su estado (se desliza y aparece poco a poco). */
+interface Label {
+  spot: number
+  dx: number
+  dy: number
+  a: number
+  seen: boolean
+  /** Fotogramas seguidos sin caber donde está */
+  miss: number
+  /** Otro sitio donde cabe y cuántos fotogramas lleva cabiendo ahí */
+  pend: number
+  pendN: number
+}
 type Link = SimulationLinkDatum<Node>
 
 interface Props {
@@ -31,11 +44,14 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-/** Colores de los parientes del punto señalado (`null` = el del tema). */
-export interface RoleColors {
-  parents: string | null
-  children: string | null
-  grand: string | null
+/**
+ * Colores de los parientes del punto señalado, por generación: `up[0]` sus
+ * padres, `up[1]` los padres de sus padres…; `down[0]` sus hijas, `down[1]`
+ * sus nietas… Se pueden añadir generaciones hacia arriba o hacia abajo.
+ */
+export interface Generations {
+  up: string[]
+  down: string[]
 }
 
 interface Settings {
@@ -46,8 +62,15 @@ interface Settings {
   orphans: boolean
   missing: boolean
   subpages: boolean
-  colors: RoleColors
+  gens: Generations
 }
+
+/** Paleta por defecto: tonos bien separados entre sí y del morado del punto señalado. */
+export const DEFAULT_GENS: Generations = { up: ['#f5a524'], down: ['#2ec4a0', '#4ea8f6'] }
+/** Colores para las generaciones que se van añadiendo */
+const MORE_UP = ['#ef6f4c', '#e0529c', '#d4a72c', '#b5651d']
+const MORE_DOWN = ['#9b8cff', '#7fcf5f', '#e8c547', '#f08fc0']
+const MAX_GENS = 5
 
 const DEFAULTS: Settings = {
   local: false,
@@ -57,16 +80,40 @@ const DEFAULTS: Settings = {
   orphans: true,
   missing: false,
   subpages: true,
-  colors: { parents: null, children: null, grand: null },
+  gens: DEFAULT_GENS,
 }
 
 function loadSettings(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem('onyx.graph') ?? '{}') as Partial<Settings>
-    return { ...DEFAULTS, ...saved, colors: { ...DEFAULTS.colors, ...saved.colors } }
+    const saved = JSON.parse(localStorage.getItem('onyx.graph') ?? '{}') as Partial<Settings> & {
+      colors?: { parents?: string | null; children?: string | null; grand?: string | null }
+    }
+    // los colores de antes (padres, hijas, nietas) pasan a generaciones
+    const old = saved.colors
+    const gens = saved.gens ?? {
+      up: [old?.parents || DEFAULT_GENS.up[0]],
+      down: [old?.children || DEFAULT_GENS.down[0], old?.grand || DEFAULT_GENS.down[1]],
+    }
+    const { colors: _old, ...rest } = saved
+    return { ...DEFAULTS, ...rest, gens: { up: gens.up.slice(0, MAX_GENS), down: gens.down.slice(0, MAX_GENS) } }
   } catch {
     return DEFAULTS
   }
+}
+
+/** Nombre de una generación: -1 padres, -2 abuelos…; 1 hijas, 2 nietas… */
+function genLabel(level: number, tr: (key: I18nKey, vars?: Record<string, string | number>) => string): string {
+  const named: Record<number, I18nKey> = {
+    [-3]: 'graph.greatGrandparents',
+    [-2]: 'graph.grandparents',
+    [-1]: 'graph.parents',
+    1: 'graph.children',
+    2: 'graph.grand',
+    3: 'graph.greatGrandchildren',
+  }
+  const key = named[level]
+  if (key) return tr(key)
+  return tr(level < 0 ? 'graph.levelUp' : 'graph.levelDown', { n: Math.abs(level) })
 }
 
 const radius = (n: Node) => 3 + Math.sqrt(n.degree) * 1.6
@@ -155,10 +202,10 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   view.current.filter = filter.trim().toLowerCase()
   view.current.current = current
   const drawRef = useRef<() => void>(() => {})
-  const legend = useRef({ parents: '', children: '', grand: '' })
-  legend.current = { parents: tr('graph.parents'), children: tr('graph.children'), grand: tr('graph.grand') }
-  const roleColors = useRef(settings.colors)
-  roleColors.current = settings.colors
+  const trRef = useRef(tr)
+  trRef.current = tr
+  const gensRef = useRef(settings.gens)
+  gensRef.current = settings.gens
   // los clics usan siempre las acciones actuales sin rehacer la simulación
   const actions = useRef({ onOpen, onOpenTag })
   actions.current = { onOpen, onOpenTag }
@@ -210,7 +257,33 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
      * Sitio de cada etiqueta respecto a su punto: se conserva mientras quepa
      * (no salta de un lado a otro al mover el grafo) y, si cambia, se desliza.
      */
-    const labels = new Map<string, { spot: number; dx: number; dy: number; a: number; seen: boolean }>()
+    const labels = new Map<string, Label>()
+    /** Generación de cada pariente del punto señalado (se calcula una vez por punto) */
+    const levelCache = { key: '', map: new Map<string, number>() }
+    const levelsOf = (focus: Node): Map<string, number> => {
+      const gens = gensRef.current
+      const key = `${focus.id}|${gens.up.length}|${gens.down.length}`
+      if (levelCache.key === key) return levelCache.map
+      const map = new Map<string, number>([[focus.id, 0]])
+      let ups = [focus.id]
+      let downs = [focus.id]
+      // por distancias: a la misma, un padre manda sobre una hija
+      for (let d = 1; d <= Math.max(gens.up.length, gens.down.length); d++) {
+        if (d <= gens.up.length) {
+          const next: string[] = []
+          for (const id of ups) for (const p of incoming.get(id) ?? []) if (!map.has(p)) map.set(p, -d), next.push(p)
+          ups = next
+        }
+        if (d <= gens.down.length) {
+          const next: string[] = []
+          for (const id of downs) for (const c of outgoing.get(id) ?? []) if (!map.has(c)) map.set(c, d), next.push(c)
+          downs = next
+        }
+      }
+      levelCache.key = key
+      levelCache.map = map
+      return map
+    }
     let frame = 0
     /** Un dibujo más en el siguiente fotograma (transiciones en curso). */
     const again = () => {
@@ -233,25 +306,17 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       }
       const ease = hl.t * hl.t * (3 - 2 * hl.t)
       const focus = hl.focus
-      const rc = roleColors.current
-      const C = {
-        parents: rc.parents || colors.accent,
-        children: rc.children || colors.tag,
-        grand: rc.grand || colors.blue,
+      const gens = gensRef.current
+      const levels = focus ? levelsOf(focus) : null
+      const levelOf = (n: Node): number | null => {
+        const l = levels?.get(n.id)
+        return l === undefined || l === 0 ? null : l
       }
-      // parientes del punto señalado: padres (lo enlazan), hijas (las enlaza)
-      // y nietas (las hijas de sus hijas)
-      const parents = focus ? incoming.get(focus.id) : null
-      const children = focus ? outgoing.get(focus.id) : null
-      const grand = new Set<string>()
-      if (focus && children) {
-        for (const c of children) for (const g of outgoing.get(c) ?? []) if (g !== focus.id && !children.has(g) && !parents?.has(g)) grand.add(g)
-      }
-      const roleOf = (n: Node): keyof typeof C | null =>
-        !focus || n === focus ? null : parents?.has(n.id) ? 'parents' : children?.has(n.id) ? 'children' : grand.has(n.id) ? 'grand' : null
+      const colorOf = (level: number) => (level < 0 ? gens.up[-level - 1] : gens.down[level - 1]) ?? colors.node
+      const roleOf = (n: Node) => (!focus || n === focus ? null : levelOf(n))
       const roleColor = (n: Node) => {
-        const r = roleOf(n)
-        return r ? C[r] : null
+        const l = roleOf(n)
+        return l === null ? null : colorOf(l)
       }
       const lit = (n: Node) => !focus || n === focus || roleOf(n) !== null
       const match = (n: Node) => !!v.filter && n.label.toLowerCase().includes(v.filter)
@@ -267,12 +332,14 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       for (const l of links) {
         const s = l.source as Node
         const t = l.target as Node
-        const on = focus && (s === focus || t === focus)
-        // la línea toma el color del pariente al que lleva (hija → nieta, en el de las nietas)
-        const toGrand = focus && !on && ((grand.has(t.id) && children?.has(s.id)) || (grand.has(s.id) && children?.has(t.id)))
-        const other = s === focus ? t : s
-        ctx.strokeStyle = on ? (parents?.has(other.id) ? C.parents : C.children) : toGrand ? C.grand : colors.node
-        ctx.globalAlpha = on ? 0.35 + 0.55 * ease : toGrand ? 0.35 + 0.35 * ease : 0.35 - 0.27 * ease
+        // la línea entre dos generaciones seguidas toma el color de la más lejana
+        const ls = levels?.get(s.id)
+        const lt = levels?.get(t.id)
+        const chain = ls !== undefined && lt !== undefined && Math.abs(ls - lt) === 1
+        const far = chain ? (Math.abs(ls!) > Math.abs(lt!) ? ls! : lt!) : 0
+        const near = chain && Math.abs(far) === 1
+        ctx.strokeStyle = chain ? colorOf(far) : colors.node
+        ctx.globalAlpha = near ? 0.35 + 0.55 * ease : chain ? 0.3 + 0.4 * ease : 0.35 - 0.27 * ease
         ctx.beginPath()
         ctx.moveTo(s.x!, s.y!)
         ctx.lineTo(t.x!, t.y!)
@@ -324,8 +391,13 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       }
       const fits = (b: Box, id: string) =>
         b.x0 > 2 && b.x1 < width - 2 && !placed.some((o) => o.owner !== id && b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
-      const rank = (n: Node) =>
-        n === focus ? 0 : n.id === v.current ? 1 : match(n) ? 2 : parents?.has(n.id) ? 3 : children?.has(n.id) ? 4 : grand.has(n.id) ? 5 : 10 - Math.min(4, n.degree / 4)
+      const rank = (n: Node) => {
+        if (n === focus) return 0
+        if (n.id === v.current) return 1
+        if (match(n)) return 2
+        const l = roleOf(n)
+        return l !== null ? 2 + Math.abs(l) + (l > 0 ? 0.5 : 0) : 10 - Math.min(4, n.degree / 4)
+      }
       const wanted = nodes
         .filter((n) => n === focus || roleOf(n) || match(n) || n.id === v.current || labelAll || v.k > 1.4 || n.degree > 8 / v.k)
         .sort((a, b) => rank(a) - rank(b))
@@ -377,30 +449,51 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
               [-r - 6 - w / 2, -size / 2],
             ]
         const boxOf = ([dx, dy]: [number, number]): Box => ({ x0: sx + dx - w / 2 - 3, y0: sy + dy - 1, x1: sx + dx + w / 2 + 3, y1: sy + dy + size + 3 })
-        let st = labels.get(n.id)
-        // primero el sitio que ya tenía: solo cambia si deja de caber
-        const order = st ? [st.spot, ...spots.keys()].filter((x, i, all) => all.indexOf(x) === i && x < spots.length) : [...spots.keys()]
-        // el sitio actual tolera roces pequeños: así no tiembla con cada tick
+        // el sitio actual tolera roces: así no tiembla con cada paso de la simulación
         const shrink = (b: Box, by: number): Box => ({ x0: b.x0 + by, y0: b.y0 + by, x1: b.x1 - by, y1: b.y1 - by })
-        const pickSpot = isFocus ? 0 : order.find((i) => fits(st && i === st.spot ? shrink(boxOf(spots[i]), 4) : boxOf(spots[i]), n.id))
+        const fitsAt = (i: number, tolerant: boolean) => fits(tolerant ? shrink(boxOf(spots[i]), 6) : boxOf(spots[i]), n.id)
+        let st = labels.get(n.id)
+        let pickSpot: number | undefined
+        if (isFocus) pickSpot = 0
+        else if (st && st.a > 0.05 && st.spot < spots.length) {
+          // ya se ve: se queda donde está mientras quepa; para cambiar de sitio
+          // (o desaparecer) tiene que dejar de caber varios fotogramas seguidos
+          if (fitsAt(st.spot, true)) {
+            pickSpot = st.spot
+            st.miss = 0
+            st.pend = -1
+          } else {
+            const alt = [...spots.keys()].find((i) => i !== st!.spot && fitsAt(i, false))
+            st.miss++
+            if (alt !== undefined) {
+              st.pendN = alt === st.pend ? st.pendN + 1 : 1
+              st.pend = alt
+              pickSpot = st.pendN >= 8 ? alt : st.spot
+            } else pickSpot = st.miss < 24 ? st.spot : undefined
+          }
+        } else pickSpot = [...spots.keys()].find((i) => fitsAt(i, false))
         if (pickSpot === undefined) continue
         const [tx, ty] = spots[pickSpot]
         placed.push(boxOf(spots[pickSpot]))
         if (!st) {
-          st = { spot: pickSpot, dx: tx, dy: ty, a: 0, seen: true }
+          st = { spot: pickSpot, dx: tx, dy: ty, a: 0, seen: true, miss: 0, pend: -1, pendN: 0 }
           labels.set(n.id, st)
         }
         st.seen = true
-        st.spot = pickSpot
-        // se desliza hasta su sitio y aparece poco a poco
-        st.dx += (tx - st.dx) * 0.3
-        st.dy += (ty - st.dy) * 0.3
+        if (st.spot !== pickSpot) {
+          st.spot = pickSpot
+          st.miss = 0
+          st.pend = -1
+        }
+        // se desliza hasta su sitio (suave) y aparece poco a poco
+        st.dx += (tx - st.dx) * 0.16
+        st.dy += (ty - st.dy) * 0.16
         if (Math.abs(tx - st.dx) < 0.3 && Math.abs(ty - st.dy) < 0.3) {
           st.dx = tx
           st.dy = ty
         } else moving = true
         if (st.a < 1) {
-          st.a = Math.min(1, st.a + 0.2)
+          st.a = Math.min(1, st.a + 0.12)
           moving = true
         }
         paint(n, st, size, weight, isFocus)
@@ -408,7 +501,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       // las que ya no caben se desvanecen donde estaban
       for (const [id, st] of labels) {
         if (st.seen) continue
-        st.a -= 0.2
+        st.a -= 0.1
         const n = byId.get(id)
         if (st.a <= 0 || !n) {
           labels.delete(id)
@@ -417,27 +510,23 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         moving = true
         paint(n, st, 12, roleOf(n) ? 550 : 400, false)
       }
-      // leyenda mientras se señala un punto con parientes
-      if (focus && (parents?.size || children?.size)) {
+      // leyenda mientras se señala un punto con parientes: una entrada por generación
+      if (focus && levels && levels.size > 1) {
+        const counts = new Map<number, number>()
+        for (const l of levels.values()) if (l !== 0) counts.set(l, (counts.get(l) ?? 0) + 1)
         ctx.globalAlpha = ease
         ctx.font = `12px ${colors.font}`
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
         let x = 14
         const y = height - 16
-        for (const [label, color, count] of [
-          [legend.current.parents, C.parents, parents?.size ?? 0],
-          // una que es padre e hija a la vez se pinta (y cuenta) como padre
-          [legend.current.children, C.children, children ? [...children].filter((id) => !parents?.has(id)).length : 0],
-          [legend.current.grand, C.grand, grand.size],
-        ] as const) {
-          if (!count) continue
-          ctx.fillStyle = color
+        for (const level of [...counts.keys()].sort((a, b) => a - b)) {
+          ctx.fillStyle = colorOf(level)
           ctx.beginPath()
           ctx.arc(x + 4, y, 4, 0, Math.PI * 2)
           ctx.fill()
           ctx.fillStyle = colors.text
-          const text = `${label} (${count})`
+          const text = `${genLabel(level, trRef.current)} (${counts.get(level)})`
           ctx.fillText(text, x + 13, y)
           x += 13 + ctx.measureText(text).width + 16
         }
@@ -638,7 +727,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
   }, [shown])
 
   // resaltar al buscar sin rehacer la simulación
-  useEffect(() => drawRef.current(), [filter, current, settings.colors])
+  useEffect(() => drawRef.current(), [filter, current, settings.gens])
 
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }))
   const [options, setOptions] = useState<DOMRect | null>(null)
@@ -699,7 +788,7 @@ function GraphOptions({
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }) {
   const ref = useOutsideClose<HTMLDivElement>(onClose)
-  const [editing, setEditing] = useState<keyof RoleColors | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const toggle = (key: 'tags' | 'attachments' | 'orphans' | 'missing' | 'subpages', label: I18nKey, desc: I18nKey) => (
     <label className="graph-toggle">
       <span className="graph-toggle-texts">
@@ -732,38 +821,54 @@ function GraphOptions({
         </span>
       </div>
       <div className="context-sep" />
-      <div className="menu-label">{tr('graph.colors')}</div>
+      <div className="menu-label graph-colors-head">
+        {tr('graph.colors')}
+        <button type="button" className="sb-icon-btn" title={tr('graph.colorsReset')} onClick={() => set({ gens: DEFAULT_GENS })}>
+          <RotateCcw size={13} />
+        </button>
+      </div>
       <span className="graph-toggle-desc graph-colors-desc">{tr('graph.colorsDesc')}</span>
-      {(
-        [
-          ['parents', 'graph.parents', '--onyx-accent'],
-          ['children', 'graph.children', '--onyx-green'],
-          ['grand', 'graph.grand', '--onyx-blue'],
-        ] as const
-      ).map(([key, label, token]) => {
-        const value = settings.colors[key]
+      {(['up', 'down'] as const).map((dir) => {
+        const list = settings.gens[dir]
+        const setList = (next: string[]) => set({ gens: { ...settings.gens, [dir]: next } })
         return (
-          <div key={key} className="graph-color">
-            <div className="graph-color-row">
+          <div key={dir} className="graph-gens">
+            <span className="graph-gens-title">{tr(dir === 'up' ? 'graph.up' : 'graph.down')}</span>
+            {list.map((color, i) => {
+              const level = dir === 'up' ? -(i + 1) : i + 1
+              const id = `${dir}${i}`
+              return (
+                <div key={id} className="graph-color">
+                  <div className="graph-color-row">
+                    <button
+                      type="button"
+                      className={`graph-color-swatch ${editing === id ? 'is-active' : ''}`}
+                      style={{ background: color }}
+                      aria-label={genLabel(level, tr)}
+                      onClick={() => setEditing(editing === id ? null : id)}
+                    />
+                    <span className="graph-toggle-label">{genLabel(level, tr)}</span>
+                    {i === list.length - 1 && list.length > 1 ? (
+                      <button type="button" className="sb-icon-btn" title={tr('graph.removeGen')} onClick={() => setList(list.slice(0, -1))}>
+                        <X size={13} />
+                      </button>
+                    ) : null}
+                  </div>
+                  {editing === id ? <ColorWheel value={color} onChange={(hex) => setList(list.map((c, j) => (j === i ? hex : c)))} /> : null}
+                </div>
+              )
+            })}
+            {list.length < MAX_GENS ? (
               <button
                 type="button"
-                className={`graph-color-swatch ${editing === key ? 'is-active' : ''}`}
-                style={{ background: value ?? `var(${token})` }}
-                aria-label={tr(label)}
-                onClick={() => setEditing(editing === key ? null : key)}
-              />
-              <span className="graph-toggle-label">{tr(label)}</span>
-              {value ? (
-                <button type="button" className="sb-icon-btn" title={tr('graph.colorReset')} onClick={() => set({ colors: { ...settings.colors, [key]: null } })}>
-                  <RotateCcw size={13} />
-                </button>
-              ) : null}
-            </div>
-            {editing === key ? (
-              <ColorWheel
-                value={value ?? getComputedStyle(document.documentElement).getPropertyValue(token).trim()}
-                onChange={(hex) => set({ colors: { ...settings.colors, [key]: hex } })}
-              />
+                className="graph-gen-add"
+                onClick={() => {
+                  const more = dir === 'up' ? MORE_UP : MORE_DOWN
+                  setList([...list, more[(list.length - 1) % more.length]])
+                }}
+              >
+                <Plus size={13} /> {tr('graph.addGen')}
+              </button>
             ) : null}
           </div>
         )

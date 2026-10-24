@@ -475,6 +475,9 @@ input[type='color'] {
 
 .onyx-page .onyx-code-title {
   flex: 1;
+  /* en una caja estrecha el título se acorta (los botones no se salen) */
+  min-width: 0;
+  width: 0;
   background: none;
   border: none;
   outline: none;
@@ -494,14 +497,16 @@ input[type='color'] {
   padding: 2px 6px;
 }
 
-/* las líneas largas no saltan: la caja se desplaza en horizontal */
+/* las líneas largas no saltan: la caja se desplaza en horizontal. El aire
+   va en el <pre> (no en el código): al elegir varias líneas, el resaltado
+   no llega hasta el borde de la caja */
 .onyx-page .onyx-code pre {
   margin: 0;
   border: none;
   border-radius: 0;
   white-space: pre;
   overflow-x: auto;
-  padding: 0;
+  padding: 12px 14px;
 }
 
 /* la barra horizontal del código se ve sobre cualquier fondo (también dentro de un destacado) */
@@ -517,11 +522,42 @@ input[type='color'] {
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 0;
   white-space: pre !important;
   font-family: var(--onyx-font-mono);
   font-size: 13px;
   line-height: 1.55;
+}
+/* «ajustar líneas»: las largas saltan a la siguiente (sin barra horizontal) */
+.onyx-page .onyx-code.is-wrap pre {
+  overflow-x: hidden;
+}
+.onyx-page .onyx-code.is-wrap pre .onyx-code-content {
+  width: auto;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+}
+.onyx-page .onyx-code-wrap {
+  padding: 2px 5px;
+  color: var(--onyx-text-faint);
+}
+.onyx-page .onyx-code-wrap.is-on {
+  color: var(--onyx-accent);
+}
+.onyx-page .onyx-code-caption {
+  display: block;
+  width: 100%;
+  padding: 6px 14px 8px;
+  border: none;
+  border-top: 1px solid var(--onyx-border);
+  outline: none;
+  background: none;
+  color: var(--onyx-text-dim);
+  font: inherit;
+  font-size: 0.86em;
+}
+.onyx-page .onyx-code-caption::placeholder {
+  color: var(--onyx-text-faint);
 }
 
 /* ancho propio: crece por los dos lados, sin pasar del ancho de la vista */
@@ -532,6 +568,27 @@ input[type='color'] {
   --code-real: clamp(100%, var(--code-w), calc(100cqw - 48px));
   width: var(--code-real);
   margin-left: calc((100% - var(--code-real)) / 2);
+}
+/* Un destacado o una cita con una caja de código ensanchada dentro crece con
+   ella (centrado, hasta el ancho de la vista). Lo demás de dentro no empuja
+   (su ancho propio no cuenta) y la caja de código no pasa del de su padre. */
+.onyx-page .has-wide {
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100cqw - 48px);
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.onyx-page .has-wide :is(p, h1, h2, h3, h4, h5, h6, ul, ol, table, hr),
+.onyx-page .has-wide .react-renderer:not(:has(.onyx-code.has-width)) {
+  contain: inline-size;
+}
+.onyx-page .has-wide .onyx-code.has-width {
+  width: var(--code-w);
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
 }
 .onyx-page .onyx-code-resize {
   position: absolute;
@@ -548,26 +605,34 @@ input[type='color'] {
 .onyx-page .onyx-code-resize.is-right {
   right: 0;
 }
+/* una raya fina que solo engorda con el ratón justo encima */
 .onyx-page .onyx-code-resize::after {
   content: '';
   position: absolute;
   top: 50%;
-  left: 3px;
-  width: 4px;
-  height: 36px;
-  max-height: 60%;
+  left: 4px;
+  width: 2px;
+  height: 28px;
+  max-height: 50%;
   transform: translateY(-50%);
-  border-radius: 4px;
+  border-radius: 2px;
   background: var(--onyx-text-faint);
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition:
+    opacity 0.12s ease,
+    width 0.12s ease,
+    left 0.12s ease,
+    height 0.12s ease;
 }
 .onyx-page .onyx-code:hover > .onyx-code-resize::after {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 .onyx-page .onyx-code > .onyx-code-resize:hover::after,
 .onyx-page .onyx-code.is-resizing > .onyx-code-resize::after {
   opacity: 1;
+  left: 3px;
+  width: 4px;
+  height: 40px;
   background: var(--onyx-accent);
 }
 .onyx-page .onyx-code.is-resizing {
@@ -861,6 +926,300 @@ input[type='color'] {
   max-width: 100%;
   border-radius: var(--onyx-radius-s);
   vertical-align: bottom;
+}
+
+/* Medios como bloque (imagen, PDF, vídeo…): ancho propio, recorte y leyenda */
+.onyx-page .media-block {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  vertical-align: bottom;
+  cursor: default;
+}
+.onyx-page .media-block.is-pdf,
+.onyx-page .media-block.is-video {
+  display: flex;
+  width: 100%;
+}
+.onyx-page .media-block[style*='width'] {
+  flex: none;
+}
+/* sola en su línea: centrada, como en Notion */
+.onyx-page p.is-media-line {
+  cursor: default;
+  text-align: center;
+}
+/* el medio llena la línea: sin la línea de texto vacía de encima ni la de debajo */
+.onyx-page p.is-media-line > .react-renderer {
+  display: block;
+}
+/* (ProseMirror los fuerza a inline con !important) */
+.onyx-page p.is-media-line > br.ProseMirror-trailingBreak,
+.onyx-page p.is-media-line > img.ProseMirror-separator {
+  display: none !important;
+}
+.onyx-page p.is-media-line .media-block {
+  margin-inline: auto;
+  text-align: left;
+}
+.onyx-page .media-box {
+  position: relative;
+  display: block;
+  max-width: 100%;
+}
+.onyx-page .media-block.is-image img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+.onyx-page .media-block:not([style*='width']).is-image img {
+  width: auto;
+}
+.onyx-page .media-block.is-selected .media-box > img,
+.onyx-page .media-block.is-selected .media-crop,
+.onyx-page .media-block.is-selected .pdf-view,
+.onyx-page .media-block.is-selected .embed-card {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: 1px;
+}
+.onyx-page .media-crop {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--onyx-radius-s);
+}
+.onyx-page .media-crop img {
+  position: absolute;
+  max-width: none !important;
+  border-radius: 0;
+}
+.onyx-page .media-resize {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+.onyx-page .media-resize.is-left,
+.onyx-page .media-resize.is-right {
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+.onyx-page .media-resize.is-left {
+  left: -2px;
+}
+.onyx-page .media-resize.is-right {
+  right: -2px;
+}
+.onyx-page .media-resize.is-bottom {
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 14px;
+  cursor: ns-resize;
+}
+.onyx-page .media-resize::after {
+  content: '';
+  position: absolute;
+  border-radius: 4px;
+  background: rgba(20, 20, 24, 0.75);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.onyx-page .media-resize.is-left::after,
+.onyx-page .media-resize.is-right::after {
+  top: 50%;
+  left: 5px;
+  width: 4px;
+  height: 44px;
+  max-height: 50%;
+  transform: translateY(-50%);
+}
+.onyx-page .media-resize.is-bottom::after {
+  left: 50%;
+  top: 5px;
+  height: 4px;
+  width: 44px;
+  transform: translateX(-50%);
+}
+.onyx-page .media-box:hover > .media-resize::after,
+.onyx-page .media-block.is-resizing .media-resize::after {
+  opacity: 1;
+}
+.onyx-page .media-resize:hover::after {
+  background: var(--onyx-accent);
+}
+.onyx-page .media-block.is-resizing {
+  user-select: none;
+}
+.onyx-page .media-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(20, 20, 24, 0.72);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.onyx-page .media-box:hover > .media-tools {
+  opacity: 1;
+}
+.onyx-page .media-tools button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  color: #fff;
+}
+.onyx-page .media-tools button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.onyx-page .media-caption {
+  width: 100%;
+  margin-top: 6px;
+  padding: 2px 2px;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--onyx-text-dim);
+  font: inherit;
+  font-size: 0.88em;
+  cursor: text;
+}
+.onyx-page .media-caption::placeholder {
+  color: var(--onyx-text-faint);
+}
+/* recorte */
+.onyx-page .crop-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.onyx-page .crop-stage {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--onyx-radius-s);
+  touch-action: none;
+}
+.onyx-page .crop-stage img {
+  display: block;
+  width: 100%;
+}
+.onyx-page .crop-rect {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+  outline: 1px solid rgba(255, 255, 255, 0.9);
+  cursor: move;
+}
+.onyx-page .crop-grip {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.onyx-page .crop-grip.is-n,
+.onyx-page .crop-grip.is-s {
+  left: 50%;
+  width: 22px;
+  height: 6px;
+  margin: -3px 0 0 -11px;
+  cursor: ns-resize;
+}
+.onyx-page .crop-grip.is-n {
+  top: 0;
+}
+.onyx-page .crop-grip.is-s {
+  top: 100%;
+}
+.onyx-page .crop-grip.is-e,
+.onyx-page .crop-grip.is-w {
+  top: 50%;
+  width: 6px;
+  height: 22px;
+  margin: -11px 0 0 -3px;
+  cursor: ew-resize;
+}
+.onyx-page .crop-grip.is-w {
+  left: 0;
+}
+.onyx-page .crop-grip.is-e {
+  left: 100%;
+}
+.onyx-page .crop-grip.is-nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.onyx-page .crop-grip.is-ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.onyx-page .crop-grip.is-sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.onyx-page .crop-grip.is-se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.onyx-page .crop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.onyx-page .crop-actions .btn-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.onyx-page .crop-spacer {
+  flex: 1;
+}
+/* archivo (docx, zip…): tarjeta que se abre con su programa */
+.onyx-page .file-card {
+  cursor: pointer;
+}
+.onyx-page .file-card:hover {
+  background: var(--onyx-hover);
+}
+.onyx-page .file-card-open {
+  margin-left: auto;
+  color: var(--onyx-text-faint);
+}
+/* enlace a un archivo del proyecto (no a una página ni a la web) */
+.onyx-page a[href]:not([href^='http:']):not([href^='https:']):not([href^='mailto:']):not([href^='#']):not([href$='.md'])::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.25em;
+  vertical-align: -0.1em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* lo que no es texto no lleva cursor de texto */
+/* (sin especificidad: cualquier regla propia de un control manda) */
+:where(.onyx-page .ProseMirror [contenteditable='false']) {
+  cursor: default;
+}
+:where(.onyx-page .ProseMirror [contenteditable='false'] :is(input, textarea)) {
+  cursor: text;
+}
+:where(.onyx-page .ProseMirror [contenteditable='false'] :is(button, a, [role='button'], select)) {
+  cursor: pointer;
 }
 .onyx-page .media .embed-card {
   display: inline-flex;
@@ -1233,6 +1592,74 @@ input[type='color'] {
   height: 1px;
   background: var(--onyx-border);
   margin: 6px 0;
+}
+.block-menu {
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.block-menu-sub {
+  margin: 2px 0 4px 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--onyx-border);
+}
+.block-menu-pick,
+.block-menu-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.block-menu-input {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--onyx-border);
+  border-radius: 6px;
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+.block-menu-input:focus {
+  outline: none;
+  border-color: var(--onyx-accent);
+}
+.block-menu button.is-active {
+  background: var(--onyx-surface-2);
+}
+.block-menu-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.block-menu-page small {
+  color: var(--onyx-text-faint);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-menu-empty {
+  padding: 6px 8px;
+  color: var(--onyx-text-faint);
+  font-size: 12px;
+}
+.block-menu-comment .btn-small {
+  align-self: flex-end;
+}
+/* abierta desde un enlace a un bloque: se resalta un momento */
+.onyx-page .is-anchor-flash {
+  animation: anchor-flash 1.8s ease;
+  border-radius: 4px;
+}
+@keyframes anchor-flash {
+  0%,
+  40% {
+    background-color: color-mix(in srgb, var(--onyx-accent) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
 }
 .onyx-page .ProseMirror-selectednode:not(.wikilink):not(.tag) {
   outline: 2px solid var(--onyx-accent-soft);

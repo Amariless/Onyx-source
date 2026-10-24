@@ -7,8 +7,41 @@ const clock = (s: number) => {
   return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 }
 
+const LOCAL = /^(asset:|https?:\/\/asset\.localhost)/i
+
+/**
+ * URL reproducible de un audio o vídeo del proyecto. WebKitGTK no lleva bien
+ * los medios servidos por un esquema propio (`asset://`): pide trozos, falla
+ * y puede colgar la ventana. Se lee el archivo entero y se reproduce como
+ * blob; las URL web van tal cual.
+ */
+export function usePlayableUrl(url: string): string | null {
+  const local = LOCAL.test(url)
+  const [blob, setBlob] = useState<string | null>(null)
+  useEffect(() => {
+    if (!local) return
+    let alive = true
+    let made: string | null = null
+    setBlob(null)
+    fetch(url)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => {
+        if (!alive) return
+        made = URL.createObjectURL(b)
+        setBlob(made)
+      })
+      .catch(() => alive && setBlob(''))
+    return () => {
+      alive = false
+      if (made) URL.revokeObjectURL(made)
+    }
+  }, [url, local])
+  return local ? blob : url
+}
+
 /** Mini reproductor de un audio de la nota: play/pausa, avance, tiempo y volumen. */
 export function AudioPlayer({ url, name }: { url: string; name: string }) {
+  const src = usePlayableUrl(url)
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)
@@ -32,16 +65,16 @@ export function AudioPlayer({ url, name }: { url: string; name: string }) {
       events.forEach((ev) => a.removeEventListener(ev, on))
       a.removeEventListener('error', fail)
     }
-  }, [])
+  }, [src])
 
   const progress = duration ? (time / duration) * 100 : 0
   return (
     <span className={`audio-player ${playing ? 'is-playing' : ''}`} contentEditable={false}>
-      <audio ref={audio} src={url} preload="metadata" muted={muted} />
+      {src ? <audio ref={audio} src={src} preload="metadata" muted={muted} /> : null}
       <button
         type="button"
         className="audio-play"
-        disabled={failed}
+        disabled={failed || src === ''}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           const a = audio.current

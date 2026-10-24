@@ -1,4 +1,4 @@
-import { AlertTriangle, Cloud, CloudCheck, CloudOff, CloudUpload, MoreHorizontal, RefreshCw } from 'lucide-react'
+import { AlertTriangle, CloudCheck, CloudDownload, CloudOff, CloudUpload, RefreshCw, type LucideIcon } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import type { SyncController } from '../useSync'
 
@@ -10,22 +10,24 @@ interface Props {
 }
 
 /**
- * Sincronización en la barra lateral, siempre a la vista: sin configurar
- * invita a conectar GitHub; configurada, clic sincroniza y el botón de la
- * derecha abre el panel. Con conflictos abre el diálogo para resolverlos.
+ * Botón de GitHub en el pie de la barra lateral. Cuatro estados: sin
+ * sincronizar, sincronizado, con cambios sin subir y con cambios por traer
+ * (más «sincronizando» y los avisos de conflicto o error). Clic sincroniza
+ * (o abre el panel si aún no está configurado); clic derecho abre el panel.
  */
 export function SyncRow({ sync, onOpen, tr }: Props) {
   const st = sync.info?.status
   if (!st) return null
-  let Icon = Cloud
+  let Icon: LucideIcon = CloudCheck
   let label = ''
   let cls = ''
+  let badge = 0
   let onClick: () => void = () => void sync.syncNow()
-  const pending = st.changes + st.ahead + st.behind
+  const local = st.changes + st.ahead
   const when = sync.last ? new Date(sync.last.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null
-  if (!st.enabled) {
+  if (!st.enabled || !st.remote) {
     Icon = CloudOff
-    label = tr('sync.connectGithub')
+    label = st.enabled ? tr('sync.localOnly') : tr('sync.connectGithub')
     cls = 'is-off'
     onClick = onOpen
   } else if (sync.busy) {
@@ -41,34 +43,35 @@ export function SyncRow({ sync, onOpen, tr }: Props) {
     Icon = AlertTriangle
     label = tr('sync.failed')
     cls = 'is-error'
-  } else if (!st.remote) {
-    Icon = Cloud
-    label = tr('sync.localOnly')
-    onClick = onOpen
-  } else if (pending) {
+  } else if (st.behind) {
+    Icon = CloudDownload
+    label = tr('sync.behind', { n: st.behind })
+    cls = 'is-behind'
+    badge = st.behind
+  } else if (local) {
     Icon = CloudUpload
-    label = tr('sync.pending', { n: pending })
+    label = tr('sync.ahead', { n: local })
+    cls = 'is-ahead'
+    badge = local
   } else {
-    Icon = CloudCheck
     label = when ? tr('sync.syncedAt', { when }) : tr('sync.synced')
     cls = 'is-ok'
   }
-  const title = [st.remote ?? tr('sync.noRemoteShort'), sync.error, st.enabled ? tr('sync.chipHint') : null]
-    .filter(Boolean)
-    .join('\n')
+  const title = [label, st.remote, sync.error, st.enabled && st.remote ? tr('sync.chipHint') : null].filter(Boolean).join('\n')
   return (
-    <div className={`sb-sync ${cls}`}>
-      <button type="button" className="sb-item sb-sync-main" onClick={onClick} title={title}>
-        <span className="sb-item-icon">
-          <Icon size={16} className={sync.busy ? 'spin' : undefined} />
-        </span>
-        <span className="sb-item-label">{label}</span>
-      </button>
-      {st.enabled ? (
-        <button type="button" className="sb-icon-btn sb-mini" onClick={onOpen} title={tr('sync.title')}>
-          <MoreHorizontal size={15} />
-        </button>
-      ) : null}
-    </div>
+    <button
+      type="button"
+      className={`sb-foot-btn sb-sync ${cls}`}
+      onClick={onClick}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onOpen()
+      }}
+      title={title}
+      aria-label={label}
+    >
+      <Icon size={17} className={sync.busy ? 'spin' : undefined} />
+      {badge ? <span className="sb-foot-badge">{badge > 99 ? '99+' : badge}</span> : null}
+    </button>
   )
 }

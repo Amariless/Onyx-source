@@ -39,6 +39,8 @@ import { KanbanView } from './KanbanView'
 import { LinkHoverPreview } from './LinkPreview'
 import { PageOutline } from './PageOutline'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
+import { findAnchor } from '../blockLinks'
+import { deleteBlocks, type BlockRef } from '../blocks'
 import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
 import { COVER_KEY, COVER_Y_KEY, CoverPicker, PageCover, coverPath } from './PageCover'
 
@@ -86,6 +88,8 @@ interface Props {
   onCreateSubpage: () => Promise<string | null>
   /** Recién creada: el cursor empieza en el título */
   focusTitle?: boolean
+  /** Sitio de la nota (`^id` o título) al que llevar la vista, al abrirla desde un enlace */
+  anchor?: { sub: string; seq: number } | null
   /** Sube una imagen como icono propio (devuelve su ruta) */
   onUploadIcon: (file: File) => Promise<string | null>
 }
@@ -153,7 +157,9 @@ export function localPaths(text: string): string[] {
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
   const { onOpenNote, onOpenTag, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
-  const { icons, onIconChange, onCreateSubpage, focusTitle, onUploadIcon } = props
+  const { icons, onIconChange, onCreateSubpage, focusTitle, onUploadIcon, anchor } = props
+  const openLinkRef = useRef(onOpenLink)
+  openLinkRef.current = onOpenLink
   const [ready, setReady] = useState(false)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
@@ -444,6 +450,28 @@ export function NoteEditor(props: Props) {
         if (event.key === 'F2') return startRename(ed)
         return false
       },
+      // un clic en un enlace lo abre (como en Notion): la web en el navegador,
+      // un archivo del proyecto con su programa, una nota en Onyx
+      handleClick: (view, _pos, event) => {
+        const a = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
+        if (!a || !view.dom.contains(a) || event.button !== 0 || !view.state.selection.empty) return false
+        const href = a.getAttribute('href') ?? ''
+        if (/^(https?:|mailto:)/i.test(href)) {
+          void api.openUrl(href).catch(() => {})
+          return true
+        }
+        if (!href || href.startsWith('#') || /^[a-z][\w+.-]*:/i.test(href)) return false
+        let decoded = href
+        try {
+          decoded = decodeURI(href)
+        } catch {
+          // un % suelto: tal cual
+        }
+        const rel = resolveFrom(path, decoded.split('#')[0])
+        if (!rel) return false
+        openLinkRef.current(rel)
+        return true
+      },
       handlePaste: (view, event) => {
         const data = event.clipboardData
         const ed = editorRef.current
@@ -635,6 +663,39 @@ export function NoteEditor(props: Props) {
       })
       .catch((e) => console.error('onyx: error leyendo nota', e))
   }, [editor, loadFromDisk, onStatus])
+
+  /** Páginas del proyecto (destinos de «Mover a» en el menú del bloque) */
+  const pages = useMemo(() => files.filter((f) => /\.md$/i.test(f)), [files])
+  /** «Mover a»: los bloques pasan al final de otra página (y salen de esta) */
+  const moveBlocksTo = useCallback(
+    async (blocks: BlockRef[], target: string) => {
+      if (!editor || blocks.length === 0) return
+      const md = serializeMarkdown({ type: 'doc', content: blocks.map((b) => b.node.toJSON()) } as unknown as OnyxDoc).trim()
+      try {
+        const note = await api.readNote(target)
+        const body = note.body.replace(/\s*$/, '')
+        await api.writeNote(target, note.frontmatter ?? null, `${body}${body ? '\n\n' : ''}${md}\n`)
+        deleteBlocks(editor, blocks)
+        onSaved()
+      } catch (e) {
+        console.error('onyx: no se pudo mover el bloque', e)
+      }
+    },
+    [editor, onSaved],
+  )
+
+  // Abierta desde un enlace a un sitio concreto: la vista va ahí y lo resalta
+  useEffect(() => {
+    if (!editor || !ready || !anchor) return
+    const pos = findAnchor(editor.state.doc, anchor.sub)
+    if (pos === null) return
+    const el = editor.view.nodeDOM(pos) as HTMLElement | null
+    if (!el?.scrollIntoView) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.classList.add('is-anchor-flash')
+    const t = window.setTimeout(() => el.classList.remove('is-anchor-flash'), 1800)
+    return () => window.clearTimeout(t)
+  }, [editor, ready, anchor])
 
   // Cambios en disco (otra app, renombrados que reescribieron enlaces…).
   // Si hay cambios sin guardar aquí, se conservan (lo de disco queda en el historial).
@@ -1063,7 +1124,9 @@ export function NoteEditor(props: Props) {
           </div>
           {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>
-        {kanban ? null : <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} />}
+        {kanban ? null : (
+          <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} notePath={path} pages={pages} onMoveTo={(blocks, target) => void moveBlocksTo(blocks, target)} />
+        )}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
         <LinkHoverPreview wrapRef={wrapRef} />
         {pastedLink && editor ? (

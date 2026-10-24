@@ -67,6 +67,8 @@ export function useZoom(onChange: (which: 'page' | 'sidebar', value: number) => 
     }
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey || e.deltaY === 0) return
+      // el PDF tiene su propio zoom
+      if ((e.target as HTMLElement).closest?.('.pdf-view')) return
       e.preventDefault()
       change(e.deltaY < 0 ? 1 : -1, !!(e.target as HTMLElement).closest?.('.sidebar-slot'))
     }

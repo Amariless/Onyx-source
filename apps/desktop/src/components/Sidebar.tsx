@@ -1008,8 +1008,12 @@ export function Sidebar(props: Props) {
 
       <footer className="sb-bottom">
         <SyncRow sync={sync} onOpen={onSync} tr={tr} />
-        {navItem(<Trash2 size={16} />, tr('trash.title'), onTrash)}
-        {navItem(<Settings size={16} />, tr('settings.title'), onSettings)}
+        <button type="button" className="sb-foot-btn" onClick={onTrash} title={tr('trash.title')} aria-label={tr('trash.title')}>
+          <Trash2 size={17} />
+        </button>
+        <button type="button" className="sb-foot-btn" onClick={onSettings} title={tr('settings.title')} aria-label={tr('settings.title')}>
+          <Settings size={17} />
+        </button>
       </footer>
 
       {sectionMenu ? createPortal(

@@ -1,14 +1,15 @@
 import { InputRule, Node, mergeAttributes, nodePasteRule, type NodeViewProps } from '@tiptap/core'
-import { Check, ChevronDown, ChevronRight, Copy, FileText, Paperclip, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, CornerDownLeft, X } from 'lucide-react'
 import { Code } from '@tiptap/extension-code'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { HardBreak } from '@tiptap/extension-hard-break'
 import Image from '@tiptap/extension-image'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
-import { DOMSerializer } from '@tiptap/pm/model'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
-import { BG_COLORS, baseName, COLOR_NAMES, fileKind, noteName, resolveFrom, resolveWiki, splitWikiTarget, TEXT_COLORS, type ColorName } from '@onyx/format'
+import { BG_COLORS, baseName, COLOR_NAMES, fileKind, noteName, relativeTo, resolveFrom, resolveWiki, splitWikiTarget, TEXT_COLORS, type ColorName } from '@onyx/format'
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { createPortal } from 'react-dom'
 import { asideColor, asideVariant, BUILTIN_CALLOUTS } from './callouts'
@@ -22,8 +23,9 @@ import { PageGlyph } from './icons'
 import { editorActions } from './editorActions'
 import { PluginBlockView } from './plugins/PluginBlock'
 import { webEmbedOf } from './webEmbed'
-import { AudioPlayer } from './components/AudioPlayer'
-import { PdfView } from './components/PdfView'
+import { MEDIA_ACTION, MediaBlock, type MediaAction, type MediaKind } from './components/MediaBlock'
+import { isMediaLine } from './blockLinks'
+import { joinAlt, joinCrop, parseSize, sizeText, splitAlt, splitCrop } from './media'
 import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
 
 declare module '@tiptap/core' {
@@ -70,7 +72,47 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
   addNodeView() {
     return ReactNodeViewRenderer(CodeBlockView)
   },
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() ?? []),
+      // una caja (destacado, cita) con una caja de código ensanchada dentro
+      // crece con ella, hasta el ancho de la vista
+      new Plugin({
+        key: new PluginKey('onyxWideBoxes'),
+        state: {
+          init: (_, state) => wideBoxDecorations(state.doc),
+          apply: (tr, old) => (tr.docChanged ? wideBoxDecorations(tr.doc) : old),
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state)
+          },
+        },
+      }),
+    ]
+  },
 }).configure({ lowlight })
+
+/** Cajas que se ensanchan con su contenido (y por dentro de cuáles puede ensancharse una caja de código). */
+const WIDE_PARENTS = new Set(['callout', 'blockquote'])
+
+function wideBoxDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.forEach((node, pos) => {
+    if (!WIDE_PARENTS.has(node.type.name)) return
+    let wide = false
+    node.descendants((child, _at, parent) => {
+      if (wide) return false
+      if (child.type.name === 'codeBlock') {
+        if (child.attrs.width && parent && WIDE_PARENTS.has(parent.type.name)) wide = true
+        return false
+      }
+      return WIDE_PARENTS.has(child.type.name)
+    })
+    if (wide) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'has-wide' }))
+  })
+  return DecorationSet.create(doc, decos)
+}
 
 /** Consultas (Dataview, Tasks, Bases) muestran su resultado; Mermaid y ABC, su dibujo. */
 function CodeBlockView(props: NodeViewProps): JSX.Element {
@@ -87,12 +129,48 @@ function CodeBlockView(props: NodeViewProps): JSX.Element {
  * Caja de código: título (por defecto, el nombre del lenguaje; mientras no se
  * cambie, sigue al lenguaje), selector de lenguaje con búsqueda y copiar.
  */
+/** Opciones sueltas de la línea de apertura (` ```js wrap caption="…" `). */
+const metaFlag = (meta: string, flag: string) => new RegExp(`(?:^|\\s)${flag}(?=\\s|$)`).test(meta)
+const metaCaption = (meta: string) => /(?:^|\s)caption="([^"]*)"/.exec(meta)?.[1] ?? null
+function setMetaFlag(meta: string, flag: string, on: boolean): string | null {
+  const rest = meta.replace(new RegExp(`(?:^|\\s)${flag}(?=\\s|$)`, 'g'), '').trim()
+  return (on ? `${rest} ${flag}` : rest).trim() || null
+}
+function setMetaCaption(meta: string, caption: string | null): string | null {
+  const rest = meta.replace(/(?:^|\s)caption="[^"]*"/g, '').trim()
+  const clean = caption?.replaceAll('"', "'").trim()
+  return (clean ? `${rest} caption="${clean}"` : rest).trim() || null
+}
+
 function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps): JSX.Element {
   const { tr } = useEditorEnv()
   const { language, title, width } = node.attrs as { language: string | null; title: string | null; width: number | null }
+  const meta = String(node.attrs.meta ?? '')
+  const wrap = metaFlag(meta, 'wrap')
+  const caption = metaCaption(meta)
+  const [captionOpen, setCaptionOpen] = useState(false)
+  const captionRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // el menú del bloque pide la leyenda
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const on = (e: Event) => {
+      if ((e as CustomEvent<MediaAction>).detail !== 'caption') return
+      setCaptionOpen(true)
+      window.setTimeout(() => captionRef.current?.focus(), 0)
+    }
+    el.addEventListener(MEDIA_ACTION, on)
+    return () => el.removeEventListener(MEDIA_ACTION, on)
+  }, [])
   const pos = typeof getPos === 'function' ? getPos() : undefined
-  // solo las cajas sueltas en la página se ensanchan (no dentro de listas, callouts o columnas)
-  const loose = typeof pos === 'number' && editor.state.doc.resolve(pos).depth === 0
+  // se ensanchan las cajas sueltas en la página o dentro de destacados y citas
+  // (que crecen con ellas); no las de listas, columnas o tablas
+  let loose = typeof pos === 'number'
+  if (typeof pos === 'number') {
+    const $pos = editor.state.doc.resolve(pos)
+    for (let d = $pos.depth; d > 0; d--) if (!WIDE_PARENTS.has($pos.node(d).type.name)) loose = false
+  }
   const resizable = loose && editor.isEditable
   /** Selector de lenguaje abierto, junto a este botón */
   const [picking, setPicking] = useState<DOMRect | null>(null)
@@ -107,7 +185,8 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
   }
   return (
     <NodeViewWrapper
-      className={`onyx-code ${selected ? 'is-selected' : ''} ${width && loose ? 'has-width' : ''}`}
+      ref={rootRef}
+      className={`onyx-code ${selected ? 'is-selected' : ''} ${width && loose ? 'has-width' : ''} ${wrap ? 'is-wrap' : ''}`}
       data-type="onyx-code"
       style={width ? ({ '--code-w': `${width}px` } as React.CSSProperties) : undefined}
     >
@@ -146,11 +225,43 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
             <LanguagePicker anchor={picking} current={languageId(language)} onPick={pick} onClose={() => setPicking(null)} tr={tr} />
           ) : null}
         </span>
+        <button
+          type="button"
+          className={`onyx-code-wrap btn-ghost btn-small ${wrap ? 'is-on' : ''}`}
+          title={tr('code.wrap')}
+          aria-pressed={wrap}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => updateAttributes({ meta: setMetaFlag(meta, 'wrap', !wrap) })}
+        >
+          <CornerDownLeft size={14} />
+        </button>
         <CopyButton text={() => node.textContent} title={tr('code.copy')} />
       </div>
       <pre>
         <NodeViewContent className="onyx-code-content" />
       </pre>
+      {caption !== null || captionOpen ? (
+        <input
+          ref={captionRef}
+          className="onyx-code-caption"
+          contentEditable={false}
+          defaultValue={caption ?? ''}
+          key={caption ?? ''}
+          placeholder={tr('media.captionPlaceholder')}
+          readOnly={!editor.isEditable}
+          onBlur={(e) => {
+            const v = e.target.value.trim()
+            if (v !== (caption ?? '')) updateAttributes({ meta: setMetaCaption(meta, v || null) })
+            if (!v) setCaptionOpen(false)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === 'Escape') {
+              e.preventDefault()
+              ;(e.target as HTMLInputElement).blur()
+            }
+          }}
+        />
+      ) : null}
     </NodeViewWrapper>
   )
 }
@@ -177,21 +288,37 @@ function CodeResizeHandle({
     e.stopPropagation()
     const handle = e.currentTarget
     const box = handle.parentElement
-    const page = box?.parentElement
-    if (!box || !page) return
-    const cs = getComputedStyle(page)
-    const column = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const pm = box?.closest('.ProseMirror') as HTMLElement | null
+    if (!box || !pm) return
+    const cs = getComputedStyle(pm)
+    const column = pm.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    // dentro de un destacado o una cita: lo que ocupan sus márgenes, y la caja
+    // de fuera, que crece con esta mientras se arrastra
+    let pads = 0
+    let outer: HTMLElement | null = null
+    for (let el = box.parentElement; el && el !== pm; el = el.parentElement) {
+      const c = getComputedStyle(el)
+      pads += parseFloat(c.paddingLeft) + parseFloat(c.paddingRight) + parseFloat(c.borderLeftWidth) + parseFloat(c.borderRightWidth)
+      if (el.parentElement === pm && el !== box.parentElement) outer = el
+    }
+    const rest = column - pads
     const view = box.closest('.main-view') ?? document.documentElement
-    const max = view.clientWidth - 48
+    const max = view.clientWidth - 48 - pads
     const startX = e.clientX
     const startW = box.getBoundingClientRect().width
     const sign = side === 'right' ? 1 : -1
     let next = startW
-    handle.setPointerCapture(e.pointerId)
+    try {
+      handle.setPointerCapture(e.pointerId)
+    } catch {
+      // evento sintético
+    }
     box.classList.add('is-resizing')
+    const hadWide = outer?.classList.contains('has-wide') ?? false
     const move = (ev: PointerEvent) => {
-      next = Math.round(Math.min(max, Math.max(column, startW + 2 * sign * (ev.clientX - startX))))
+      next = Math.round(Math.min(max, Math.max(rest, startW + 2 * sign * (ev.clientX - startX))))
       box.classList.add('has-width')
+      outer?.classList.add('has-wide')
       box.style.setProperty('--code-w', `${next}px`)
     }
     const up = () => {
@@ -199,8 +326,10 @@ function CodeResizeHandle({
       handle.removeEventListener('pointerup', up)
       handle.removeEventListener('pointercancel', up)
       box.classList.remove('is-resizing')
-      // casi el ancho de la página: vuelve al normal (sin `width` en el archivo)
-      onResize(next <= column + 8 ? null : next)
+      // la clase la pone ahora la decoración (según el ancho guardado)
+      if (!hadWide) outer?.classList.remove('has-wide')
+      // casi el ancho normal: vuelve a él (sin `width` en el archivo)
+      onResize(next <= rest + 8 ? null : next)
     }
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', up)
@@ -666,6 +795,19 @@ export const OnyxImage = Image.extend({
   addProseMirrorPlugins() {
     const name = this.name
     return [
+      // las líneas con solo un medio se marcan (centradas, sin cursor de texto)
+      new Plugin({
+        key: new PluginKey('onyxMediaLineClass'),
+        state: {
+          init: (_, state) => mediaLineDecorations(state.doc),
+          apply: (tr, old) => (tr.docChanged ? mediaLineDecorations(tr.doc) : old),
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state)
+          },
+        },
+      }),
       new Plugin({
         key: new PluginKey('onyxMediaLine'),
         props: {
@@ -693,7 +835,17 @@ export const OnyxImage = Image.extend({
   // sobreescribir el método con un booleano — TipTap lo invoca y crashea.
 }).configure({ inline: true, allowBase64: false })
 
-function MediaView({ node, selected }: NodeViewProps): JSX.Element {
+function mediaLineDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'paragraph') return !node.isTextblock
+    if (isMediaLine(node)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-media-line' }))
+    return false
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+function MediaView({ node, selected, updateAttributes, editor, getPos }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const src = String(node.attrs.src ?? '')
   const web = /^https?:/i.test(src) ? webEmbedOf(src) : null
@@ -711,41 +863,61 @@ function MediaView({ node, selected }: NodeViewProps): JSX.Element {
       </NodeViewWrapper>
     )
   }
-  const rel = resolveFrom(env.notePath, src)
-  const url = assetUrl(src, env.notePath, env.fileSet)
+  const { path, crop } = splitCrop(src)
+  const { label, size } = splitAlt(node.attrs.alt as string | null)
+  const rel = resolveFrom(env.notePath, path)
+  const kind = (web?.kind ?? fileKind(rel ?? path)) as string
+  const url = assetUrl(path, env.notePath, env.fileSet)
+  const vaultPath = rel && env.fileSet.has(rel) ? rel : (resolveFrom('', path) ?? rel)
   return (
     <NodeViewWrapper as="span" className={`media ${selected ? 'is-selected' : ''}`}>
-      <Media kind={web?.kind ?? fileKind(rel ?? src)} url={url} name={String(node.attrs.alt || baseName(rel ?? src))} />
+      <MediaBlock
+        kind={(kind === 'note' ? 'file' : kind) as MediaKind}
+        url={url}
+        vaultPath={vaultPath}
+        name={label || baseName(rel ?? path)}
+        size={size}
+        crop={crop}
+        caption={(node.attrs.title as string | null) || null}
+        selected={selected}
+        editable={editor.isEditable}
+        onSize={(next) => updateAttributes({ alt: joinAlt(label, next) })}
+        onCrop={(next) => updateAttributes({ src: joinCrop(path, next) })}
+        onCaption={(text) => updateAttributes({ title: text })}
+        onOpen={vaultPath && kind === 'pdf' ? () => env.openLink(vaultPath) : undefined}
+        onSelect={() => selectNodeAt(editor, getPos)}
+        tr={env.tr}
+      />
     </NodeViewWrapper>
   )
 }
 
-function Media({ kind, url, name, width }: { kind: string; url: string; name: string; width?: number }): JSX.Element {
-  switch (kind) {
-    case 'image':
-      return <img src={url} alt={name} draggable={false} style={width ? { width } : undefined} />
-    case 'audio':
-      return <AudioPlayer url={url} name={name} />
-    case 'pdf':
-      return (
-        <span className="embed-pdf" contentEditable={false}>
-          <PdfView url={url} compact />
-        </span>
-      )
-    case 'video':
-      return (
-        <span className="embed-card embed-video" contentEditable={false}>
-          <video controls src={url} preload="metadata" style={width ? { width } : undefined} />
-        </span>
-      )
-    default:
-      return (
-        <span className="embed-card" contentEditable={false}>
-          <span className="embed-icon">{kind === 'pdf' ? <FileText size={18} /> : <Paperclip size={18} />}</span>
-          <span className="embed-name">{name}</span>
-        </span>
-      )
-  }
+/** Elige el nodo de una vista (clic en una imagen, un PDF…). */
+function selectNodeAt(editor: NodeViewProps['editor'], getPos: NodeViewProps['getPos']) {
+  const pos = typeof getPos === 'function' ? getPos() : undefined
+  if (typeof pos !== 'number') return
+  editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+  editor.view.focus()
+}
+
+/** Adjunto del formato antiguo (sin tamaño ni leyenda). */
+function Media({ kind, url, name, vaultPath }: { kind: string; url: string; name: string; vaultPath: string | null }): JSX.Element {
+  const env = useEditorEnv()
+  return (
+    <MediaBlock
+      kind={(kind === 'note' ? 'file' : kind) as MediaKind}
+      url={url}
+      vaultPath={vaultPath}
+      name={name}
+      size={{}}
+      crop={null}
+      caption={null}
+      selected={false}
+      editable={false}
+      onSize={() => {}}
+      tr={env.tr}
+    />
+  )
 }
 
 /** Embed heredado del formato antiguo (```onyx embed): se migra al reescribirse. */
@@ -773,7 +945,7 @@ export const Embed = Node.create({
       const path = String(node.attrs.path ?? '')
       return (
         <NodeViewWrapper className={`embed ${selected ? 'is-selected' : ''}`}>
-          <Media kind={fileKind(path)} url={assetUrl(path, env.notePath, env.fileSet)} name={baseName(path)} />
+          <Media kind={fileKind(path)} url={assetUrl(path, env.notePath, env.fileSet)} name={baseName(path)} vaultPath={path} />
         </NodeViewWrapper>
       )
     })
@@ -921,28 +1093,53 @@ export const WikiEmbed = Node.create({
   },
 })
 
-function WikiEmbedView({ node, selected }: NodeViewProps): JSX.Element {
+function WikiEmbedView({ node, selected, updateAttributes, editor, getPos }: NodeViewProps): JSX.Element {
   const env = useEditorEnv()
   const target = String(node.attrs.target ?? '')
   const alias = node.attrs.alias as string | null
   const [file, subpath] = splitWikiTarget(target)
   // `![[#Sección]]`: sección de la propia nota
   const resolved = file.trim() ? resolveWiki(env.notePath, file, env.files) : env.notePath
-  const width = alias && /^\d+(x\d+)?$/.test(alias) ? Number(alias.split('x')[0]) : undefined
+  const size = parseSize(alias)
   let body: JSX.Element
   if (!resolved) {
     body = <span className="embed-missing">{env.tr('embed.missing', { name: target })}</span>
   } else if (/\.base$/i.test(resolved)) {
     body = <EmbeddedBase path={resolved} view={subpath.trim() || undefined} />
   } else if (fileKind(resolved) === 'note') {
-    body = <Transclusion path={resolved} subpath={subpath} label={alias && !width ? alias : null} />
+    body = <Transclusion path={resolved} subpath={subpath} label={alias && !size ? alias : null} />
   } else {
+    const kind = fileKind(resolved) as MediaKind
+    const name = alias && !size ? alias : baseName(resolved)
+    /** Recorte o leyenda: pasa a enlace Markdown (`![[…]]` no los admite) */
+    const toImage = (attrs: { src?: string; title?: string | null }) => {
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      if (typeof pos !== 'number') return
+      const rel = relativeTo(env.notePath, resolved).replaceAll('%', '%25').replaceAll(' ', '%20').replaceAll('#', '%23')
+      const image = editor.schema.nodes.image.create({ src: attrs.src ?? rel, alt: joinAlt(name, size ?? {}), title: attrs.title ?? null })
+      editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + node.nodeSize, image))
+    }
+    const encoded = relativeTo(env.notePath, resolved).replaceAll('%', '%25').replaceAll(' ', '%20').replaceAll('#', '%23')
     body = (
-      <Media
-        kind={fileKind(resolved)}
+      <MediaBlock
+        kind={kind === ('note' as MediaKind) ? 'file' : kind}
         url={vaultFileUrl(resolved)}
-        name={alias && !width ? alias : baseName(resolved)}
-        width={width}
+        vaultPath={resolved}
+        name={name}
+        size={size ?? {}}
+        crop={null}
+        caption={null}
+        selected={selected}
+        editable={editor.isEditable}
+        onSize={(next) => {
+          const text = sizeText(next)
+          updateAttributes({ alias: text || (alias && !size ? alias : null) })
+        }}
+        onCrop={(crop) => toImage({ src: joinCrop(encoded, crop) })}
+        onCaption={(text) => text && toImage({ title: text })}
+        onOpen={kind === 'pdf' ? () => env.openLink(resolved) : undefined}
+        onSelect={() => selectNodeAt(editor, getPos)}
+        tr={env.tr}
       />
     )
   }

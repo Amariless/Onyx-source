@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import {
   ArrowDown,
   ArrowUp,
+  Captions,
+  Check,
   ChevronRight,
   Code,
   Copy,
+  CornerUpRight,
+  Crop as CropIcon,
+  FileText,
   GripVertical,
   Heading1,
   Heading2,
@@ -14,12 +19,16 @@ import {
   List,
   ListChecks,
   ListCollapse,
+  Link2,
   ListOrdered,
+  MessageCircle,
   MessageSquareText,
   Palette,
   Pilcrow,
   Plus,
   Quote,
+  Repeat2,
+  Scaling,
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
@@ -38,12 +47,21 @@ import {
   type TurnInto,
 } from '../blocks'
 import { applyColor, ColorPalette } from '../textColor'
+import { addComment, blockIdOf, ensureBlockId, isMediaLine } from '../blockLinks'
+import { noteName } from '@onyx/format'
+import { MEDIA_ACTION, type MediaAction } from './MediaBlock'
 
 interface Props {
   editor: Editor | null
   /** Contenedor posicionado (relative) donde se dibuja el asa. */
   wrapRef: RefObject<HTMLDivElement | null>
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
+  /** Nota abierta (para el enlace a un bloque) */
+  notePath?: string
+  /** Páginas del proyecto (destinos de «Mover a») */
+  pages?: readonly string[]
+  /** Mueve los bloques al final de otra página */
+  onMoveTo?: (blocks: BlockRef[], target: string) => void
 }
 
 interface Hover extends BlockRef {
@@ -67,6 +85,9 @@ export const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] =
   { kind: 'code', icon: Code, label: 'slash.codebox' },
 ]
 
+/** Cajas con bloques dentro: sus hijos tienen asa propia. */
+const CONTAINERS = new Set(['callout', 'blockquote'])
+
 /** Ancho del asa (+ y ⋮⋮) más el aire que la separa del texto. */
 const HANDLE_OFFSET = 62
 /** Los títulos llevan delante su flecha de plegado: el asa se aparta más. */
@@ -82,10 +103,12 @@ const NESTED_OFFSET = 50
  * bloque debajo y abre el menú "/". Arrastrar desde el margen de la página
  * selecciona varios bloques con un recuadro.
  */
-export function BlockHandle({ editor, wrapRef, tr }: Props) {
+export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveTo }: Props) {
   const [hover, setHover] = useState<Hover | null>(null)
   const [menu, setMenu] = useState<Hover | null>(null)
-  const [colors, setColors] = useState(false)
+  /** Parte del menú desplegada: convertir, color, mover a o comentar */
+  const [panel, setPanel] = useState<'turn' | 'color' | 'move' | 'comment' | null>(null)
+  const [copied, setCopied] = useState(false)
   /** Recuadro de selección (coordenadas dentro del contenedor) */
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const dragging = useRef(false)
@@ -95,8 +118,10 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
     (block: BlockRef): Hover | null => {
       const wrap = wrapRef.current
       if (!editor || !wrap) return null
-      const el = editor.view.nodeDOM(block.pos) as HTMLElement | null
-      if (!el?.getBoundingClientRect) return null
+      const dom = editor.view.nodeDOM(block.pos) as HTMLElement | null
+      if (!dom?.getBoundingClientRect) return null
+      // una línea con solo un medio: el asa va junto al medio (no sobre la línea vacía de encima)
+      const el = isMediaLine(block.node) ? ((dom.querySelector('.media-block') as HTMLElement | null) ?? dom) : dom
       const r = el.getBoundingClientRect()
       const w = wrap.getBoundingClientRect()
       const name = block.node.type.name
@@ -124,7 +149,21 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
       const x = Math.min(Math.max(clientX, left), right)
       const hit = editor.view.posAtCoords({ left: x, top: clientY })
       if (!hit) return
-      const block = blockAt(editor.state, hit.pos, hit.inside, clientX >= left)
+      const inside = clientX >= left
+      let block = blockAt(editor.state, hit.pos, hit.inside, inside)
+      // dentro de una caja (también en su margen izquierdo) mandan sus hijos:
+      // se vuelve a sondear a la altura del ratón, ya dentro del texto de la caja
+      for (let i = 0; inside && block && CONTAINERS.has(block.node.type.name) && i < 4; i++) {
+        const el = editor.view.nodeDOM(block.pos) as HTMLElement | null
+        const content = (el?.querySelector('[data-node-view-content]') as HTMLElement | null) ?? el
+        if (!content) break
+        const box = content.getBoundingClientRect()
+        if (clientY < box.top || clientY > box.bottom) break
+        const probe = editor.view.posAtCoords({ left: Math.max(x, box.left + parseFloat(getComputedStyle(content).paddingLeft) + 6), top: clientY })
+        const inner = probe ? blockAt(editor.state, probe.pos, probe.inside, true) : null
+        if (!inner || inner.pos === block.pos) break
+        block = inner
+      }
       const at = block ? place(block) : null
       if (at) setHover(at)
     },
@@ -185,7 +224,10 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
     window.addEventListener('pointerdown', close, true)
     return () => window.removeEventListener('pointerdown', close, true)
   }, [menu])
-  useEffect(() => setColors(false), [menu])
+  useEffect(() => {
+    setPanel(null)
+    setCopied(false)
+  }, [menu])
 
   /** Abre el menú sobre los bloques seleccionados (o el del cursor). */
   const openMenuAt = useCallback(
@@ -260,11 +302,24 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
         })
         if (hit.length) selectBlocks(editor, hit[0], hit[hit.length - 1])
       }
-      const up = () => {
+      const up = (ev: MouseEvent) => {
         window.removeEventListener('mousemove', move)
         window.removeEventListener('mouseup', up)
         setMarquee(null)
-        if (active) editor.view.focus()
+        if (active) {
+          editor.view.focus()
+          return
+        }
+        // un clic suelto en el margen quita la selección: el cursor va a la
+        // línea de esa altura (al principio o al final, según el lado)
+        const style = getComputedStyle(dom)
+        const left = page.left + parseFloat(style.paddingLeft) + 2
+        const right = page.right - parseFloat(style.paddingRight) - 2
+        const hit = editor.view.posAtCoords({ left: Math.min(Math.max(ev.clientX, left), right), top: ev.clientY })
+        if (!hit) return
+        const $pos = editor.state.doc.resolve(hit.pos)
+        const at = $pos.parent.inlineContent ? (ev.clientX < left ? $pos.start() : ev.clientX > right ? $pos.end() : hit.pos) : hit.pos
+        editor.chain().setTextSelection(at).focus().run()
       }
       window.addEventListener('mousemove', move)
       window.addEventListener('mouseup', up)
@@ -353,10 +408,49 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
   }
 
   const blocks = targets()
-  const textual = blocks.every(
+  const many = blocks.length > 1
+  const media = !many && blocks[0] && isMediaLine(blocks[0].node) ? blocks[0] : null
+  const textual = !media && blocks.every(
     (b) => b.node.isTextblock || ['listItem', 'taskItem', 'blockquote', 'callout', 'codeBlock'].includes(b.node.type.name),
   )
-  const many = blocks.length > 1
+  const code = !many && blocks[0]?.node.type.name === 'codeBlock' ? blocks[0] : null
+  const mediaEl = (): HTMLElement | null => {
+    if (!media && !code) return null
+    const dom = editor.view.nodeDOM((media ?? code)!.pos) as HTMLElement | null
+    return (dom?.querySelector('.media-block, .onyx-code') as HTMLElement | null) ?? dom
+  }
+  const mediaKind = mediaEl()?.getAttribute('data-media') ?? null
+  /** Pide algo al medio (o a la caja de código): leyenda, recorte, tamaño original */
+  const askMedia = (action: MediaAction) => () => {
+    const el = mediaEl()
+    setMenu(null)
+    setHover(null)
+    el?.dispatchEvent(new CustomEvent(MEDIA_ACTION, { detail: action }))
+  }
+  const linkable = !many && blocks[0] ? blockIdOf(blocks[0]) !== null || canHoldId(blocks[0]) : false
+  const copyLink = () => {
+    const block = blocks[0]
+    if (!block || !notePath) return
+    const id = ensureBlockId(editor, block)
+    if (!id) return
+    void navigator.clipboard?.writeText(`[[${noteName(notePath)}#^${id}]]`).catch(() => {})
+    setCopied(true)
+    window.setTimeout(() => setMenu(null), 700)
+  }
+  const toggle = (p: typeof panel) => () => setPanel((cur) => (cur === p ? null : p))
+  const item = (icon: LucideIcon, label: string, run: () => void, extra?: { kbd?: string; danger?: boolean; open?: boolean | null }) => {
+    const Icon = icon
+    return (
+      <button role="menuitem" className={extra?.danger ? 'is-danger' : undefined} aria-expanded={extra?.open ?? undefined} onClick={run}>
+        <span className="block-menu-icon">
+          <Icon size={15} />
+        </span>
+        {label}
+        {extra?.kbd ? <kbd>{extra.kbd}</kbd> : null}
+        {extra?.open !== undefined && extra.open !== null ? <ChevronRight size={14} className={`block-menu-chevron ${extra.open ? 'is-open' : ''}`} /> : null}
+      </button>
+    )
+  }
 
   return (
     <>
@@ -382,29 +476,21 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
           {many ? <div className="block-menu-label">{tr('block.selected', { n: blocks.length })}</div> : null}
           {textual ? (
             <>
-              <div className="block-menu-label">
-                {tr('block.turnInto')}
-                <kbd>Ctrl+/</kbd>
-              </div>
-              <div className="block-menu-grid">
-                {TURN_INTO.map((t) => (
-                  <button key={t.kind} role="menuitem" onClick={act((b) => turnIntoBlocks(editor, b, t.kind))}>
-                    <span className="block-menu-icon">
-                      <t.icon size={15} />
-                    </span>
-                    {tr(t.label)}
-                  </button>
-                ))}
-              </div>
-              <div className="block-menu-sep" />
-              <button role="menuitem" aria-expanded={colors} onClick={() => setColors((c) => !c)}>
-                <span className="block-menu-icon">
-                  <Palette size={15} />
-                </span>
-                {tr('block.color')}
-                <ChevronRight size={14} className={`block-menu-chevron ${colors ? 'is-open' : ''}`} />
-              </button>
-              {colors ? (
+              {item(Repeat2, tr('block.turnInto'), toggle('turn'), { open: panel === 'turn', kbd: panel === 'turn' ? undefined : 'Ctrl+/' })}
+              {panel === 'turn' ? (
+                <div className="block-menu-grid block-menu-sub">
+                  {TURN_INTO.map((t) => (
+                    <button key={t.kind} role="menuitem" onClick={act((b) => turnIntoBlocks(editor, b, t.kind))}>
+                      <span className="block-menu-icon">
+                        <t.icon size={15} />
+                      </span>
+                      {tr(t.label)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {code ? null : item(Palette, tr('block.color'), toggle('color'), { open: panel === 'color' })}
+              {panel === 'color' ? (
                 <ColorPalette
                   onPick={(kind, name) => {
                     const sel = targets()
@@ -415,39 +501,122 @@ export function BlockHandle({ editor, wrapRef, tr }: Props) {
                   tr={tr}
                 />
               ) : null}
-              <div className="block-menu-sep" />
             </>
           ) : null}
-          <button role="menuitem" onClick={act((b) => duplicateBlocks(editor, b))}>
-            <span className="block-menu-icon">
-              <Copy size={15} />
-            </span>
-            {tr('block.duplicate')}
-            <kbd>Ctrl+D</kbd>
-          </button>
-          <button role="menuitem" onClick={act((b) => moveBlocks(editor, b, -1))}>
-            <span className="block-menu-icon">
-              <ArrowUp size={15} />
-            </span>
-            {tr('block.moveUp')}
-            <kbd>Ctrl+Shift+↑</kbd>
-          </button>
-          <button role="menuitem" onClick={act((b) => moveBlocks(editor, b, 1))}>
-            <span className="block-menu-icon">
-              <ArrowDown size={15} />
-            </span>
-            {tr('block.moveDown')}
-            <kbd>Ctrl+Shift+↓</kbd>
-          </button>
-          <button role="menuitem" className="is-danger" onClick={act((b) => deleteBlocks(editor, b))}>
-            <span className="block-menu-icon">
-              <Trash2 size={15} />
-            </span>
-            {tr('block.delete')}
-            <kbd>Supr</kbd>
-          </button>
+          {media || code ? item(Captions, tr('media.caption'), askMedia('caption')) : null}
+          {media && mediaKind === 'image' ? item(CropIcon, tr('media.crop'), askMedia('crop')) : null}
+          {media && mediaKind && mediaKind !== 'audio' && mediaKind !== 'file' ? item(Scaling, tr('media.originalSize'), askMedia('reset-size')) : null}
+          <div className="block-menu-sep" />
+          {linkable && notePath ? item(copied ? Check : Link2, copied ? tr('block.linkCopied') : tr('block.copyLink'), copyLink) : null}
+          {item(Copy, tr('block.duplicate'), act((b) => duplicateBlocks(editor, b)), { kbd: 'Ctrl+D' })}
+          {onMoveTo ? item(CornerUpRight, tr('block.moveTo'), toggle('move'), { open: panel === 'move' }) : null}
+          {panel === 'move' && onMoveTo ? (
+            <MoveToPicker
+              pages={pages.filter((p) => p !== notePath)}
+              tr={tr}
+              onPick={(target) => {
+                const sel = targets()
+                setMenu(null)
+                setHover(null)
+                onMoveTo(sel, target)
+              }}
+            />
+          ) : null}
+          {linkable ? item(MessageCircle, tr('block.comment'), toggle('comment'), { open: panel === 'comment' }) : null}
+          {panel === 'comment' ? (
+            <CommentBox
+              tr={tr}
+              onSave={(text) => {
+                const block = targets()[0]
+                setMenu(null)
+                setHover(null)
+                if (block) addComment(editor, block, text)
+              }}
+            />
+          ) : null}
+          {item(ArrowUp, tr('block.moveUp'), act((b) => moveBlocks(editor, b, -1)), { kbd: 'Ctrl+Shift+↑' })}
+          {item(ArrowDown, tr('block.moveDown'), act((b) => moveBlocks(editor, b, 1)), { kbd: 'Ctrl+Shift+↓' })}
+          <div className="block-menu-sep" />
+          {item(Trash2, tr('block.delete'), act((b) => deleteBlocks(editor, b)), { kbd: 'Supr', danger: true })}
         </div>
       ) : null}
     </>
+  )
+}
+
+/** ¿Admite el bloque un `^id` (texto, listas, cajas, código)? */
+function canHoldId(block: BlockRef): boolean {
+  const name = block.node.type.name
+  if (name === 'codeBlock' || name === 'listItem' || name === 'taskItem' || name === 'callout' || name === 'blockquote') return true
+  return block.node.isTextblock
+}
+
+/** «Mover a»: buscar una página y mandar ahí los bloques. */
+function MoveToPicker({ pages, onPick, tr }: { pages: readonly string[]; onPick: (path: string) => void; tr: Props['tr'] }) {
+  const [query, setQuery] = useState('')
+  const [sel, setSel] = useState(0)
+  const hits = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = q ? pages.filter((p) => p.toLowerCase().includes(q)) : pages
+    return list.slice(0, 8)
+  }, [pages, query])
+  useEffect(() => setSel(0), [query])
+  return (
+    <div className="block-menu-sub block-menu-pick">
+      <input
+        autoFocus
+        className="block-menu-input"
+        placeholder={tr('block.moveToSearch')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            setSel((i) => (hits.length ? (i + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length : 0))
+          } else if (e.key === 'Enter' && hits[sel]) {
+            e.preventDefault()
+            onPick(hits[sel])
+          }
+        }}
+      />
+      {hits.map((p, i) => (
+        <button key={p} role="menuitem" className={i === sel ? 'is-active' : undefined} onMouseEnter={() => setSel(i)} onClick={() => onPick(p)}>
+          <span className="block-menu-icon">
+            <FileText size={14} />
+          </span>
+          <span className="block-menu-page">
+            {noteName(p)}
+            {p.includes('/') ? <small>{p.slice(0, p.lastIndexOf('/'))}</small> : null}
+          </span>
+        </button>
+      ))}
+      {hits.length === 0 ? <div className="block-menu-empty">{tr('block.moveToNone')}</div> : null}
+    </div>
+  )
+}
+
+/** «Comentar»: el comentario se guarda en el bloque como `%%texto%%` (no se ve al leer). */
+function CommentBox({ onSave, tr }: { onSave: (text: string) => void; tr: Props['tr'] }) {
+  const [text, setText] = useState('')
+  return (
+    <div className="block-menu-sub block-menu-comment">
+      <textarea
+        autoFocus
+        className="block-menu-input"
+        rows={2}
+        placeholder={tr('block.commentPlaceholder')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            if (text.trim()) onSave(text)
+          }
+        }}
+      />
+      <button type="button" className="btn-primary btn-small" disabled={!text.trim()} onClick={() => onSave(text)}>
+        {tr('block.commentSave')}
+      </button>
+    </div>
   )
 }

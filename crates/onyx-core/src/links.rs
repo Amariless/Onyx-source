@@ -371,6 +371,15 @@ fn is_external(dest: &str) -> bool {
 
 /// Destino Markdown para `target` desde la nota `from`, en el estilo original.
 pub fn markdown_dest(from: &str, target: &str, original: &LinkRef) -> String {
+    // el fragmento (`#sección`, el recorte `#xywh=…` de una imagen) se conserva
+    let frag = original
+        .target
+        .find('#')
+        .map_or("", |i| &original.target[i..]);
+    format!("{}{frag}", markdown_path(from, target, original))
+}
+
+fn markdown_path(from: &str, target: &str, original: &LinkRef) -> String {
     let rel = relative_to(from, target);
     // un `#` del nombre se leería como fragmento: siempre escapado
     if original.angle && !rel.contains('#') {
@@ -587,6 +596,21 @@ mod tests {
     fn percent_decode_utf8() {
         assert_eq!(percent_decode("a%20b%C3%B1"), "a bñ");
         assert_eq!(percent_decode("100%"), "100%");
+    }
+
+    #[test]
+    fn el_fragmento_se_conserva_al_reescribir() {
+        // el recorte de una imagen (`#xywh=…`) sobrevive a mover la imagen
+        let md = "![foto|300](img/foto.png#xywh=percent:10,5,80,90)";
+        let link = &scan_links(md)[0];
+        assert_eq!(
+            &md[link.start..link.end],
+            "img/foto.png#xywh=percent:10,5,80,90"
+        );
+        assert_eq!(
+            markdown_dest("Nota.md", "Adjuntos/foto.png", link),
+            "Adjuntos/foto.png#xywh=percent:10,5,80,90"
+        );
     }
 
     #[test]

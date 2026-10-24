@@ -445,6 +445,45 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Icono de la app**: gema de Magnific (crédito en Ajustes → Acerca de y en
   el README); fuente en `assets/icon.png`, generado con `tauri icon`.
 
+## Séptima ronda: medios como bloques, menú del bloque y generaciones del grafo (2026-10-24)
+
+- **Audio y vídeo**: WebKitGTK no lleva bien los medios servidos por
+  `asset://` (pide trozos, falla y puede colgar la ventana). Los del proyecto
+  se leen enteros y se reproducen como blob (`usePlayableUrl`).
+- **Medios como bloque** (`components/MediaBlock.tsx`): una línea con solo
+  una imagen, PDF, vídeo o audio se marca `is-media-line` (centrada, sin
+  cursor de texto) y el asa se alinea con el medio. Formato, compatible con
+  Obsidian: tamaño en el texto alternativo (`![foto|400](foto.png)`,
+  `|700x400` en PDF), recorte no destructivo como fragmento de medios del W3C
+  (`foto.png#xywh=percent:x,y,w,h`) y leyenda en el título del enlace
+  (`"Leyenda"`). Al soltar un borde cerca del tamaño original se pega a él.
+  Al renombrar o mover archivos, el fragmento del enlace se conserva.
+- **PDF**: elegir página, ←/→ con el PDF elegido, abrirlo como página, modo
+  oscuro (filtro invertido, se recuerda) y Ctrl+rueda que solo amplía el PDF.
+- **Archivos** (.docx, .zip…): el enlace lleva un clip y se abre con su
+  programa (`open_vault_file`). Un clic en un enlace lo abre: web en el
+  navegador, archivo con su programa, nota en Onyx.
+- **Menú del bloque (⋮⋮)**: convertir en y color desplegables, leyenda
+  (medios y código), recortar, tamaño original, copiar enlace al bloque
+  (`^id` de Obsidian; en el código, `id=` en la línea de apertura; abrir
+  `[[Nota#^id]]` lleva a ese bloque y lo resalta), mover a otra página,
+  comentar (`%%texto%%`), subir/bajar y eliminar.
+- **Cajas de código**: «ajustar líneas» (`wrap` en la línea de apertura),
+  leyenda (`caption="…"`), bordes de ensanchar finos que engordan al
+  pasar por encima, y el resaltado de varias líneas ya no llega al borde.
+  Dentro de destacados y citas también se ensanchan: la caja de fuera crece
+  con ellas (`has-wide`, hasta el ancho de la vista) y la de dentro no pasa
+  del ancho de su padre.
+- **Asa dentro de cajas**: en todo el interior de un destacado mandan los
+  controles de sus hijos; los de la caja, solo fuera a su izquierda.
+- **Grafo**: parientes por generaciones configurables hacia arriba y hacia
+  abajo (hasta 5), paleta nueva (ámbar, verde azulado, azul…), leyenda por
+  generación; los nombres no cambian de sitio ni desaparecen hasta llevar
+  varios fotogramas sin caber, y se deslizan más suave.
+- **Barra lateral**: el pie son tres iconos (GitHub, papelera, ajustes);
+  GitHub muestra sin sincronizar, sincronizado, cambios sin subir o cambios
+  por traer (con número). Volver a pulsar el grafo vuelve a la página.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

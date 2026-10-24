@@ -76,7 +76,7 @@ test('tablero kanban', async ({ page }) => {
 
 test('sincronización: activar Git, conectar y resolver conflictos', async ({ page }) => {
   await page.goto('/dev/mock.html')
-  await page.locator('.sb-sync-main').click()
+  await page.locator('.sb-bottom .sb-sync').click()
   await page.getByRole('button', { name: 'Activar Git en este vault' }).click()
   await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
   await page.getByRole('button', { name: 'Conectar', exact: true }).click()
@@ -104,7 +104,7 @@ test('sincronización: activar Git, conectar y resolver conflictos', async ({ pa
     { path: '_onyx/assets/images/foto.png', choice: 'theirs', content: null },
     { path: 'Carpeta/Sub nota.md', choice: 'ours', content: null },
   ])
-  await expect(page.locator('.sb-sync')).toContainText('Sincronizado')
+  await expect(page.locator('.sb-sync')).toHaveAttribute('aria-label', /Sincronizado/)
 })
 
 test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {
@@ -194,7 +194,7 @@ test('icono de página: se elige y se guarda como en Iconize', async ({ page }) 
 test('diario configurable: carpeta por mes y notas existentes movidas', async ({ page }) => {
   await page.goto('/dev/mock.html')
   await expect(page.locator('.sb-nav').getByRole('button', { name: 'Diario' })).toHaveCount(0)
-  await page.locator('.sb-bottom').getByText('Ajustes').click()
+  await page.locator('.sb-bottom').getByRole('button', { name: 'Ajustes' }).click()
   await page.locator('.settings-nav').getByText('Diario').click()
   await page.locator('.journal-settings .switch').first().check()
   await page.getByRole('radio', { name: 'Una carpeta por mes' }).click()

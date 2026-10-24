@@ -163,6 +163,8 @@ export const api = {
   ingestPath: (src: string) => invoke<IngestResult>('ingest_path', { src }),
   /** Abre el explorador del sistema con ese archivo (ruta del proyecto) seleccionado */
   revealPath: (path: string) => invoke<void>('reveal_path', { path }),
+  /** Abre un archivo del proyecto con la app del sistema */
+  openVaultFile: (path: string) => invoke<void>('open_vault_file', { path }),
 
   // ── portadas ──
   coverSearch: (source: 'nasa' | 'met' | 'commons', query: string, page = 1) =>

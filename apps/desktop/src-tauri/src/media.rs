@@ -112,6 +112,25 @@ pub async fn reveal_path(state: State<'_, AppState>, path: String) -> CmdResult<
     .await
 }
 
+/// Abre un archivo del proyecto con la app del sistema (un .docx con el
+/// procesador de textos, etc.).
+#[tauri::command]
+pub async fn open_vault_file(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let s = state.current()?;
+    blocking(move || {
+        if path.is_empty() || path.split(['/', '\\']).any(|p| p == "..") {
+            return Err(anyhow!("ruta no válida"));
+        }
+        let abs = s.vault.root().join(&path);
+        #[cfg(desktop)]
+        tauri_plugin_opener::open_path(&abs, None::<&str>).map_err(|e| anyhow!("{e}"))?;
+        #[cfg(not(desktop))]
+        let _ = abs;
+        Ok(())
+    })
+    .await
+}
+
 /// Repositorio público donde se publican las builds (Windows, Linux, Android).
 pub const RELEASES_REPO: &str = "Amariless/Onyx-releases";
 
