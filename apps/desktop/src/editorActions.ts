@@ -8,7 +8,7 @@ export const editorActions = {
   /** Abre el asistente de IA sobre la selección o la nota */
   openAi: () => {},
   /** Inserta en la nota abierta una referencia a un archivo del vault (panel de archivos) */
-  insertFile: (_vaultPath: string) => {},
+  insertFile: (_vaultPath: string, _at?: number) => {},
   /** Abre el selector de portada de la página abierta */
   openCover: (() => {}) as (() => void) | undefined,
   /** «Añadir propiedad» de la página abierta (`/propiedad`) */

@@ -824,6 +824,74 @@ async fn create_vault(app: AppHandle, parent: String, name: String) -> CmdResult
     .await
 }
 
+/// Cambia el nombre de la carpeta de un proyecto (al renombrarlo). Si está
+/// abierto se cierra, se mueve y se vuelve a abrir; su caché (índice,
+/// historial) se va con él y la lista de proyectos apunta a la ruta nueva.
+#[tauri::command]
+async fn rename_vault(app: AppHandle, root: String, name: String) -> CmdResult<VaultInfo> {
+    let state = app.state::<AppState>();
+    let open = state
+        .session
+        .read()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.vault.root().to_string_lossy() == root.as_str());
+    let old = PathBuf::from(&root);
+    let folder = onyx_core::sanitize_name(name.trim())
+        .ok_or_else(|| anyhow!("el proyecto necesita un nombre"))?;
+    let parent = old
+        .parent()
+        .ok_or_else(|| anyhow!("la carpeta del proyecto no tiene carpeta padre"))?;
+    let dest = parent.join(&folder);
+    if dest == old {
+        return Ok(VaultInfo { root });
+    }
+    // misma carpeta con otras mayúsculas (sistemas que no las distinguen) sí vale
+    let same_dir = fs::canonicalize(&dest).ok() == fs::canonicalize(&old).ok();
+    if dest.exists() && !same_dir {
+        return Err(anyhow::Error::from(VaultError::AlreadyExists(
+            dest.to_string_lossy().to_string(),
+        ))
+        .into());
+    }
+    if !load_app_settings(&app).recent.iter().any(|r| r == &root) {
+        return Err(anyhow!("ese proyecto no está en la lista").into());
+    }
+    if open {
+        close_vault(app.clone(), state)?;
+    }
+    blocking(move || {
+        let new_root = dest.to_string_lossy().to_string();
+        if let Err(err) = fs::rename(&old, &dest) {
+            // no se pudo (carpeta en uso, permisos): el proyecto sigue como estaba
+            if open {
+                open_session(&app, &app.state::<AppState>(), &root)?;
+            }
+            return Err(anyhow!("no se pudo renombrar la carpeta: {err}"));
+        }
+        // la caché va por ruta: se lleva a la de la ruta nueva (si no, se rehace)
+        if let (Ok(from), Ok(to)) = (vault_data_dir(&app, &old), vault_data_dir(&app, &dest)) {
+            if from.is_dir() && !to.exists() {
+                let _ = fs::rename(&from, &to);
+            }
+        }
+        let mut settings = load_app_settings(&app);
+        for r in settings.recent.iter_mut().filter(|r| **r == root) {
+            *r = new_root.clone();
+        }
+        if settings.vault.as_deref() == Some(root.as_str()) {
+            settings.vault = Some(new_root.clone());
+        }
+        write_app_settings(&app, &settings)?;
+        if open {
+            open_session(&app, &app.state::<AppState>(), &new_root)
+        } else {
+            Ok(VaultInfo { root: new_root })
+        }
+    })
+    .await
+}
+
 /// ¿Terminó el indexado inicial? (por si la UI se perdió `index-ready`)
 #[tauri::command]
 fn index_status(state: State<'_, AppState>) -> bool {
@@ -1656,6 +1724,16 @@ pub fn run() {
                     let _ = w.center();
                 }
             }
+            // la rueda del ratón desplaza la página con suavidad (no a saltos)
+            #[cfg(target_os = "linux")]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.with_webview(|wv| {
+                    use webkit2gtk::{SettingsExt, WebViewExt};
+                    if let Some(s) = wv.inner().settings() {
+                        s.set_enable_smooth_scrolling(true);
+                    }
+                });
+            }
             // Git por HTTPS en Android: certificados raíz del sistema
             #[cfg(target_os = "android")]
             if let Ok(cache) = handle.path().app_cache_dir() {
@@ -1681,6 +1759,7 @@ pub fn run() {
             close_vault,
             default_vaults_dir,
             create_vault,
+            rename_vault,
             index_status,
             page_icons,
             list_notes,

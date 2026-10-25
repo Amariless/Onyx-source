@@ -179,6 +179,8 @@ export function App() {
   const [iconPick, setIconPick] = useState<{ target: IconTarget; anchor: DOMRect } | null>(null)
   /** Página recién creada desde la barra lateral: se nombra en su línea */
   const [renameInTree, setRenameInTree] = useState<string | null>(null)
+  /** Página que se está renombrando en la ruta de la barra superior */
+  const [crumbRename, setCrumbRename] = useState<string | null>(null)
   const [pageMenu, setPageMenu] = useState<DOMRect | null>(null)
   /** Desplegable «Enlaces» (páginas que enlazan aquí y menciones) */
   const [linksMenu, setLinksMenu] = useState<DOMRect | null>(null)
@@ -967,6 +969,20 @@ export function App() {
     [config.project, saveOnyx, refreshProjects],
   )
 
+  /**
+   * Nombre nuevo del proyecto: se guarda en su configuración y su carpeta se
+   * renombra igual (el proyecto se vuelve a abrir en la ruta nueva).
+   */
+  const renameProject = useCallback(
+    async (name: string) => {
+      await saveProject({ name })
+      const root = vault?.root
+      if (!root || root.split(/[\\/]/).pop() === name.trim()) return
+      await switchVault(() => api.renameVault(root, name), 'error.vaultOpen')
+    },
+    [saveProject, vault, switchVault],
+  )
+
   /** Secciones de la barra lateral (y el nombre y el lugar de «Páginas»). */
   const saveSections = useCallback(
     (sections: SidebarSection[], pages?: { name?: string | null; at?: number | null }) =>
@@ -1511,13 +1527,17 @@ export function App() {
     return newNote(undefined, childFolderOf(parent, tree), undefined, false)
   }, [flush, newNote, tree])
 
-  /** Renombrar la página abierta: en su línea de la barra lateral (o en un diálogo si está oculta). */
+  /**
+   * Renombrar la página abierta: en la propia ruta de la barra superior,
+   * junto al menú ⋯ (lejos, en la barra lateral, no se veía); fuera de la
+   * vista de la página, en un diálogo.
+   */
   const renameCurrent = useCallback(() => {
     const path = selectedRef.current
     if (!path) return
-    if (sidebarHidden) setRenaming({ path, value: noteName(path) })
-    else setRenameInTree(path)
-  }, [sidebarHidden])
+    if (view === 'note') setCrumbRename(path)
+    else setRenaming({ path, value: noteName(path) })
+  }, [view])
   useEffect(() => {
     // en burbuja: el editor se queda F2 si hay un adjunto elegido (lo renombra él)
     const onKey = (e: KeyboardEvent) => {
@@ -1697,7 +1717,22 @@ export function App() {
       dim: i > at,
       onClick: n.path ? (n.path !== selected ? () => void selectNote(n.path!) : undefined) : n.folder ? () => openFolder(n.folder!) : undefined,
     }))
-    return out.length ? out : [{ key: selected, label: noteName(selected), icon: pageGlyph(selected) }]
+    if (!out.length) out.push({ key: selected, label: noteName(selected), icon: pageGlyph(selected) })
+    if (crumbRename === selected) {
+      const own = out.find((c) => c.key === selected)
+      if (own) {
+        own.label = noteName(selected)
+        own.rename = {
+          onCommit: async (name) => {
+            const ok = await renameNote(selected, name)
+            if (ok) setCrumbRename(null)
+            return ok
+          },
+          onCancel: () => setCrumbRename(null),
+        }
+      }
+    }
+    return out
   }
 
   const isNote = view === 'note' && !!selected && /\.md$/i.test(selected)
@@ -1766,7 +1801,7 @@ export function App() {
         <HomeView
           projectName={name}
           projectIcon={config.project.icon}
-          onRenameProject={(n) => void saveProject({ name: n })}
+          onRenameProject={(n) => void renameProject(n)}
           projectDescription={config.project.description}
           onDescribeProject={(d) => void saveProject({ description: d || null })}
           onPickProjectIcon={(anchor) => setIconPick({ target: { kind: 'project' }, anchor })}

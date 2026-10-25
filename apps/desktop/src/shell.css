@@ -16,6 +16,8 @@
   --onyx-row-h: 30px;
   --onyx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --onyx-window-edge: color-mix(in srgb, var(--onyx-text) 20%, transparent);
+  /* aire a cada lado de las cajas ensanchadas (comentarios e índice a la derecha); = WIDE_GUTTER */
+  --wide-gutter: 96px;
 }
 [data-theme='light'] {
   --onyx-window-edge: rgba(15, 15, 25, 0.22);
@@ -771,6 +773,37 @@ body.is-resizing .sidebar-slot {
 .crumb:disabled {
   color: var(--onyx-text);
   font-weight: 550;
+}
+/* renombrando la página aquí mismo: el campo destaca (es donde hay que mirar) */
+.crumb.is-renaming {
+  flex-shrink: 0;
+  padding: 0 2px 0 6px;
+}
+.crumb-input {
+  min-width: 60px;
+  max-width: 360px;
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 5px;
+  outline: none;
+  background: var(--onyx-surface-2);
+  box-shadow: 0 0 0 2px var(--onyx-accent);
+  color: var(--onyx-text);
+  font: inherit;
+  font-weight: 550;
+  animation: crumb-flash 1s ease;
+}
+.crumb-input.is-bad {
+  box-shadow: 0 0 0 2px var(--onyx-danger);
+}
+@keyframes crumb-flash {
+  0%,
+  30% {
+    box-shadow:
+      0 0 0 2px var(--onyx-accent),
+      0 0 0 7px color-mix(in srgb, var(--onyx-accent) 30%, transparent);
+  }
 }
 /* de donde se volvió: tenue, a un clic */
 .crumb.is-dim {
@@ -2715,7 +2748,15 @@ button.settings-callout-icon:hover {
   border-radius: 5px;
   border: 1px solid var(--onyx-divider);
   font: 600 13px var(--onyx-font-ui);
+}
+/* la A de cada color va en su color (el de .tc-* o el propio); la de «por defecto», normal */
+.color-swatch.is-default,
+.color-swatch.is-add {
   color: var(--onyx-text);
+}
+.color-swatch.is-add {
+  border-style: dashed;
+  color: var(--onyx-text-faint);
 }
 .color-swatch:hover {
   outline: 2px solid var(--onyx-hover);
@@ -2728,13 +2769,20 @@ button.settings-callout-icon:hover {
 .color-swatch.is-default .lucide {
   color: var(--onyx-text-faint);
 }
+.color-custom-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 2px 8px 8px;
+}
+.color-custom-pick .btn-small {
+  align-self: flex-end;
+}
 .block-menu-chevron {
   margin-left: auto;
   color: var(--onyx-text-faint);
   transition: transform 0.12s var(--onyx-ease);
-}
-.block-menu-chevron.is-open {
-  transform: rotate(90deg);
 }
 .block-menu-label kbd {
   float: right;
@@ -3065,6 +3113,8 @@ button.settings-callout-icon:hover {
   transform: none;
 }
 .page-outline-item {
+  /* en la lista con scroll, cada línea guarda su alto (no se aprietan) */
+  flex-shrink: 0;
   text-align: left;
   font-size: 13px;
   line-height: 1.35;

@@ -26,6 +26,7 @@ import { webEmbedOf } from './webEmbed'
 import { MEDIA_ACTION, MediaBlock, type MediaAction, type MediaKind } from './components/MediaBlock'
 import { isMediaLine } from './blockLinks'
 import { joinAlt, joinCrop, parseSize, sizeText, splitAlt, splitCrop } from './media'
+import { wideMax } from './pageLayout'
 import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
 
 declare module '@tiptap/core' {
@@ -151,6 +152,7 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
   const [captionOpen, setCaptionOpen] = useState(false)
   const captionRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const preRef = useRef<HTMLPreElement>(null)
   // el menú del bloque pide la leyenda
   useEffect(() => {
     const el = rootRef.current
@@ -237,9 +239,12 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
         </button>
         <CopyButton text={() => node.textContent} title={tr('code.copy')} />
       </div>
-      <pre>
-        <NodeViewContent className="onyx-code-content" />
-      </pre>
+      <div className="onyx-code-body">
+        <pre ref={preRef}>
+          <NodeViewContent className="onyx-code-content" />
+        </pre>
+        {wrap ? null : <CodeScrollBar target={preRef} />}
+      </div>
       {caption !== null || captionOpen ? (
         <input
           ref={captionRef}
@@ -266,12 +271,16 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
   )
 }
 
+const MIN_CODE_W = 240
+const CODE_SNAP = 14
+
 /**
- * Borde de una caja de código que se arrastra para ensancharla. La caja crece
- * por los dos lados a la vez (sigue centrada en la página), nunca es más
- * estrecha que la página ni más ancha que la ventana; doble clic la devuelve
- * al ancho normal. Con la ventana estrecha se encoge sola (el CSS limita el
- * ancho guardado) y recupera su ancho al volver a ampliarla.
+ * Borde de una caja de código que se arrastra para cambiar su ancho. La caja
+ * crece o encoge por los dos lados a la vez (sigue centrada en la página),
+ * sin pasar del ancho de la vista menos el margen de la derecha (comentarios
+ * e índice); cerca del ancho normal se pega a él y doble clic la devuelve a
+ * él. Con la ventana estrecha se encoge sola (el CSS limita el ancho
+ * guardado) y recupera su ancho al volver a ampliarla.
  */
 function CodeResizeHandle({
   side,
@@ -302,8 +311,10 @@ function CodeResizeHandle({
       if (el.parentElement === pm && el !== box.parentElement) outer = el
     }
     const rest = column - pads
-    const view = box.closest('.main-view') ?? document.documentElement
-    const max = view.clientWidth - 48 - pads
+    // hasta el ancho de la vista menos el margen de los comentarios y el
+    // índice; y más estrecha que la página, hasta un mínimo
+    const max = Math.max(rest, wideMax(box) - pads)
+    const min = Math.min(rest, MIN_CODE_W)
     const startX = e.clientX
     const startW = box.getBoundingClientRect().width
     const sign = side === 'right' ? 1 : -1
@@ -316,9 +327,11 @@ function CodeResizeHandle({
     box.classList.add('is-resizing')
     const hadWide = outer?.classList.contains('has-wide') ?? false
     const move = (ev: PointerEvent) => {
-      next = Math.round(Math.min(max, Math.max(rest, startW + 2 * sign * (ev.clientX - startX))))
+      const raw = Math.min(max, Math.max(min, startW + 2 * sign * (ev.clientX - startX)))
+      // cerca del ancho normal se pega a él: fácil volver a dejarla así
+      next = Math.round(Math.abs(raw - rest) <= CODE_SNAP ? rest : raw)
       box.classList.add('has-width')
-      outer?.classList.add('has-wide')
+      outer?.classList.toggle('has-wide', next > rest || hadWide)
       box.style.setProperty('--code-w', `${next}px`)
     }
     const up = () => {
@@ -328,8 +341,9 @@ function CodeResizeHandle({
       box.classList.remove('is-resizing')
       // la clase la pone ahora la decoración (según el ancho guardado)
       if (!hadWide) outer?.classList.remove('has-wide')
-      // casi el ancho normal: vuelve a él (sin `width` en el archivo)
-      onResize(next <= rest + 8 ? null : next)
+      // en el ancho normal no se guarda ninguno
+      if (next === rest) box.classList.remove('has-width')
+      onResize(next === rest ? null : next)
     }
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', up)
@@ -343,6 +357,82 @@ function CodeResizeHandle({
       onPointerDown={down}
       onDoubleClick={() => onResize(null)}
     />
+  )
+}
+
+/**
+ * Barra horizontal propia de una caja de código: fina, sobre el código, y
+ * solo se ve con el ratón encima, al escribir en la caja o con ella elegida
+ * (la nativa de WebKit a veces no se pintaba hasta tocar la caja). Los bordes
+ * se difuminan cuando queda código oculto por ese lado.
+ */
+function CodeScrollBar({ target }: { target: React.RefObject<HTMLPreElement | null> }): JSX.Element {
+  const track = useRef<HTMLDivElement>(null)
+  const [bar, setBar] = useState<{ w: number; x: number } | null>(null)
+  useEffect(() => {
+    const pre = target.current
+    if (!pre) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const { scrollWidth, clientWidth, scrollLeft } = pre
+      const over = scrollWidth - clientWidth
+      pre.style.setProperty('--fade-l', scrollLeft > 1 ? '28px' : '0px')
+      pre.style.setProperty('--fade-r', over - scrollLeft > 1 ? '28px' : '0px')
+      if (over <= 1) return setBar(null)
+      const w = clientWidth / scrollWidth
+      setBar({ w, x: (scrollLeft / over) * (1 - w) })
+    }
+    const queue = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    pre.addEventListener('scroll', queue, { passive: true })
+    const ro = new ResizeObserver(queue)
+    ro.observe(pre)
+    if (pre.firstElementChild) ro.observe(pre.firstElementChild)
+    return () => {
+      cancelAnimationFrame(frame)
+      pre.removeEventListener('scroll', queue)
+      ro.disconnect()
+    }
+  }, [target])
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pre = target.current
+    const el = track.current
+    if (!pre || !el || e.button !== 0 || !bar) return
+    e.preventDefault()
+    e.stopPropagation()
+    const r = el.getBoundingClientRect()
+    const thumb = e.target !== el
+    // clic en la pista: salta ahí; en la barra: la arrastra
+    if (!thumb) pre.scrollLeft = ((e.clientX - r.left) / r.width - bar.w / 2) * pre.scrollWidth
+    const startX = e.clientX
+    const startLeft = pre.scrollLeft
+    const handle = e.currentTarget
+    try {
+      handle.setPointerCapture(e.pointerId)
+    } catch {
+      // evento sintético
+    }
+    handle.classList.add('is-dragging')
+    const move = (ev: PointerEvent) => {
+      pre.scrollLeft = startLeft + ((ev.clientX - startX) / r.width) * pre.scrollWidth
+    }
+    const up = () => {
+      handle.classList.remove('is-dragging')
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+  return (
+    <div ref={track} className={`onyx-code-hbar ${bar ? '' : 'is-none'}`} contentEditable={false} onPointerDown={drag} aria-hidden="true">
+      {bar ? <div className="onyx-code-hbar-thumb" style={{ width: `${bar.w * 100}%`, left: `${bar.x * 100}%` }} /> : null}
+    </div>
   )
 }
 

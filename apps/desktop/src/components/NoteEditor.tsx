@@ -38,6 +38,8 @@ import { FormatMenu } from './FormatMenu'
 import { KanbanView } from './KanbanView'
 import { LinkHoverPreview } from './LinkPreview'
 import { PageOutline } from './PageOutline'
+import { CommentRail } from './CommentRail'
+import { FILE_DRAG_TYPE } from './FilesPanel'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
 import { findAnchor } from '../blockLinks'
 import { deleteBlocks, type BlockRef } from '../blocks'
@@ -237,6 +239,10 @@ export function NoteEditor(props: Props) {
 
   const editorRef = useRef<Editor | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  /** Bloque al que se va a comentar (lo abre el margen de comentarios) */
+  const [composeAt, setComposeAt] = useState<number | null>(null)
+  const composeDone = useCallback(() => setComposeAt(null), [])
+
   /** URL recién pegada en una línea vacía: menú enlace / marcador / incrustar */
   const [pastedLink, setPastedLink] = useState<PastedLink | null>(null)
   const closePastedLink = useCallback(() => setPastedLink(null), [])
@@ -545,6 +551,13 @@ export function NoteEditor(props: Props) {
         const ed = editorRef.current
         if (!ed) return false
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        // un archivo arrastrado desde el panel «Archivos» (ya está en el proyecto)
+        const fromPanel = event.dataTransfer?.getData(FILE_DRAG_TYPE)
+        if (fromPanel) {
+          event.preventDefault()
+          editorActions.insertFile(fromPanel, coords?.pos)
+          return true
+        }
         if (!dropped || dropped.length === 0) {
           // del explorador de archivos llega la ruta (`file://…`), no el archivo
           const paths = localPaths(event.dataTransfer?.getData('text/uri-list') ?? '')
@@ -560,6 +573,23 @@ export function NoteEditor(props: Props) {
       },
     },
   })
+
+  // Ctrl+Z con el foco fuera del texto (tras pulsar un botón de una imagen,
+  // por ejemplo) también deshace en la nota
+  useEffect(() => {
+    if (!editor) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' || e.defaultPrevented) return
+      const t = document.activeElement as HTMLElement | null
+      if (t && t !== document.body && !wrapRef.current?.contains(t)) return
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return
+      e.preventDefault()
+      if (e.shiftKey) editor.commands.redo()
+      else editor.commands.undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editor])
 
   useEffect(() => {
     editorRef.current = editor
@@ -1004,16 +1034,31 @@ export function NoteEditor(props: Props) {
   editorActions.addProperty = () => setAddingProp(true)
 
   editorActions.openTag = onOpenTag
-  editorActions.insertFile = (vaultPath) => {
+  editorActions.insertFile = (vaultPath, at) => {
     const ed = editorRef.current
     if (!ed) return
     const rel = relativeTo(path, vaultPath).replaceAll('#', '%23')
     const name = baseName(vaultPath)
-    const node =
-      fileKind(vaultPath) === 'file'
-        ? { type: 'text', text: name, marks: [{ type: 'link', attrs: { href: rel } }] }
-        : { type: 'image', attrs: { src: rel, alt: name, title: null } }
-    ed.chain().focus().insertContent(node).run()
+    if (fileKind(vaultPath) === 'file') {
+      const link = { type: 'text', text: name, marks: [{ type: 'link', attrs: { href: rel } }] }
+      if (at === undefined) ed.chain().focus().insertContent(link).run()
+      else ed.chain().focus().insertContentAt(at, link).run()
+      return
+    }
+    const image = { type: 'image', attrs: { src: rel, alt: name, title: null } }
+    if (at === undefined) {
+      ed.chain().focus().insertContent(image).run()
+      return
+    }
+    // soltado sobre la página: en su propia línea, entre los bloques más cercanos
+    const $at = ed.state.doc.resolve(Math.min(at, ed.state.doc.content.size))
+    let where = at
+    if ($at.depth > 0 && $at.parent.isTextblock) {
+      const start = $at.start()
+      const end = $at.end()
+      where = at - start <= end - at ? $at.before() : $at.after()
+    }
+    ed.chain().focus().insertContentAt(where, { type: 'paragraph', content: [image] }).run()
   }
 
   const customIcons = useMemo(() => files.filter((f) => f.startsWith('_onyx/icons/')), [files])
@@ -1119,13 +1164,22 @@ export function NoteEditor(props: Props) {
             )}
           </div>
           {kanban ? <KanbanView body={kanbanBody} onChange={writeKanban} onOpenLink={onOpenLink} storageKey={path} tr={tr} /> : null}
-          <div style={kanban ? { display: 'none' } : undefined}>
+          <div className="editor-body" style={kanban ? { display: 'none' } : undefined}>
             <EditorContent editor={editor} />
+            {editor && ready && !kanban ? <CommentRail editor={editor} compose={composeAt} onComposeDone={composeDone} tr={tr} /> : null}
           </div>
           {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>
         {kanban ? null : (
-          <BlockHandle editor={editor} wrapRef={wrapRef} tr={tr} notePath={path} pages={pages} onMoveTo={(blocks, target) => void moveBlocksTo(blocks, target)} />
+          <BlockHandle
+            editor={editor}
+            wrapRef={wrapRef}
+            tr={tr}
+            notePath={path}
+            pages={pages}
+            onMoveTo={(blocks, target) => void moveBlocksTo(blocks, target)}
+            onComment={(block) => setComposeAt(block.pos)}
+          />
         )}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
         <LinkHoverPreview wrapRef={wrapRef} />

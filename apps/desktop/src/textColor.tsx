@@ -2,9 +2,11 @@ import { Extension, Mark, type Editor } from '@tiptap/core'
 import type { MarkType, Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { Ban } from 'lucide-react'
+import { useState } from 'react'
+import { Ban, Plus } from 'lucide-react'
 import { BG_COLORS, COLOR_NAMES, colorName, parseColorStyle, TEXT_COLORS, type ColorName } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
+import { ColorWheel, hexToRgb } from './components/ColorWheel'
 
 /**
  * Color de texto y de fondo (`<span style>` en el archivo, ver
@@ -98,15 +100,18 @@ export const BlockBackground = Extension.create({
 
 export type ColorKind = 'color' | 'bg'
 
+const isName = (v: string): v is ColorName => (COLOR_NAMES as readonly string[]).includes(v)
+
 /**
  * Pone (o quita, con null) el color o el fondo en un rango, sin tocar la
  * otra mitad: un texto rojo al que se le pone fondo amarillo sigue rojo.
+ * `choice` es un color de la paleta (`red`) o uno propio (`#3a7bd5`).
  */
-export function applyColor(editor: Editor, from: number, to: number, kind: ColorKind, name: ColorName | null): boolean {
+export function applyColor(editor: Editor, from: number, to: number, kind: ColorKind, choice: string | null): boolean {
   const { state, view } = editor
   const type: MarkType | undefined = state.schema.marks.textColor
   if (!type || from >= to) return false
-  const value = name ? (kind === 'color' ? TEXT_COLORS[name] : BG_COLORS[name]) : null
+  const value = choice ? (isName(choice) ? (kind === 'color' ? TEXT_COLORS[choice] : BG_COLORS[choice]) : choice) : null
   const tr = state.tr
   state.doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isInline) return true
@@ -128,10 +133,38 @@ export function applyColor(editor: Editor, from: number, to: number, kind: Color
   return true
 }
 
-/** Color actual (de la paleta) del texto en `pos`. */
-export function colorsAt(editor: Editor): { color: ColorName | null; bg: ColorName | null } {
+/** Color actual del texto en el cursor: el nombre de la paleta o el valor propio. */
+export function colorsAt(editor: Editor): { color: string | null; bg: string | null } {
   const attrs = editor.getAttributes('textColor')
-  return { color: colorName(attrs.color as string | null, 'color'), bg: colorName(attrs.bg as string | null, 'bg') }
+  const color = (attrs.color as string | null) ?? null
+  const bg = (attrs.bg as string | null) ?? null
+  return { color: colorName(color, 'color') ?? color, bg: colorName(bg, 'bg') ?? bg }
+}
+
+/** Fondo de un color propio: el mismo tono, translúcido (como los de la paleta). */
+export function customBg(hex: string): string {
+  const rgb = hexToRgb(hex)
+  return rgb ? `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.25)` : hex
+}
+
+const CUSTOM_KEY = 'onyx.colors.custom'
+const MAX_CUSTOM = 9
+
+function loadCustom(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]') as unknown
+    return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string' && !!hexToRgb(c)).slice(0, MAX_CUSTOM) : []
+  } catch {
+    return []
+  }
+}
+
+function saveCustom(list: string[]) {
+  try {
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(list))
+  } catch {
+    // sin almacenamiento: solo esta sesión
+  }
 }
 
 const LABELS: Record<ColorName, I18nKey> = {
@@ -146,16 +179,28 @@ const LABELS: Record<ColorName, I18nKey> = {
   red: 'color.red',
 }
 
-/** Paleta de Notion: color del texto y fondo (en la barra de formato y en el menú del bloque). */
+/**
+ * Paleta de Notion: color del texto y fondo (en la barra de formato y en el
+ * menú del bloque), más los colores propios que se añadan con la rueda (se
+ * guardan en este equipo; clic derecho quita uno).
+ */
 export function ColorPalette({
   current,
   onPick,
   tr,
 }: {
-  current?: { color: ColorName | null; bg: ColorName | null }
-  onPick: (kind: ColorKind, name: ColorName | null) => void
+  current?: { color: string | null; bg: string | null }
+  onPick: (kind: ColorKind, value: string | null) => void
   tr: (key: I18nKey) => string
 }) {
+  const [custom, setCustom] = useState<string[]>(loadCustom)
+  /** Color que se está eligiendo en la rueda (para el texto o el fondo) */
+  const [adding, setAdding] = useState<{ kind: ColorKind; hex: string } | null>(null)
+  const same = (a: string | null | undefined, b: string) => !!a && a.replace(/\s+/g, '').toLowerCase() === b.replace(/\s+/g, '').toLowerCase()
+  const keep = (list: string[]) => {
+    setCustom(list)
+    saveCustom(list)
+  }
   const row = (kind: ColorKind) => (
     <div className="color-row" role="group" aria-label={tr(kind === 'color' ? 'color.text' : 'color.bg')}>
       <button
@@ -179,14 +224,65 @@ export function ColorPalette({
           {kind === 'color' ? 'A' : ''}
         </button>
       ))}
+      {custom.map((hex) => {
+        const value = kind === 'color' ? hex : customBg(hex)
+        return (
+          <button
+            key={hex}
+            type="button"
+            className={`color-swatch is-custom ${same(current?.[kind], value) ? 'is-active' : ''}`}
+            style={kind === 'color' ? { color: hex } : { background: value }}
+            title={`${hex} · ${tr('color.removeCustom')}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(kind, value)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              keep(custom.filter((c) => c !== hex))
+            }}
+          >
+            {kind === 'color' ? 'A' : ''}
+          </button>
+        )
+      })}
+      {custom.length < MAX_CUSTOM ? (
+        <button
+          type="button"
+          className={`color-swatch is-add ${adding?.kind === kind ? 'is-active' : ''}`}
+          title={tr('color.addCustom')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setAdding(adding?.kind === kind ? null : { kind, hex: adding?.hex ?? '#3a7bd5' })}
+        >
+          <Plus size={13} />
+        </button>
+      ) : null}
     </div>
   )
+  const wheel = (kind: ColorKind) =>
+    adding?.kind === kind ? (
+      <div className="color-custom-pick" onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()}>
+        <ColorWheel value={adding.hex} onChange={(hex) => setAdding({ kind, hex })} />
+        <button
+          type="button"
+          className="btn-primary btn-small"
+          onClick={() => {
+            const hex = adding.hex.toLowerCase()
+            if (!custom.includes(hex)) keep([...custom, hex].slice(-MAX_CUSTOM))
+            setAdding(null)
+            onPick(kind, kind === 'color' ? hex : customBg(hex))
+          }}
+        >
+          {tr('color.add')}
+        </button>
+      </div>
+    ) : null
   return (
     <div className="color-palette">
       <div className="block-menu-label">{tr('color.text')}</div>
       {row('color')}
+      {wheel('color')}
       <div className="block-menu-label">{tr('color.bg')}</div>
       {row('bg')}
+      {wheel('bg')}
     </div>
   )
 }

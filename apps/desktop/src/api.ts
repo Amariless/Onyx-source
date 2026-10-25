@@ -130,6 +130,8 @@ export const api = {
   defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
   /** Proyecto nuevo en `parent/name` ('' = la carpeta de proyectos por defecto) */
   createVault: (parent: string, name: string) => invoke<VaultInfo>('create_vault', { parent, name }),
+  /** Cambia el nombre de la carpeta del proyecto (lo cierra y lo vuelve a abrir si es el abierto) */
+  renameVault: (root: string, name: string) => invoke<VaultInfo>('rename_vault', { root, name }),
   indexStatus: () => invoke<boolean>('index_status'),
   pageIcons: () => invoke<PageIcon[]>('page_icons'),
   listNotes: () => invoke<NoteSummary[]>('list_notes'),

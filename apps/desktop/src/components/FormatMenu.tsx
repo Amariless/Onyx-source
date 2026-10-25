@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Baseline, ChevronDown, Code, Highlighter, Link, Sparkles } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
-import { blockAt, turnIntoBlocks, type BlockRef, type TurnInto } from '../blocks'
+import { blockAt, BlockSelection, turnIntoBlocks, type BlockRef, type TurnInto } from '../blocks'
 import { TURN_INTO } from './BlockHandle'
 import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
@@ -13,6 +13,8 @@ import { applyColor, ColorPalette, colorsAt } from '../textColor'
 /** Solo con texto seleccionado (no imágenes ni chips sueltos), fuera del código. */
 const shouldShow = ({ editor: ed, state, from, to }: { editor: Editor; state: Editor['state']; from: number; to: number }) => {
   if (from === to || !ed.isEditable) return false
+  // bloques enteros elegidos (⋮⋮, recuadro): tienen su propio menú
+  if (state.selection instanceof BlockSelection) return false
   if (ed.isActive('codeBlock')) return false
   return state.doc.textBetween(from, to).trim().length > 0
 }

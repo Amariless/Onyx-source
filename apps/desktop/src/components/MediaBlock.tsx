@@ -3,6 +3,7 @@ import { Crop as CropIcon, ExternalLink, File, FileArchive, FileSpreadsheet, Fil
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
 import { clampCrop, snapWidth, type Crop, type MediaSize } from '../media'
+import { wideMax } from '../pageLayout'
 import { AudioPlayer, usePlayableUrl } from './AudioPlayer'
 import { PdfView } from './PdfView'
 
@@ -70,6 +71,7 @@ export function MediaBlock(props: Props): JSX.Element {
   })
 
   const shown = live ?? size
+  const sized = !!shown.width && kind !== 'audio' && kind !== 'file'
   const resizable = editable && RESIZABLE.has(kind) && !cropping
 
   const startResize = (side: 'left' | 'right' | 'bottom') => (e: React.PointerEvent<HTMLSpanElement>) => {
@@ -81,14 +83,19 @@ export function MediaBlock(props: Props): JSX.Element {
     if (!el || !line) return
     const cs = getComputedStyle(line)
     const column = line.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    // sola en su línea y suelta en la página: puede salirse de la columna,
+    // como una caja de código ensanchada (hasta el margen de los comentarios)
+    const loose = line.matches('.ProseMirror > p.is-media-line')
+    const max = loose ? Math.max(column, wideMax(line)) : column
     const rect = el.getBoundingClientRect()
     const pages = el.querySelector('.pdf-pages') as HTMLElement | null
     const startW = rect.width
     const startH = pages?.getBoundingClientRect().height ?? rect.height
     const startX = e.clientX
     const startY = e.clientY
-    // el tamaño original: el de la imagen (sin pasar de la página) o la página entera
+    // el ancho sin tamaño guardado: el de la imagen (sin pasar de la página) o la página entera
     const original = kind === 'image' && natural ? Math.min(natural.w, column) : column
+    const targets = [original, column, ...(kind === 'image' && natural && natural.w <= max ? [natural.w] : [])]
     const handle = e.currentTarget
     try {
       handle.setPointerCapture(e.pointerId)
@@ -101,8 +108,8 @@ export function MediaBlock(props: Props): JSX.Element {
         next = { ...next, width: next.width ?? size.width, height: Math.round(Math.min(4000, Math.max(160, startH + ev.clientY - startY))) }
       } else {
         const sign = side === 'right' ? 1 : -1
-        const raw = Math.min(column, Math.max(MIN_W, startW + 2 * sign * (ev.clientX - startX)))
-        next = { ...next, width: Math.round(snapWidth(raw, [original, column])) }
+        const raw = Math.min(max, Math.max(MIN_W, startW + 2 * sign * (ev.clientX - startX)))
+        next = { ...next, width: Math.round(snapWidth(raw, targets)) }
       }
       setLive(next)
     }
@@ -135,13 +142,16 @@ export function MediaBlock(props: Props): JSX.Element {
           name={name}
           crop={crop}
           tr={tr}
+          onNatural={setNatural}
           onDone={(c) => {
             setCropping(false)
             if (c !== undefined) props.onCrop?.(c)
+            // el foco vuelve al editor con la imagen elegida: Ctrl+Z deshace el recorte
+            props.onSelect?.()
           }}
         />
       ) : (
-        <CroppedImage url={url} name={name} crop={crop} onNatural={setNatural} />
+        <CroppedImage url={url} name={name} crop={crop} natural={natural} onNatural={setNatural} />
       )
       break
     case 'pdf':
@@ -164,8 +174,8 @@ export function MediaBlock(props: Props): JSX.Element {
   return (
     <span
       ref={root}
-      className={`media-block is-${kind} ${selected ? 'is-selected' : ''} ${live ? 'is-resizing' : ''} ${cropping ? 'is-cropping' : ''}`}
-      style={shown.width && kind !== 'audio' && kind !== 'file' ? { width: shown.width } : undefined}
+      className={`media-block is-${kind} ${selected ? 'is-selected' : ''} ${live ? 'is-resizing' : ''} ${cropping ? 'is-cropping' : ''} ${sized ? 'has-width' : ''}`}
+      style={sized ? ({ '--media-w': `${shown.width}px` } as React.CSSProperties) : undefined}
       contentEditable={false}
       data-media={kind}
     >
@@ -229,18 +239,25 @@ export function MediaBlock(props: Props): JSX.Element {
   )
 }
 
-/** Imagen con su recorte: un marco con la proporción del trozo y la imagen desplazada dentro. */
-function CroppedImage({ url, name, crop, onNatural }: { url: string; name: string; crop: Crop | null; onNatural: (n: { w: number; h: number }) => void }) {
-  const [ratio, setRatio] = useState<number | null>(null)
+type Natural = { w: number; h: number }
+
+/**
+ * Imagen con su recorte: un marco con la proporción del trozo y la imagen
+ * desplazada dentro. Sin ancho guardado, el marco mide lo que el trozo en la
+ * imagen original (sin pasar de la página).
+ */
+function CroppedImage({ url, name, crop, natural, onNatural }: { url: string; name: string; crop: Crop | null; natural: Natural | null; onNatural: (n: Natural) => void }) {
   const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget
-    if (!img.naturalWidth) return
-    onNatural({ w: img.naturalWidth, h: img.naturalHeight })
-    setRatio(img.naturalWidth / img.naturalHeight)
+    if (img.naturalWidth) onNatural({ w: img.naturalWidth, h: img.naturalHeight })
   }
   if (!crop) return <img src={url} alt={name} draggable={false} onLoad={onLoad} />
+  const ratio = natural ? natural.w / natural.h : null
   return (
-    <span className="media-crop" style={ratio ? { aspectRatio: `${ratio * crop.w} / ${crop.h}` } : undefined}>
+    <span
+      className="media-crop"
+      style={ratio && natural ? { aspectRatio: `${ratio * crop.w} / ${crop.h}`, width: Math.round(natural.w * crop.w) } : { width: 1, height: 1 }}
+    >
       <img
         src={url}
         alt={name}
@@ -261,6 +278,7 @@ function CropEditor({
   name,
   crop,
   onDone,
+  onNatural,
   tr,
 }: {
   url: string
@@ -268,6 +286,7 @@ function CropEditor({
   crop: Crop | null
   /** El recorte nuevo (null = sin recorte) o undefined si se cancela */
   onDone: (crop: Crop | null | undefined) => void
+  onNatural: (n: Natural) => void
   tr: Props['tr']
 }) {
   const [box, setBox] = useState<Crop>(crop ?? { x: 0.1, y: 0.1, w: 0.8, h: 0.8 })
@@ -339,7 +358,12 @@ function CropEditor({
   return (
     <span className="crop-wrap">
       <span ref={stage} className="crop-stage">
-        <img src={url} alt={name} draggable={false} />
+        <img
+          src={url}
+          alt={name}
+          draggable={false}
+          onLoad={(e) => e.currentTarget.naturalWidth && onNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        />
         <span
           className="crop-rect"
           style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}

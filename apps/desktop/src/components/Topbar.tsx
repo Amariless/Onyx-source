@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ArrowLeft, ArrowRight, ChevronsRight, Loader2, Menu, Minus, Square, X } from 'lucide-react'
 import type { I18nKey, Lang } from '@onyx/i18n'
@@ -13,6 +13,8 @@ export interface Crumb {
   onClick?: () => void
   /** Sitio del que se volvió (Atrás o subir): tenue, se puede volver con un clic */
   dim?: boolean
+  /** Cambiando el nombre aquí mismo (Renombrar del menú ⋯ o F2) */
+  rename?: { onCommit: (name: string) => Promise<boolean>; onCancel: () => void }
 }
 
 interface Props {
@@ -33,6 +35,70 @@ interface Props {
   /** Botones propios de la vista (archivos, menú de la página…) */
   actions?: ReactNode
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
+}
+
+/**
+ * Nombre de la página escrito en la propia ruta de arriba (junto al menú ⋯
+ * desde el que se pidió): Intro o salir del campo lo guarda, Esc lo deja.
+ */
+function CrumbRename({
+  value,
+  onCommit,
+  onCancel,
+  label,
+}: {
+  value: string
+  onCommit: (name: string) => Promise<boolean>
+  onCancel: () => void
+  label: string
+}) {
+  const [text, setText] = useState(value)
+  const [bad, setBad] = useState(false)
+  const done = useRef(false)
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    ref.current?.focus()
+    ref.current?.select()
+  }, [])
+  const commit = async () => {
+    if (done.current) return
+    const name = text.trim()
+    if (!name || name === value) {
+      done.current = true
+      return onCancel()
+    }
+    done.current = true
+    if (!(await onCommit(name))) {
+      // ya existe otra con ese nombre: se queda para corregirlo
+      done.current = false
+      setBad(true)
+      ref.current?.focus()
+    }
+  }
+  return (
+    <input
+      ref={ref}
+      className={`crumb-input ${bad ? 'is-bad' : ''}`}
+      aria-label={label}
+      value={text}
+      size={Math.max(6, text.length + 1)}
+      onChange={(e) => {
+        setText(e.target.value)
+        setBad(false)
+      }}
+      onBlur={() => void commit()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          void commit()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          done.current = true
+          onCancel()
+        }
+      }}
+    />
+  )
 }
 
 /**
@@ -64,10 +130,17 @@ export function Topbar(props: Props) {
         {crumbs.map((c, i) => (
           <Fragment key={c.key}>
             {i > 0 ? <span className={`crumb-sep ${c.dim ? 'is-dim' : ''}`}>/</span> : null}
-            <button type="button" className={`crumb ${c.dim ? 'is-dim' : ''}`} onClick={c.onClick} disabled={!c.onClick} title={c.label}>
-              {c.icon ? <span className="crumb-icon">{c.icon}</span> : null}
-              <span className="crumb-label">{c.label}</span>
-            </button>
+            {c.rename ? (
+              <span className="crumb is-renaming">
+                {c.icon ? <span className="crumb-icon">{c.icon}</span> : null}
+                <CrumbRename value={c.label} {...c.rename} label={tr('menu.rename')} />
+              </span>
+            ) : (
+              <button type="button" className={`crumb ${c.dim ? 'is-dim' : ''}`} onClick={c.onClick} disabled={!c.onClick} title={c.label}>
+                {c.icon ? <span className="crumb-icon">{c.icon}</span> : null}
+                <span className="crumb-label">{c.label}</span>
+              </button>
+            )}
           </Fragment>
         ))}
       </nav>

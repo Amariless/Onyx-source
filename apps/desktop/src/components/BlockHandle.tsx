@@ -1,55 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
-import {
-  ArrowDown,
-  ArrowUp,
-  Captions,
-  Check,
-  ChevronRight,
-  Code,
-  Copy,
-  CornerUpRight,
-  Crop as CropIcon,
-  FileText,
-  GripVertical,
-  Heading1,
-  Heading2,
-  Heading3,
-  List,
-  ListChecks,
-  ListCollapse,
-  Link2,
-  ListOrdered,
-  MessageCircle,
-  MessageSquareText,
-  Palette,
-  Pilcrow,
-  Plus,
-  Quote,
-  Repeat2,
-  Scaling,
-  Trash2,
-  type LucideIcon,
-} from 'lucide-react'
+import { GripVertical, MessageCirclePlus, Plus } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
-import {
-  BLOCK_MENU_EVENT,
-  blockAt,
-  BlockSelection,
-  deleteBlocks,
-  duplicateBlocks,
-  moveBlocks,
-  selectBlocks,
-  selectedBlocks,
-  turnIntoBlocks,
-  type BlockRef,
-  type TurnInto,
-} from '../blocks'
-import { applyColor, ColorPalette } from '../textColor'
-import { addComment, blockIdOf, ensureBlockId, isMediaLine } from '../blockLinks'
-import { noteName } from '@onyx/format'
-import { MEDIA_ACTION, type MediaAction } from './MediaBlock'
+import { BLOCK_MENU_EVENT, blockAt, BlockSelection, selectBlocks, selectedBlocks, type BlockRef } from '../blocks'
+import { commentThreads } from '../blockLinks'
+import { blockBox, blockRight } from '../pageLayout'
+import { BlockMenu } from './BlockMenu'
 
 interface Props {
   editor: Editor | null
@@ -62,28 +19,22 @@ interface Props {
   pages?: readonly string[]
   /** Mueve los bloques al final de otra página */
   onMoveTo?: (blocks: BlockRef[], target: string) => void
+  /** Abre los comentarios del bloque para escribir uno */
+  onComment?: (block: BlockRef) => void
 }
 
 interface Hover extends BlockRef {
   top: number
   left: number
+  /** Donde va el botón de comentar (a la derecha del bloque) */
+  right: number
   /** Dentro de una caja (destacado, desplegable, columna): el asa va sobre su fondo */
   nested: boolean
+  /** El ratón está en la mitad derecha: se ofrece comentar en vez del asa */
+  side: 'left' | 'right'
 }
 
-export const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
-  { kind: 'paragraph', icon: Pilcrow, label: 'block.paragraph' },
-  { kind: 'h1', icon: Heading1, label: 'slash.h1' },
-  { kind: 'h2', icon: Heading2, label: 'slash.h2' },
-  { kind: 'h3', icon: Heading3, label: 'slash.h3' },
-  { kind: 'bullet', icon: List, label: 'slash.bullet' },
-  { kind: 'ordered', icon: ListOrdered, label: 'slash.ordered' },
-  { kind: 'tasks', icon: ListChecks, label: 'slash.tasks' },
-  { kind: 'toggle', icon: ListCollapse, label: 'slash.toggle' },
-  { kind: 'quote', icon: Quote, label: 'slash.quote' },
-  { kind: 'callout', icon: MessageSquareText, label: 'slash.calloutInfo' },
-  { kind: 'code', icon: Code, label: 'slash.codebox' },
-]
+export { TURN_INTO } from './BlockMenu'
 
 /** Cajas con bloques dentro: sus hijos tienen asa propia. */
 const CONTAINERS = new Set(['callout', 'blockquote'])
@@ -96,32 +47,30 @@ const HEADING_EXTRA = 22
 const NESTED_OFFSET = 50
 
 /**
- * Asa de bloque estilo Notion: aparece a la izquierda del bloque bajo el
- * ratón. ⋮⋮ se arrastra para mover el bloque (o los bloques seleccionados)
- * o, con un clic, lo selecciona y abre el menú (convertir en, color,
- * duplicar, mover, eliminar); Mayús+clic amplía la selección. + añade un
- * bloque debajo y abre el menú "/". Arrastrar desde el margen de la página
- * selecciona varios bloques con un recuadro.
+ * Asa de bloque estilo Notion: con el ratón en la mitad izquierda de un
+ * bloque aparece a su izquierda. ⋮⋮ se arrastra para mover el bloque (o los
+ * bloques seleccionados) o, con un clic, lo selecciona y abre su menú;
+ * Mayús+clic amplía la selección. + añade un bloque debajo y abre el menú
+ * "/". Con el ratón en la mitad derecha sale, a la derecha del bloque, el
+ * botón de comentarlo. Arrastrar desde el margen de la página selecciona
+ * varios bloques con un recuadro.
  */
-export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveTo }: Props) {
+export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveTo, onComment }: Props) {
   const [hover, setHover] = useState<Hover | null>(null)
   const [menu, setMenu] = useState<Hover | null>(null)
-  /** Parte del menú desplegada: convertir, color, mover a o comentar */
-  const [panel, setPanel] = useState<'turn' | 'color' | 'move' | 'comment' | null>(null)
-  const [copied, setCopied] = useState(false)
   /** Recuadro de selección (coordenadas dentro del contenedor) */
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const dragging = useRef(false)
 
   /** Posición del asa para un bloque (relativa al contenedor). */
   const place = useCallback(
-    (block: BlockRef): Hover | null => {
+    (block: BlockRef, side: Hover['side'] = 'left'): Hover | null => {
       const wrap = wrapRef.current
       if (!editor || !wrap) return null
-      const dom = editor.view.nodeDOM(block.pos) as HTMLElement | null
-      if (!dom?.getBoundingClientRect) return null
-      // una línea con solo un medio: el asa va junto al medio (no sobre la línea vacía de encima)
-      const el = isMediaLine(block.node) ? ((dom.querySelector('.media-block') as HTMLElement | null) ?? dom) : dom
+      // la caja que se ve: la de código (ensanchada o no) o el medio de una
+      // línea con solo un medio (no la línea vacía de encima)
+      const el = blockBox(editor.view, block.pos)
+      if (!el) return null
       const r = el.getBoundingClientRect()
       const w = wrap.getBoundingClientRect()
       const name = block.node.type.name
@@ -130,7 +79,8 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
       const nested = depth > 0 && !name.endsWith('Item')
       const extra = name === 'heading' && depth === 0 ? HEADING_EXTRA : 0
       const offset = nested ? NESTED_OFFSET : HANDLE_OFFSET + extra
-      return { ...block, top: r.top - w.top + lineOffset, left: r.left - w.left - offset, nested }
+      const right = blockRight(editor.view, block.pos) - w.left + 10
+      return { ...block, top: r.top - w.top + lineOffset, left: r.left - w.left - offset, right, nested, side }
     },
     [editor, wrapRef],
   )
@@ -164,7 +114,9 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
         if (!inner || inner.pos === block.pos) break
         block = inner
       }
-      const at = block ? place(block) : null
+      // mitad izquierda: el asa; mitad derecha: comentar
+      const side = clientX > (left + right) / 2 ? 'right' : 'left'
+      const at = block ? place(block, side) : null
       if (at) setHover(at)
     },
     [editor, place],
@@ -223,10 +175,6 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
     }
     window.addEventListener('pointerdown', close, true)
     return () => window.removeEventListener('pointerdown', close, true)
-  }, [menu])
-  useEffect(() => {
-    setPanel(null)
-    setCopied(false)
   }, [menu])
 
   /** Abre el menú sobre los bloques seleccionados (o el del cursor). */
@@ -400,223 +348,66 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
     setMenu(menu ? null : hover)
   }
 
-  const act = (fn: (blocks: BlockRef[]) => void) => () => {
-    const blocks = targets()
+  const closeMenu = (focus?: boolean) => {
     setMenu(null)
     setHover(null)
-    if (blocks.length) fn(blocks)
+    if (focus) editor.commands.focus()
   }
 
-  const blocks = targets()
-  const many = blocks.length > 1
-  const media = !many && blocks[0] && isMediaLine(blocks[0].node) ? blocks[0] : null
-  const textual = !media && blocks.every(
-    (b) => b.node.isTextblock || ['listItem', 'taskItem', 'blockquote', 'callout', 'codeBlock'].includes(b.node.type.name),
-  )
-  const code = !many && blocks[0]?.node.type.name === 'codeBlock' ? blocks[0] : null
-  const mediaEl = (): HTMLElement | null => {
-    if (!media && !code) return null
-    const dom = editor.view.nodeDOM((media ?? code)!.pos) as HTMLElement | null
-    return (dom?.querySelector('.media-block, .onyx-code') as HTMLElement | null) ?? dom
-  }
-  const mediaKind = mediaEl()?.getAttribute('data-media') ?? null
-  /** Pide algo al medio (o a la caja de código): leyenda, recorte, tamaño original */
-  const askMedia = (action: MediaAction) => () => {
-    const el = mediaEl()
-    setMenu(null)
-    setHover(null)
-    el?.dispatchEvent(new CustomEvent(MEDIA_ACTION, { detail: action }))
-  }
-  const linkable = !many && blocks[0] ? blockIdOf(blocks[0]) !== null || canHoldId(blocks[0]) : false
-  const copyLink = () => {
-    const block = blocks[0]
-    if (!block || !notePath) return
-    const id = ensureBlockId(editor, block)
-    if (!id) return
-    void navigator.clipboard?.writeText(`[[${noteName(notePath)}#^${id}]]`).catch(() => {})
-    setCopied(true)
-    window.setTimeout(() => setMenu(null), 700)
-  }
-  const toggle = (p: typeof panel) => () => setPanel((cur) => (cur === p ? null : p))
-  const item = (icon: LucideIcon, label: string, run: () => void, extra?: { kbd?: string; danger?: boolean; open?: boolean | null }) => {
-    const Icon = icon
-    return (
-      <button role="menuitem" className={extra?.danger ? 'is-danger' : undefined} aria-expanded={extra?.open ?? undefined} onClick={run}>
-        <span className="block-menu-icon">
-          <Icon size={15} />
-        </span>
-        {label}
-        {extra?.kbd ? <kbd>{extra.kbd}</kbd> : null}
-        {extra?.open !== undefined && extra.open !== null ? <ChevronRight size={14} className={`block-menu-chevron ${extra.open ? 'is-open' : ''}`} /> : null}
-      </button>
-    )
-  }
+  const hasComments = hover.side === 'right' && commentThreads(editor.state.doc).some((t) => t.block.pos === hover.pos)
 
   return (
     <>
       {marqueeBox}
-      <div className={`block-handle ${hover.nested ? 'is-nested' : ''}`} style={{ top: hover.top, left: hover.left }} contentEditable={false}>
-        <button type="button" className="block-handle-btn" title={tr('block.add')} onClick={addBelow}>
-          <Plus size={16} />
-        </button>
+      {hover.side === 'left' || menu ? (
+        <div className={`block-handle ${hover.nested ? 'is-nested' : ''}`} style={{ top: hover.top, left: hover.left }} contentEditable={false}>
+          <button type="button" className="block-handle-btn" title={tr('block.add')} onClick={addBelow}>
+            <Plus size={16} />
+          </button>
+          <button
+            type="button"
+            className="block-handle-btn block-handle-grip"
+            title={tr('block.drag')}
+            draggable
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            onClick={onGripClick}
+          >
+            <GripVertical size={16} />
+          </button>
+        </div>
+      ) : onComment && !hasComments ? (
         <button
           type="button"
-          className="block-handle-btn block-handle-grip"
-          title={tr('block.drag')}
-          draggable
-          onDragStart={onDragStart}
-          onDragEnd={onDragEnd}
-          onClick={onGripClick}
+          className="block-comment-btn"
+          style={{ top: hover.top, left: hover.right }}
+          title={tr('block.comment')}
+          contentEditable={false}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const block = current()
+            setHover(null)
+            if (block) onComment(block)
+          }}
         >
-          <GripVertical size={16} />
+          <MessageCirclePlus size={15} />
         </button>
-      </div>
-      {menu ? (
-        <div className="block-menu" style={{ top: menu.top + 24, left: menu.left + 24 }} role="menu">
-          {many ? <div className="block-menu-label">{tr('block.selected', { n: blocks.length })}</div> : null}
-          {textual ? (
-            <>
-              {item(Repeat2, tr('block.turnInto'), toggle('turn'), { open: panel === 'turn', kbd: panel === 'turn' ? undefined : 'Ctrl+/' })}
-              {panel === 'turn' ? (
-                <div className="block-menu-grid block-menu-sub">
-                  {TURN_INTO.map((t) => (
-                    <button key={t.kind} role="menuitem" onClick={act((b) => turnIntoBlocks(editor, b, t.kind))}>
-                      <span className="block-menu-icon">
-                        <t.icon size={15} />
-                      </span>
-                      {tr(t.label)}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {code ? null : item(Palette, tr('block.color'), toggle('color'), { open: panel === 'color' })}
-              {panel === 'color' ? (
-                <ColorPalette
-                  onPick={(kind, name) => {
-                    const sel = targets()
-                    const first = sel[0]
-                    const last = sel[sel.length - 1]
-                    applyColor(editor, first.pos, last.pos + last.node.nodeSize, kind, name)
-                  }}
-                  tr={tr}
-                />
-              ) : null}
-            </>
-          ) : null}
-          {media || code ? item(Captions, tr('media.caption'), askMedia('caption')) : null}
-          {media && mediaKind === 'image' ? item(CropIcon, tr('media.crop'), askMedia('crop')) : null}
-          {media && mediaKind && mediaKind !== 'audio' && mediaKind !== 'file' ? item(Scaling, tr('media.originalSize'), askMedia('reset-size')) : null}
-          <div className="block-menu-sep" />
-          {linkable && notePath ? item(copied ? Check : Link2, copied ? tr('block.linkCopied') : tr('block.copyLink'), copyLink) : null}
-          {item(Copy, tr('block.duplicate'), act((b) => duplicateBlocks(editor, b)), { kbd: 'Ctrl+D' })}
-          {onMoveTo ? item(CornerUpRight, tr('block.moveTo'), toggle('move'), { open: panel === 'move' }) : null}
-          {panel === 'move' && onMoveTo ? (
-            <MoveToPicker
-              pages={pages.filter((p) => p !== notePath)}
-              tr={tr}
-              onPick={(target) => {
-                const sel = targets()
-                setMenu(null)
-                setHover(null)
-                onMoveTo(sel, target)
-              }}
-            />
-          ) : null}
-          {linkable ? item(MessageCircle, tr('block.comment'), toggle('comment'), { open: panel === 'comment' }) : null}
-          {panel === 'comment' ? (
-            <CommentBox
-              tr={tr}
-              onSave={(text) => {
-                const block = targets()[0]
-                setMenu(null)
-                setHover(null)
-                if (block) addComment(editor, block, text)
-              }}
-            />
-          ) : null}
-          {item(ArrowUp, tr('block.moveUp'), act((b) => moveBlocks(editor, b, -1)), { kbd: 'Ctrl+Shift+↑' })}
-          {item(ArrowDown, tr('block.moveDown'), act((b) => moveBlocks(editor, b, 1)), { kbd: 'Ctrl+Shift+↓' })}
-          <div className="block-menu-sep" />
-          {item(Trash2, tr('block.delete'), act((b) => deleteBlocks(editor, b)), { kbd: 'Supr', danger: true })}
-        </div>
+      ) : null}
+      {menu && wrapRef.current ? (
+        <BlockMenu
+          editor={editor}
+          targets={targets}
+          top={menu.top + 26}
+          left={menu.left + 24}
+          wrap={wrapRef.current}
+          notePath={notePath}
+          pages={pages}
+          onMoveTo={onMoveTo}
+          onComment={onComment}
+          onClose={closeMenu}
+          tr={tr}
+        />
       ) : null}
     </>
-  )
-}
-
-/** ¿Admite el bloque un `^id` (texto, listas, cajas, código)? */
-function canHoldId(block: BlockRef): boolean {
-  const name = block.node.type.name
-  if (name === 'codeBlock' || name === 'listItem' || name === 'taskItem' || name === 'callout' || name === 'blockquote') return true
-  return block.node.isTextblock
-}
-
-/** «Mover a»: buscar una página y mandar ahí los bloques. */
-function MoveToPicker({ pages, onPick, tr }: { pages: readonly string[]; onPick: (path: string) => void; tr: Props['tr'] }) {
-  const [query, setQuery] = useState('')
-  const [sel, setSel] = useState(0)
-  const hits = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const list = q ? pages.filter((p) => p.toLowerCase().includes(q)) : pages
-    return list.slice(0, 8)
-  }, [pages, query])
-  useEffect(() => setSel(0), [query])
-  return (
-    <div className="block-menu-sub block-menu-pick">
-      <input
-        autoFocus
-        className="block-menu-input"
-        placeholder={tr('block.moveToSearch')}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault()
-            setSel((i) => (hits.length ? (i + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length : 0))
-          } else if (e.key === 'Enter' && hits[sel]) {
-            e.preventDefault()
-            onPick(hits[sel])
-          }
-        }}
-      />
-      {hits.map((p, i) => (
-        <button key={p} role="menuitem" className={i === sel ? 'is-active' : undefined} onMouseEnter={() => setSel(i)} onClick={() => onPick(p)}>
-          <span className="block-menu-icon">
-            <FileText size={14} />
-          </span>
-          <span className="block-menu-page">
-            {noteName(p)}
-            {p.includes('/') ? <small>{p.slice(0, p.lastIndexOf('/'))}</small> : null}
-          </span>
-        </button>
-      ))}
-      {hits.length === 0 ? <div className="block-menu-empty">{tr('block.moveToNone')}</div> : null}
-    </div>
-  )
-}
-
-/** «Comentar»: el comentario se guarda en el bloque como `%%texto%%` (no se ve al leer). */
-function CommentBox({ onSave, tr }: { onSave: (text: string) => void; tr: Props['tr'] }) {
-  const [text, setText] = useState('')
-  return (
-    <div className="block-menu-sub block-menu-comment">
-      <textarea
-        autoFocus
-        className="block-menu-input"
-        rows={2}
-        placeholder={tr('block.commentPlaceholder')}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            if (text.trim()) onSave(text)
-          }
-        }}
-      />
-      <button type="button" className="btn-primary btn-small" disabled={!text.trim()} onClick={() => onSave(text)}>
-        {tr('block.commentSave')}
-      </button>
-    </div>
   )
 }

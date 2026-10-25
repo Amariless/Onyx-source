@@ -2,7 +2,7 @@
 import { Editor } from '@tiptap/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseMarkdown, serializeMarkdown, type OnyxDoc } from '@onyx/format'
-import { addComment, ensureBlockId, findAnchor, isMediaLine } from './blockLinks'
+import { addComment, commentThreads, ensureBlockId, findAnchor, isMediaLine, removeComment } from './blockLinks'
 import { blockAt } from './blocks'
 import { editorExtensions } from './editorExtensions'
 
@@ -49,6 +49,23 @@ describe('enlaces a bloques y comentarios', () => {
     const ed = open('Texto ^abc\n')
     addComment(ed, blockWith(ed, 'Texto'), 'revisar esto')
     expect(md(ed)).toBe('Texto %%revisar esto%% ^abc\n')
+  })
+
+  it('los comentarios se listan por bloque y se borran sin dejar espacios', () => {
+    const ed = open('Uno %%a%% y %%b%%\n\n- Dos %%c%%\n\n```js\nlet x\n```\n')
+    addComment(ed, blockAt(ed.state, ed.state.doc.content.size - 3)!, 'mira "esto"')
+    const threads = commentThreads(ed.state.doc)
+    expect(threads.map((t) => [t.block.node.type.name, t.comments.map((c) => c.text)])).toEqual([
+      ['paragraph', ['a', 'b']],
+      ['listItem', ['c']],
+      ['codeBlock', ["mira 'esto'"]],
+    ])
+    expect(md(ed)).toContain('```js comment="mira \'esto\'"\n')
+    removeComment(ed, threads[0].block, threads[0].comments[1])
+    // las posiciones cambian al borrar: se vuelven a leer
+    const code = commentThreads(ed.state.doc)[2]
+    removeComment(ed, code.block, code.comments[0])
+    expect(md(ed)).toBe('Uno %%a%% y\n\n- Dos %%c%%\n\n```js\nlet x\n```\n')
   })
 
   it('una línea con solo una imagen o un PDF es un bloque de medio', () => {

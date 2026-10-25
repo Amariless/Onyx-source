@@ -484,6 +484,46 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   GitHub muestra sin sincronizar, sincronizado, cambios sin subir o cambios
   por traer (con número). Volver a pulsar el grafo vuelve a la página.
 
+## Octava ronda: comentarios en el margen, menú tipo Notion y cajas más finas (2026-10-24)
+
+- **Comentarios**: con el ratón en la mitad derecha de un bloque sale, a su
+  derecha, el botón de comentar (en la izquierda sigue el asa + ⋮⋮). Los
+  bloques con comentarios llevan una burbuja con cuántos tienen en el margen
+  derecho; un clic los lista, deja borrarlos y añadir otro. En el archivo
+  siguen siendo `%%texto%%` de Obsidian (en una caja de código,
+  `comment="…"` en su línea de apertura).
+- **Menú ⋮⋮** como el de Notion: buscador de acciones, el tipo de bloque de
+  cabecera, grupos con su atajo y submenús (convertir en, color, mover a)
+  que se abren al lado al pasar el ratón; flechas, Intro y → lo recorren.
+- **Colores**: cada «A» va en su color (una regla más específica las
+  pintaba todas igual) y se pueden añadir colores propios con la rueda
+  (se guardan en este equipo; clic derecho quita uno).
+- **Cajas de código**: barra horizontal propia, fina, que solo se ve con el
+  ratón encima, al escribir o con la caja elegida (la nativa de WebKit a
+  veces no se pintaba hasta tocar la caja); los bordes se difuminan cuando
+  queda código oculto. Más aire a los lados (también al final del scroll) y
+  las asas de tamaño van sobre el borde, no encima del código. Pueden ser
+  más estrechas que la página, con imán al ancho normal; el tope deja a la
+  derecha sitio para los comentarios y el índice (`--wide-gutter`). El asa
+  + ⋮⋮ sigue a la caja cuando se ensancha.
+- **Imágenes**: solas en su línea pueden agrandarse más allá de la columna,
+  como el código. El recorte de una imagen sin ancho guardado la dejaba sin
+  tamaño (el marco no tenía de dónde medirse); ahora mide lo que el trozo
+  en la imagen original. Tras recortar, el foco vuelve al editor y Ctrl+Z
+  lo deshace (y Ctrl+Z con el foco fuera del texto también deshace).
+- **Scroll suave**: el zoom con Ctrl+rueda tenía un oyente de la rueda en
+  toda la ventana que obligaba a desplazar en el hilo principal (a
+  saltos); ahora solo se pone con Ctrl pulsado. En Linux se activa además
+  el desplazamiento suave de WebKitGTK, y el índice lee la sección visible
+  una vez por fotograma. Las líneas del índice ya no se aprietan.
+- **Archivos**: se arrastran tal cual a la página (en su propia línea si es
+  un medio); clic derecho abre un menú pequeño con insertar, abrir,
+  renombrar, ver detalles y papelera.
+- **Renombrar** (menú ⋯ o F2): en la propia ruta de la barra superior, con
+  el campo resaltado, en vez de en la barra lateral, lejos del botón.
+- **Proyecto**: cambiarle el nombre renombra también su carpeta (se cierra,
+  se mueve con su caché y se vuelve a abrir en la ruta nueva).
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

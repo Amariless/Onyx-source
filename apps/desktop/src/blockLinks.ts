@@ -1,12 +1,14 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import type { BlockRef } from './blocks'
+import type { EditorState } from '@tiptap/pm/state'
+import { blockAt, type BlockRef } from './blocks'
 
 /**
  * Enlaces a un bloque concreto y comentarios, en el formato de Obsidian:
  * `texto ^id` marca el bloque (se enlaza con `[[Nota#^id]]`) y `%%texto%%`
  * es un comentario que no se ve al leer. Las cajas de código, que no pueden
- * llevar `^id` dentro, lo guardan en su línea de apertura (`id=…`).
+ * llevar ni lo uno ni lo otro dentro, los guardan en su línea de apertura
+ * (`id=…`, `comment="…"`).
  */
 
 const MEDIA_NODES = new Set(['image', 'wikiEmbed'])
@@ -75,9 +77,17 @@ export function ensureBlockId(editor: Editor, block: BlockRef): string | null {
   return id
 }
 
+const CODE_COMMENT = /(?:^|\s)comment="([^"]*)"/g
+
 /** Añade un comentario (`%%texto%%`) al final del bloque. */
 export function addComment(editor: Editor, block: BlockRef, text: string): boolean {
   const clean = text.replace(/%%/g, '%').trim()
+  if (clean && block.node.type.name === 'codeBlock') {
+    const meta = String(block.node.attrs.meta ?? '').trim()
+    const entry = `comment="${clean.replace(/\s*\n\s*/g, ' ').replaceAll('"', "'")}"`
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(block.pos, undefined, { ...block.node.attrs, meta: `${meta} ${entry}`.trim() }))
+    return true
+  }
   const target = textTarget(block)
   const raw = editor.schema.nodes.rawInline
   if (!clean || !target || !raw) return false
@@ -92,6 +102,60 @@ export function addComment(editor: Editor, block: BlockRef, text: string): boole
   const node = raw.create({ kind: 'comment', source: `%%${clean}%%`, display: '' })
   const parts = [...(before && !/\s/.test(before) ? [schema.text(' ')] : []), node, ...(end < lineEnd ? [schema.text(' ')] : [])]
   editor.view.dispatch(editor.state.tr.insert(end, parts))
+  return true
+}
+
+export interface BlockComment {
+  text: string
+  /** Posición del `%%…%%` o, en una caja de código, su número en la línea de apertura */
+  at: number
+}
+
+/** Comentarios de un bloque. */
+export interface CommentThread {
+  block: BlockRef
+  comments: BlockComment[]
+}
+
+/** Todos los comentarios de la nota, por bloque (en orden). */
+export function commentThreads(doc: PMNode): CommentThread[] {
+  const threads = new Map<number, CommentThread>()
+  const add = (block: BlockRef, comment: BlockComment) => {
+    const thread = threads.get(block.pos) ?? { block, comments: [] }
+    thread.comments.push(comment)
+    threads.set(block.pos, thread)
+  }
+  const state = { doc } as EditorState
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'codeBlock') {
+      let i = 0
+      for (const m of String(node.attrs.meta ?? '').matchAll(CODE_COMMENT)) add(blockAt(state, pos + 1) ?? { node, pos }, { text: m[1], at: i++ })
+      return false
+    }
+    if (node.type.name === 'rawInline' && node.attrs.kind === 'comment') {
+      const block = blockAt(state, pos)
+      if (block) add(block, { text: String(node.attrs.source).replace(/^%%|%%$/g, '').trim(), at: pos })
+    }
+    return true
+  })
+  return [...threads.values()]
+}
+
+/** Borra un comentario (y el espacio que lo separaba del texto). */
+export function removeComment(editor: Editor, block: BlockRef, comment: BlockComment): boolean {
+  const { state } = editor
+  if (block.node.type.name === 'codeBlock') {
+    let i = 0
+    const meta = String(block.node.attrs.meta ?? '')
+      .replace(CODE_COMMENT, (m) => (i++ === comment.at ? '' : m))
+      .trim()
+    editor.view.dispatch(state.tr.setNodeMarkup(block.pos, undefined, { ...block.node.attrs, meta: meta || null }))
+    return true
+  }
+  const node = state.doc.nodeAt(comment.at)
+  if (node?.type.name !== 'rawInline' || node.attrs.kind !== 'comment') return false
+  const from = state.doc.textBetween(Math.max(0, comment.at - 1), comment.at, '', '') === ' ' ? comment.at - 1 : comment.at
+  editor.view.dispatch(state.tr.delete(from, comment.at + node.nodeSize))
   return true
 }
 

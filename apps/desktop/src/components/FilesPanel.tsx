@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ChevronDown,
   ChevronRight,
@@ -9,6 +10,7 @@ import {
   FileText,
   FileVideo,
   Image as ImageIcon,
+  Info,
   Pencil,
   Search,
   Trash2,
@@ -23,6 +25,9 @@ import type { ConfirmRequest } from './ConfirmDialog'
 
 type Kind = 'all' | 'images' | 'audio' | 'video' | 'docs' | 'otros'
 type Mode = 'page' | 'all' | 'tree'
+
+/** Tipo de los datos al arrastrar un archivo del panel a una página (lleva su ruta). */
+export const FILE_DRAG_TYPE = 'application/x-onyx-file'
 
 const KIND_ICON: Record<string, typeof File> = { images: ImageIcon, audio: FileAudio, video: FileVideo, docs: FileText, otros: File }
 
@@ -66,7 +71,25 @@ export function FilesPanel(props: Props) {
   const [mode, setMode] = useState<Mode>('page')
   const [kind, setKind] = useState<Kind>('all')
   const [query, setQuery] = useState('')
-  const [preview, setPreview] = useState<AssetUsage | null>(null)
+  const [preview, setPreview] = useState<{ asset: AssetUsage; renaming?: boolean } | null>(null)
+  /** Menú pequeño del clic derecho sobre un archivo */
+  const [ctx, setCtx] = useState<{ asset: AssetUsage; x: number; y: number } | null>(null)
+
+  useEffect(() => {
+    if (!ctx) return
+    const close = (e: Event) => {
+      if (!(e.target as HTMLElement).closest?.('.files-ctx')) setCtx(null)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setCtx(null)
+    window.addEventListener('pointerdown', close, true)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('pointerdown', close, true)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', key)
+    }
+  }, [ctx])
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
 
@@ -114,8 +137,21 @@ export function FilesPanel(props: Props) {
         type="button"
         className="file-row"
         style={{ paddingLeft: 8 + depth * 14 }}
-        onClick={() => setPreview(a)}
-        title={a.path}
+        onClick={() => setPreview({ asset: a })}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setCtx({ asset: a, x: e.clientX, y: e.clientY })
+        }}
+        // se arrastra tal cual a la página abierta para insertarlo
+        draggable={!!onInsert}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'copy'
+          e.dataTransfer.setData(FILE_DRAG_TYPE, a.path)
+          e.dataTransfer.setData('text/plain', a.name)
+          const thumb = e.currentTarget.querySelector('.file-thumb') as HTMLElement | null
+          if (thumb) e.dataTransfer.setDragImage(thumb, 16, 16)
+        }}
+        title={`${a.path}\n${tr(onInsert ? 'files.dragHint' : 'files.ctxHint')}`}
       >
         <span className="file-thumb">
           {a.kind === 'images' ? <img src={vaultFileUrl(a.path)} alt="" loading="lazy" /> : <Icon size={18} />}
@@ -262,14 +298,59 @@ export function FilesPanel(props: Props) {
         ) : null}
       </div>
 
+      {ctx
+        ? createPortal(
+            <div className="context-menu files-ctx" style={{ left: Math.min(ctx.x, window.innerWidth - 230), top: Math.min(ctx.y, window.innerHeight - 200) }} role="menu">
+              {onInsert ? (
+                <button role="menuitem" onClick={() => {
+                  setCtx(null)
+                  onInsert(ctx.asset.path)
+                }}>
+                  <CornerDownLeft size={15} /> {tr('files.insert')}
+                </button>
+              ) : null}
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setCtx(null)
+                  if (/\.pdf$/i.test(ctx.asset.path)) onOpenPage(ctx.asset.path)
+                  else void api.openVaultFile(ctx.asset.path).catch((e) => setError(errorText(lang, e)))
+                }}
+              >
+                <ExternalLink size={15} /> {tr('files.open')}
+              </button>
+              <button role="menuitem" onClick={() => {
+                  setCtx(null)
+                  setPreview({ asset: ctx.asset, renaming: true })
+                }}>
+                <Pencil size={15} /> {tr('menu.rename')}
+              </button>
+              <button role="menuitem" onClick={() => {
+                  setCtx(null)
+                  setPreview({ asset: ctx.asset })
+                }}>
+                <Info size={15} /> {tr('files.details')}
+              </button>
+              <div className="context-sep" />
+              <button role="menuitem" className="is-danger" onClick={() => {
+                  setCtx(null)
+                  trash(ctx.asset)
+                }}>
+                <Trash2 size={15} /> {tr('assets.trash')}
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
       {preview ? (
         <FilePreview
-          asset={preview}
+          asset={preview.asset}
+          startRenaming={preview.renaming}
           onClose={() => setPreview(null)}
           onInsert={
             onInsert
               ? () => {
-                  onInsert(preview.path)
+                  onInsert(preview.asset.path)
                   setPreview(null)
                 }
               : null
@@ -283,7 +364,7 @@ export function FilesPanel(props: Props) {
             await onChanged()
           }}
           beforeChange={beforeChange}
-          onTrash={() => trash(preview)}
+          onTrash={() => trash(preview.asset)}
           lang={lang}
           tr={tr}
         />
@@ -294,6 +375,8 @@ export function FilesPanel(props: Props) {
 
 function FilePreview(props: {
   asset: AssetUsage
+  /** Abrir ya con el nombre para cambiarlo (desde el clic derecho) */
+  startRenaming?: boolean
   onClose: () => void
   onInsert: (() => void) | null
   onOpenPage: (path: string) => void
@@ -304,7 +387,7 @@ function FilePreview(props: {
   tr: Props['tr']
 }) {
   const { asset: a, onClose, onInsert, onOpenPage, onRenamed, beforeChange, onTrash, lang, tr } = props
-  const [renaming, setRenaming] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(props.startRenaming ? a.name.replace(/\.[^.]+$/, '') : null)
   const [msg, setMsg] = useState<string | null>(null)
   const url = vaultFileUrl(a.path)
   const rename = async (name: string) => {

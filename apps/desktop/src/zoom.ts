@@ -72,7 +72,21 @@ export function useZoom(onChange: (which: 'page' | 'sidebar', value: number) => 
       e.preventDefault()
       change(e.deltaY < 0 ? 1 : -1, !!(e.target as HTMLElement).closest?.('.sidebar-slot'))
     }
+    // Un oyente de la rueda que puede cancelarla obliga al webview a desplazar
+    // la página en el hilo principal (va a saltos): solo se pone con Ctrl pulsado.
+    let armed = false
+    const arm = (on: boolean) => {
+      if (on === armed) return
+      armed = on
+      if (on) window.addEventListener('wheel', wheel, { passive: false })
+      else window.removeEventListener('wheel', wheel)
+    }
+    const release = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') arm(false)
+    }
+    const disarm = () => arm(false)
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Meta') arm(true)
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       const dir = e.key === '+' || e.key === '=' ? 1 : e.key === '-' || e.key === '_' ? -1 : e.key === '0' ? 0 : null
       if (dir === null) return
@@ -80,12 +94,15 @@ export function useZoom(onChange: (which: 'page' | 'sidebar', value: number) => 
       change(dir, overSidebar.current)
     }
     window.addEventListener('pointermove', move, { passive: true })
-    window.addEventListener('wheel', wheel, { passive: false })
     window.addEventListener('keydown', key, true)
+    window.addEventListener('keyup', release, true)
+    window.addEventListener('blur', disarm)
     return () => {
       window.removeEventListener('pointermove', move)
-      window.removeEventListener('wheel', wheel)
       window.removeEventListener('keydown', key, true)
+      window.removeEventListener('keyup', release, true)
+      window.removeEventListener('blur', disarm)
+      arm(false)
     }
   }, [change])
 

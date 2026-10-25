@@ -44,7 +44,13 @@ export function PageOutline({ editor, tr }: { editor: Editor; tr: (key: I18nKey)
   useEffect(() => {
     const scroller = (editor.view.dom as HTMLElement).closest('.editor-content')
     if (!scroller || items.length < 2) return
+    // una lectura por fotograma: medir en cada evento de scroll lo traba
+    let frame = 0
     const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    const measure = () => {
+      frame = 0
       const top = scroller.getBoundingClientRect().top + 80
       let current: number | null = null
       for (const h of items) {
@@ -53,9 +59,12 @@ export function PageOutline({ editor, tr }: { editor: Editor; tr: (key: I18nKey)
       }
       setActive(current ?? items[0].pos)
     }
-    onScroll()
+    measure()
     scroller.addEventListener('scroll', onScroll, { passive: true })
-    return () => scroller.removeEventListener('scroll', onScroll)
+    return () => {
+      cancelAnimationFrame(frame)
+      scroller.removeEventListener('scroll', onScroll)
+    }
   }, [editor, items])
 
   if (items.length < 2) return null

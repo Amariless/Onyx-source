@@ -406,6 +406,10 @@ mockIPC(
         case 'close_vault':
           vaultOpen.root = null
           return null
+        case 'rename_vault':
+          // el simulado no mueve nada: solo cuenta la ruta nueva
+          ;(window as unknown as { __onyxRenamedVault: unknown }).__onyxRenamedVault = { from: a.root, name: a.name }
+          return { root: vaultOpen.root ?? a.root }
         case 'list_vaults': {
           const project = (files.has('_onyx/config.json') ? JSON.parse(files.get('_onyx/config.json')!) : {}).project ?? {}
           const all = [
