@@ -149,6 +149,33 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
     }
   }, [wrapRef, locate, menu, editor, marquee])
 
+  // Mientras se ensancha o estrecha el bloque (caja de código, imagen), el
+  // asa y el botón de comentar lo siguen: no hay ratón que los recoloque
+  const hoverPos = hover?.pos
+  const hoverSide = hover?.side
+  useEffect(() => {
+    if (!editor || hoverPos === undefined || !hoverSide) return
+    const el = blockBox(editor.view, hoverPos)
+    if (!el) return
+    let frame = 0
+    const follow = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const node = editor.state.doc.nodeAt(hoverPos)
+        const at = node ? place({ pos: hoverPos, node }, hoverSide) : null
+        if (!at) return
+        setHover((h) => (h && h.pos === hoverPos ? at : h))
+        setMenu((m) => (m && m.pos === hoverPos ? at : m))
+      })
+    }
+    const ro = new ResizeObserver(follow)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [editor, hoverPos, hoverSide, place])
+
   // Al soltar, ProseMirror mueve el bloque y el asa se desmonta antes de su
   // `dragend`: el fin del arrastre se escucha en la ventana para que vuelva.
   useEffect(() => {

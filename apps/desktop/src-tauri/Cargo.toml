@@ -34,6 +34,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
 
 # PDF sin diálogo: las mismas versiones que usa Tauri en Linux
 [target.'cfg(target_os = "linux")'.dependencies]

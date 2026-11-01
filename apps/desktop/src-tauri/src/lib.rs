@@ -552,10 +552,30 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
     })
 }
 
+/// El índice es caché desechable: si está dañado (un corte de luz a mitad
+/// de escritura), se borra y se rehace desde las notas en vez de dejar el
+/// proyecto sin abrir.
+fn open_index(db: &std::path::Path) -> Result<SearchIndex> {
+    SearchIndex::open(db).or_else(|err| {
+        eprintln!("onyx: índice dañado, se rehace: {err:#}");
+        fresh_index(db)
+    })
+}
+
+fn fresh_index(db: &std::path::Path) -> Result<SearchIndex> {
+    for ext in ["", "-wal", "-shm"] {
+        let mut p = db.as_os_str().to_owned();
+        p.push(ext);
+        let _ = fs::remove_file(PathBuf::from(p));
+    }
+    SearchIndex::open(db)
+}
+
 fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultInfo> {
     let vault = Vault::open(root)?;
     let data = vault_data_dir(app, vault.root())?;
-    let index = SearchIndex::open(&data.join("search.db"))?;
+    let db_path = data.join("search.db");
+    let index = open_index(&db_path)?;
     let session = Arc::new(Session {
         index: Mutex::new(index),
         history: History::new(data.join("history")),
@@ -595,14 +615,24 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
                 ))
             })
             .collect();
-        let result = session.index.lock().unwrap().sync(&on_disk, |p| {
+        let load = |p: &str| {
             let note = session.vault.read_note(p).ok()?;
             let facts: NoteFacts = facts::extract(&note.body, &note.frontmatter);
             Some((note_title(p), plain_text(&note.body), facts))
-        });
-        if let Err(e) = result {
-            eprintln!("onyx: error indexando: {e:#}");
+        };
+        let mut index = session.index.lock().unwrap();
+        if let Err(e) = index.sync(&on_disk, load) {
+            // dañado por dentro: se rehace desde cero (es solo caché)
+            eprintln!("onyx: error indexando, se rehace el índice: {e:#}");
+            match fresh_index(&db_path).and_then(|fresh| {
+                fresh.sync(&on_disk, load)?;
+                Ok(fresh)
+            }) {
+                Ok(fresh) => *index = fresh,
+                Err(e) => eprintln!("onyx: no se pudo rehacer el índice: {e:#}"),
+            }
         }
+        drop(index);
         session
             .index_ready
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1700,22 +1730,51 @@ async fn css_snippets(state: State<'_, AppState>) -> CmdResult<Vec<CssSnippet>> 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
-    // actualizaciones y reinicio: solo escritorio (en el móvil, la tienda)
+    let builder = tauri::Builder::default();
+    // Escritorio: una sola ventana de Onyx (abrirlo otra vez trae la que hay:
+    // dos procesos escribiendo el mismo proyecto acabarían pisándose), su
+    // tamaño y posición se recuerdan, y se actualiza solo (en el móvil, la tienda)
     #[cfg(desktop)]
     let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE
+                        - tauri_plugin_window_state::StateFlags::DECORATIONS,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
+    #[cfg(mobile)]
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
     builder
         .manage(AppState::default())
         .manage(ai::AiRuns::default())
         .setup(|app| {
             let handle = app.handle().clone();
             // tamaño inicial: el de la configuración, sin pasarse de la pantalla
+            // (solo la primera vez: luego, el que tenía al cerrarse)
             #[cfg(desktop)]
-            if let Some(w) = app.get_webview_window("main") {
+            let first_run = handle
+                .path()
+                .app_config_dir()
+                .map(|d| !d.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists())
+                .unwrap_or(true);
+            #[cfg(desktop)]
+            if let Some(w) = app.get_webview_window("main").filter(|_| first_run) {
                 if let Ok(Some(m)) = w.current_monitor() {
                     let screen = m.size().to_logical::<f64>(m.scale_factor());
                     let width = 1440f64.min(screen.width * 0.92);

@@ -70,6 +70,17 @@ function blockBackground(node: PMNode): ColorName | null {
   return name ?? null
 }
 
+function backgroundDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    const bg = blockBackground(node)
+    if (bg) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `block-bg tbg-${bg}` }))
+    return false
+  })
+  return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
+}
+
 /**
  * Un bloque con todo su texto del mismo fondo se pinta entero (como el
  * «color de fondo» de bloque de Notion); en el archivo sigue siendo el
@@ -81,16 +92,14 @@ export const BlockBackground = Extension.create({
     return [
       new Plugin({
         key: new PluginKey('onyxBlockBackground'),
+        // solo se recalcula al cambiar el texto (no al mover el cursor)
+        state: {
+          init: (_, state) => backgroundDecorations(state.doc),
+          apply: (tr, old) => (tr.docChanged ? backgroundDecorations(tr.doc) : old),
+        },
         props: {
           decorations(state) {
-            const decos: Decoration[] = []
-            state.doc.descendants((node, pos) => {
-              if (!node.isTextblock) return true
-              const bg = blockBackground(node)
-              if (bg) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: `block-bg tbg-${bg}` }))
-              return false
-            })
-            return decos.length ? DecorationSet.create(state.doc, decos) : null
+            return this.getState(state)
           },
         },
       }),

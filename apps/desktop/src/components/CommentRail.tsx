@@ -72,12 +72,18 @@ export function CommentRail({ editor, compose, onComposeDone, tr }: Props) {
     const ro = new ResizeObserver(() => measure())
     ro.observe(box)
     ro.observe(editor.view.dom)
+    // las cajas ensanchadas se salen de la columna sin cambiar su tamaño:
+    // se vigila también cada bloque con comentarios
+    for (const t of threads) {
+      const el = blockBox(editor.view, t.block.pos)
+      if (el) ro.observe(el)
+    }
     window.addEventListener('resize', measure)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [measure, editor])
+  }, [measure, editor, threads])
 
   // clic fuera o Esc cierra
   useEffect(() => {

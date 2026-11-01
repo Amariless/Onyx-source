@@ -41,6 +41,8 @@ import { PageOutline } from './PageOutline'
 import { CommentRail } from './CommentRail'
 import { FILE_DRAG_TYPE } from './FilesPanel'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
+import { FindBar } from './FindBar'
+import { TableControls } from './TableControls'
 import { findAnchor } from '../blockLinks'
 import { deleteBlocks, type BlockRef } from '../blocks'
 import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
@@ -242,6 +244,9 @@ export function NoteEditor(props: Props) {
   /** Bloque al que se va a comentar (lo abre el margen de comentarios) */
   const [composeAt, setComposeAt] = useState<number | null>(null)
   const composeDone = useCallback(() => setComposeAt(null), [])
+  /** Barra de buscar en la nota (Ctrl+F; Ctrl+H con reemplazar) */
+  const [find, setFindBar] = useState<{ replace: boolean; initial: string; seq: number } | null>(null)
+  const closeFindBar = useCallback(() => setFindBar(null), [])
 
   /** URL recién pegada en una línea vacía: menú enlace / marcador / incrustar */
   const [pastedLink, setPastedLink] = useState<PastedLink | null>(null)
@@ -590,6 +595,7 @@ export function NoteEditor(props: Props) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [editor])
+
 
   useEffect(() => {
     editorRef.current = editor
@@ -981,6 +987,25 @@ export function NoteEditor(props: Props) {
   )
 
   const kanban = isKanban(frontmatter) && !asMarkdown && kanbanBody !== null
+
+  // Ctrl+F busca en la nota (con lo seleccionado); Ctrl+H, también reemplaza
+  useEffect(() => {
+    if (!editor || kanban) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      const key = e.key.toLowerCase()
+      if (key !== 'f' && key !== 'h') return
+      e.preventDefault()
+      const { from, to } = editor.state.selection
+      const picked = editor.state.doc.textBetween(from, to, ' ')
+      const initial = picked.length <= 200 && !picked.includes('\n') ? picked : ''
+      setFindBar((f) => ({ replace: key === 'h' || !!f?.replace, initial, seq: (f?.seq ?? 0) + 1 }))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editor, kanban])
+  useEffect(() => setFindBar(null), [path])
+
   const hasProps = Object.keys(frontmatter).some((k) => !HIDDEN_PROPS.has(k))
   const pageIcon = useMemo<PageIconData | null>(() => {
     const icon = frontmatter.icon
@@ -1182,6 +1207,10 @@ export function NoteEditor(props: Props) {
           />
         )}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
+        {editor && ready && !kanban ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
+        {editor && find && !kanban ? (
+          <FindBar editor={editor} replace={find.replace} initial={find.initial} seq={find.seq} onClose={closeFindBar} tr={tr} />
+        ) : null}
         <LinkHoverPreview wrapRef={wrapRef} />
         {pastedLink && editor ? (
           <PasteLinkMenu editor={editor} link={pastedLink} onClose={closePastedLink} tr={tr} />

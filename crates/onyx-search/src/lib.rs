@@ -13,7 +13,7 @@ use std::path::Path;
 use ts_rs::TS;
 
 /// Versión del esquema: si cambia, el índice se reconstruye desde cero.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// Marcadores del fragmento coincidente en los snippets. Son caracteres de
 /// uso privado de Unicode: la UI los convierte en <mark> sin interpretar
@@ -57,7 +57,7 @@ impl SearchIndex {
             conn.execute_batch(
                 "DROP TABLE IF EXISTS notes_fts; DROP TABLE IF EXISTS notes_meta;
                  DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS tasks;
-                 DROP TABLE IF EXISTS props;",
+                 DROP TABLE IF EXISTS props; DROP TABLE IF EXISTS fts_rows;",
             )?;
         }
         conn.execute_batch(
@@ -66,6 +66,12 @@ impl SearchIndex {
                 title,
                 body,
                 tokenize = 'unicode61 remove_diacritics 2'
+            );
+            -- fila de notes_fts de cada nota: su `path` no está indexado y
+            -- borrarla por ruta recorrería la tabla entera en cada nota
+            CREATE TABLE IF NOT EXISTS fts_rows (
+                path TEXT PRIMARY KEY,
+                id INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS notes_meta (
                 path TEXT PRIMARY KEY,
@@ -467,8 +473,19 @@ pub struct TagCount {
     pub count: i64,
 }
 
+fn delete_fts(tx: &rusqlite::Transaction, path: &str) -> Result<()> {
+    tx.prepare_cached(
+        "DELETE FROM notes_fts WHERE rowid = (SELECT id FROM fts_rows WHERE path = ?1)",
+    )?
+    .execute(params![path])?;
+    tx.prepare_cached("DELETE FROM fts_rows WHERE path = ?1")?
+        .execute(params![path])?;
+    Ok(())
+}
+
 fn delete_note(tx: &rusqlite::Transaction, path: &str) -> Result<()> {
-    for table in ["notes_fts", "notes_meta", "tags", "tasks", "props"] {
+    delete_fts(tx, path)?;
+    for table in ["notes_meta", "tags", "tasks", "props"] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE path = ?1"),
             params![path],
@@ -485,17 +502,17 @@ fn write_note(
     body: &str,
     facts: &NoteFacts,
 ) -> Result<()> {
-    for table in ["notes_fts", "tags", "tasks", "props"] {
-        tx.execute(
-            &format!("DELETE FROM {table} WHERE path = ?1"),
-            params![path],
-        )?;
+    delete_fts(tx, path)?;
+    for table in ["tags", "tasks", "props"] {
+        tx.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?
+            .execute(params![path])?;
     }
-    tx.execute("DELETE FROM links WHERE src = ?1", params![path])?;
-    tx.execute(
-        "INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)",
-        params![path, title, body],
-    )?;
+    tx.prepare_cached("DELETE FROM links WHERE src = ?1")?
+        .execute(params![path])?;
+    tx.prepare_cached("INSERT INTO notes_fts (path, title, body) VALUES (?1, ?2, ?3)")?
+        .execute(params![path, title, body])?;
+    tx.prepare_cached("INSERT INTO fts_rows (path, id) VALUES (?1, last_insert_rowid())")?
+        .execute(params![path])?;
     let fields: Vec<(&str, &str, u32)> = facts
         .fields
         .iter()
@@ -597,6 +614,29 @@ mod tests {
             hits[1].snippet.contains(MATCH_START),
             "el snippet marca la coincidencia"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn un_indice_danado_no_se_da_por_bueno() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = dir.path().join("search.db");
+        std::fs::write(&db, b"esto no es una base de datos SQLite, es basura")?;
+        assert!(SearchIndex::open(&db).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn reindexar_reemplaza_la_nota_y_borrar_la_quita() -> Result<()> {
+        let t = index()?;
+        t.idx.update_note("a.md", "Uno", "manzana", &F, S)?;
+        t.idx.update_note("b.md", "Dos", "manzana", &F, S)?;
+        t.idx.update_note("a.md", "Uno", "pera", &F, S)?;
+        assert_eq!(t.idx.search("manzana", 10)?.len(), 1);
+        assert_eq!(t.idx.search("pera", 10)?.len(), 1);
+        t.idx.remove_note("a.md")?;
+        assert_eq!(t.idx.search("pera", 10)?.len(), 0);
+        assert_eq!(t.idx.search("manzana", 10)?[0].path, "b.md");
         Ok(())
     }
 

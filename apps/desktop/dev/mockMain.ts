@@ -24,6 +24,11 @@ const files = new Map<string, string>()
 for (const [p, content] of Object.entries(fixtures)) files.set(p.split('/').pop()!, content)
 files.set('Otra nota.md', '# Otra nota\n\nEnlazada desde [[obsidian-completa]]. Hablando del Proyecto Onyx sin enlazarlo.\n\nUna frase clave para citar. ^clave\n')
 files.set('Carpeta/Sub nota.md', 'Una subnota.\n')
+// ?bulk=5000: un proyecto grande, para ver cómo aguanta la interfaz
+const bulk = Number(new URLSearchParams(location.search).get('bulk') ?? 0)
+for (let i = 0; i < bulk; i++) {
+  files.set(`Masa ${i % 40}/Nota ${i}.md`, `# Nota ${i}\n\nCon [[Nota ${(i + 1) % bulk}]] y #masa${i % 9}.\n`)
+}
 files.set(
   'Proyecto Onyx.md',
   [

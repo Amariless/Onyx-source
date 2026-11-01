@@ -596,7 +596,7 @@ impl Vault {
             let result = new_path
                 .parent()
                 .map_or(Ok(()), fs::create_dir_all)
-                .and_then(|_| fs::rename(self.root.join(old), &new_path));
+                .and_then(|_| rename_retrying(&self.root.join(old), &new_path));
             if let Err(e) = result {
                 undo_moves(&moved_done);
                 clean_tmps();
@@ -608,7 +608,7 @@ impl Vault {
         // 4. Confirmar cada nota; si algo falla, deshacer todo lo hecho
         let mut done: Vec<&Change> = Vec::new();
         for c in &plan {
-            if let Err(e) = fs::rename(tmp_of(c), self.root.join(&c.location)) {
+            if let Err(e) = rename_retrying(&tmp_of(c), &self.root.join(&c.location)) {
                 for d in &done {
                     let _ = atomic_write(&self.root.join(&d.location), &d.original);
                 }
@@ -732,9 +732,36 @@ pub fn atomic_write_bytes(path: &Path, content: &[u8]) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let tmp = tmp_path(path);
-    fs::write(&tmp, content)?;
-    fs::rename(&tmp, path)?;
+    let written = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, content)?;
+        // a disco antes de renombrar: un apagón no deja la nota vacía
+        file.sync_all()
+    })()
+    .and_then(|_| rename_retrying(&tmp, path));
+    if let Err(err) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(err.into());
+    }
     Ok(())
+}
+
+/// En Windows, renombrar sobre un archivo que otro programa tiene abierto un
+/// instante (antivirus, indexador, OneDrive, Obsidian) falla con «acceso
+/// denegado»: se reintenta unas veces antes de rendirse.
+fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last = None;
+    for wait in [0u64, 20, 60, 150, 400] {
+        if wait > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("no se pudo renombrar")))
 }
 
 fn tmp_path(path: &Path) -> PathBuf {

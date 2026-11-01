@@ -524,6 +524,28 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Proyecto**: cambiarle el nombre renombra también su carpeta (se cierra,
   se mueve con su caché y se vuelve a abrir en la ruta nueva).
 
+## Novena ronda: revisión para la 1.0 (2026-11-01)
+
+Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
+
+- **Índice**: `notes_fts` no indexa `path`, así que borrar la versión
+  anterior de una nota recorría la tabla entera (indexar era cuadrático: 7,6 s
+  con 5.000 notas). Ahora `fts_rows(path → rowid)`: 0,23 s. Si el índice está
+  dañado al abrir o al indexar, se borra y se rehace (es caché, regla 4).
+- **Guardado**: `atomic_write` hace `sync_all` antes de renombrar y reintenta
+  el renombrado si Windows devuelve «acceso denegado» (antivirus, OneDrive);
+  también los movimientos de `relocate`.
+- **Escritorio**: instancia única (`tauri-plugin-single-instance`) y ventana
+  recordada (`tauri-plugin-window-state`, sin visibilidad ni decoraciones; el
+  tamaño inicial solo se calcula la primera vez).
+- **Buscar en la nota**: Ctrl+F / Ctrl+H (`findReplace.ts`, decoraciones de
+  ProseMirror, coincidencias por bloque; reemplazar todas es un solo paso de
+  deshacer).
+- **Tablas**: barra con filas/columnas a cada lado y borrar
+  (`tableEdit.ts`); la alineación GFM de cada columna se desplaza con ella.
+- El asa y las burbujas de comentarios siguen a la caja mientras se
+  redimensiona (ResizeObserver sobre el bloque).
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

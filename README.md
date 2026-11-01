@@ -3,7 +3,8 @@
 App de notas **local-first**: el editor de bloques WYSIWYG de Notion + el vault
 Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
 
-> Estado: **fase 7 (plugins, IA y móvil)** del [plan](docs/DECISIONES.md).
+> Estado: **fase 7 (plugins, IA y móvil)** del [plan](docs/DECISIONES.md);
+> camino a la 1.0 en [`docs/HACIA-1.0.md`](docs/HACIA-1.0.md).
 
 ## Características
 

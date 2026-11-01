@@ -61,6 +61,28 @@ function card(href: string, description: string): HTMLElement {
   return box
 }
 
+function bookmarkDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) {
+      const bm = bookmarkOf(node)
+      if (bm) {
+        decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-bookmark' }))
+        decos.push(
+          Decoration.widget(pos + node.nodeSize - 1, () => card(bm.href, bm.description), {
+            side: 1,
+            key: `bm-${bm.href}-${bm.description}`,
+            ignoreSelection: true,
+          }),
+        )
+      }
+      return false
+    }
+    return true
+  })
+  return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
+}
+
 export const Bookmarks = Extension.create({
   name: 'bookmarks',
 
@@ -68,27 +90,14 @@ export const Bookmarks = Extension.create({
     return [
       new Plugin({
         key: new PluginKey('onyxBookmarks'),
+        // solo se recalculan al cambiar el texto (no al mover el cursor)
+        state: {
+          init: (_, state) => bookmarkDecorations(state.doc),
+          apply: (tr, old) => (tr.docChanged ? bookmarkDecorations(tr.doc) : old),
+        },
         props: {
           decorations(state) {
-            const decos: Decoration[] = []
-            state.doc.descendants((node, pos) => {
-              if (node.isTextblock) {
-                const bm = bookmarkOf(node)
-                if (bm) {
-                  decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-bookmark' }))
-                  decos.push(
-                    Decoration.widget(pos + node.nodeSize - 1, () => card(bm.href, bm.description), {
-                      side: 1,
-                      key: `bm-${bm.href}-${bm.description}`,
-                      ignoreSelection: true,
-                    }),
-                  )
-                }
-                return false
-              }
-              return true
-            })
-            return decos.length ? DecorationSet.create(state.doc, decos) : null
+            return this.getState(state)
           },
         },
       }),
