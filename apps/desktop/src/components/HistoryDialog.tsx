@@ -41,7 +41,7 @@ export function HistoryDialog({ path, lang, tr, onClose, beforeRestore, onRestor
   const fmt = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
 
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('history.title')} onClick={onClose}>
       <div className="dialog history-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{tr('history.title')}</h2>
         {error ? <p className="dialog-msg">{error}</p> : null}

@@ -55,7 +55,7 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, t
   }
   return (
     // sin cerrar al hacer clic fuera: se perdería lo escrito (se cierra con la X o Cancelar)
-    <div className="dialog-overlay" role="dialog" aria-modal="true">
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr(mode === 'new' ? 'project.new' : 'project.clone')}>
       <div className="dialog project-dialog">
         <header className="dialog-head">
           <h2>{tr(mode === 'new' ? 'project.new' : 'project.clone')}</h2>

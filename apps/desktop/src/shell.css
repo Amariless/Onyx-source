@@ -10,7 +10,7 @@
   --onyx-press: color-mix(in srgb, var(--onyx-text) 10%, transparent);
   --onyx-divider: color-mix(in srgb, var(--onyx-text) 9%, transparent);
   --onyx-sidebar-bg: color-mix(in srgb, var(--onyx-surface) 82%, var(--onyx-bg));
-  --onyx-text-faint: color-mix(in srgb, var(--onyx-text-dim) 70%, transparent);
+  --onyx-text-faint: color-mix(in srgb, var(--onyx-text-dim) 80%, transparent);
   --onyx-popover: var(--onyx-surface);
   --onyx-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--onyx-divider);
   --onyx-row-h: 30px;
@@ -5249,4 +5249,117 @@ button.settings-callout-icon:hover {
 .editor-wrap.is-file-over {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--onyx-accent) 55%, transparent);
   border-radius: 8px;
+}
+
+/* ajustes: subtítulos, atajos y Acerca de */
+.set-subtitle {
+  margin: 22px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--onyx-text);
+}
+.keys-group + .keys-group .set-subtitle {
+  margin-top: 26px;
+}
+.keys-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--onyx-divider);
+  font-size: 13.5px;
+}
+.keys-combos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.keys-combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.keys-combo kbd {
+  min-width: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--onyx-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font-family: var(--onyx-font-ui);
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--onyx-text-dim);
+  background: var(--onyx-surface);
+}
+.keys-or {
+  margin-right: 3px;
+  color: var(--onyx-text-faint);
+}
+.about-online {
+  margin: 0;
+  padding-left: 18px;
+}
+.about-online li + li {
+  margin-top: 4px;
+}
+.dialog.licenses-dialog {
+  width: min(720px, calc(100vw - 24px));
+  height: min(680px, 86vh);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.licenses-dialog .dialog-head {
+  margin-bottom: 0;
+}
+.licenses-dialog h2 {
+  margin: 0;
+}
+.licenses-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--onyx-hover);
+  padding: 4px 14px;
+}
+.licenses-body pre {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--onyx-text-dim);
+}
+.licenses-body pre + pre {
+  border-top: 1px solid var(--onyx-divider);
+}
+@media (max-width: 640px) {
+  .keys-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .keys-combos {
+    justify-content: flex-start;
+  }
+}
+
+/* foco visible con el teclado en todos los controles (con el ratón no se ve) */
+:where(button, a[href], summary, select, [role='button'], [role='menuitem'], [role='option'], [role='tab'], [role='switch'], input[type='checkbox'], input[type='radio'], input[type='range']):focus-visible {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -4450,3 +4450,23 @@ body[data-kanban-drag] {
 .table-controls-btn.is-danger:hover {
   color: var(--onyx-danger);
 }
+.table-controls-btn.is-on {
+  background: var(--onyx-hover);
+  color: var(--onyx-text);
+}
+.table-controls-more {
+  position: relative;
+  display: inline-flex;
+  margin-left: 5px;
+  box-shadow: -3px 0 0 -2px var(--onyx-divider);
+}
+.table-controls-menu.context-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+}
+.table-controls-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+}

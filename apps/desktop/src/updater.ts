@@ -55,3 +55,23 @@ export async function appVersion(): Promise<string> {
     return '0.0.0'
   }
 }
+
+const AUTO_OFF_KEY = 'onyx.updates.auto.off'
+
+/** ¿Se buscan versiones nuevas al abrir Onyx? (sí, salvo que se apague en Acerca de) */
+export function autoUpdateCheck(): boolean {
+  try {
+    return localStorage.getItem(AUTO_OFF_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
+export function setAutoUpdateCheck(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(AUTO_OFF_KEY)
+    else localStorage.setItem(AUTO_OFF_KEY, '1')
+  } catch {
+    // sin almacenamiento: dura lo que la sesión
+  }
+}

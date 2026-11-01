@@ -95,7 +95,7 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
   const titleCount = q ? rows.filter((r) => r.key.startsWith('t:')).length : 0
   return (
     <div className="palette-overlay" onMouseDown={onClose}>
-      <div className="palette search-dialog" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="palette search-dialog" role="dialog" aria-modal="true" aria-label={tr('search.placeholder')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="search-input-row">
           <Search size={18} />
           <input

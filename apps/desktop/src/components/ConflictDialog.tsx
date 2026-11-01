@@ -79,7 +79,7 @@ export function ConflictDialog({ conflicts, busy, onResolve, onAbort, onClose, t
 
   let k = -1
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true">
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('conflict.title')}>
       <div className="dialog conflict-dialog">
         <h2>{tr('conflict.title')}</h2>
         <p className="dialog-msg">{tr('conflict.desc')}</p>

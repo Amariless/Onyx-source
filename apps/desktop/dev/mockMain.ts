@@ -531,6 +531,11 @@ mockIPC(
           if (a.root === vaultOpen.root) vaultOpen.root = null
           return [{ root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null }]
         case 'reveal_path':
+        case 'open_logs':
+          return null
+        case 'client_log':
+          ;(window as unknown as { __onyxLog: unknown[] }).__onyxLog ??= []
+          ;(window as unknown as { __onyxLog: unknown[] }).__onyxLog.push(a)
           return null
         case 'plugin:dialog|save': {
           const name = String((a.options as { defaultPath?: string } | undefined)?.defaultPath ?? 'exportado')

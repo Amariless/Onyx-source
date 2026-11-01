@@ -1437,10 +1437,46 @@ export const RawBlock = Node.create({
   },
 })
 
-/** Tablas GFM (`| a | b |`) con la alineación de columnas conservada. */
+/** Celdas alineadas según la columna (`| :-: |`): decoraciones, solo al cambiar el texto. */
+function tableAlignDecorations(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'table') return !node.isTextblock
+    const align = node.attrs.align as (string | null)[] | null
+    if (!align?.some(Boolean)) return false
+    node.forEach((row, rowOffset) => {
+      row.forEach((cell, cellOffset, i) => {
+        const a = align[i]
+        const at = pos + 1 + rowOffset + 1 + cellOffset
+        if (a) decos.push(Decoration.node(at, at + cell.nodeSize, { style: `text-align: ${a}` }))
+      })
+    })
+    return false
+  })
+  return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
+}
+
+const tableAlignKey = new PluginKey<DecorationSet>('onyxTableAlign')
+
+/** Tablas GFM (`| a | b |`) con la alineación de columnas conservada (y visible). */
 export const OnyxTable = Table.extend({
   addAttributes() {
     return { ...this.parent?.(), align: { default: null, rendered: false } }
+  },
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin<DecorationSet>({
+        key: tableAlignKey,
+        state: {
+          init: (_, state) => tableAlignDecorations(state.doc),
+          apply: (tr, prev) => (tr.docChanged ? tableAlignDecorations(tr.doc) : prev),
+        },
+        props: {
+          decorations: (state) => tableAlignKey.getState(state),
+        },
+      }),
+    ]
   },
 }).configure({ resizable: false })
 

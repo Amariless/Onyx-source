@@ -10,6 +10,7 @@ mod ai;
 mod covers;
 mod export;
 mod link_preview;
+mod logs;
 mod media;
 mod plugins;
 mod sync;
@@ -243,9 +244,14 @@ impl From<anyhow::Error> for CmdError {
                     .or_else(|| c.downcast_ref::<onyx_sync::SyncError>().map(|s| s.code()))
             })
             .unwrap_or("io");
+        let message = format!("{e:#}");
+        // los fallos de disco, al registro (los demás son avisos esperables)
+        if code == "io" {
+            log::warn!("{message}");
+        }
         CmdError {
             code: code.to_string(),
-            message: format!("{e:#}"),
+            message,
         }
     }
 }
@@ -310,7 +316,7 @@ impl Session {
         let external =
             self.last_written.lock().unwrap().get(rel) != Some(&blake3::hash(previous.as_bytes()));
         if let Err(e) = self.history.record_with(rel, previous, external) {
-            eprintln!("onyx: no se pudo guardar el historial de {rel}: {e:#}");
+            log::warn!("no se pudo guardar el historial de {rel}: {e:#}");
         }
     }
 
@@ -557,7 +563,7 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
 /// proyecto sin abrir.
 fn open_index(db: &std::path::Path) -> Result<SearchIndex> {
     SearchIndex::open(db).or_else(|err| {
-        eprintln!("onyx: índice dañado, se rehace: {err:#}");
+        log::warn!("índice dañado, se rehace: {err:#}");
         fresh_index(db)
     })
 }
@@ -623,13 +629,13 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         let mut index = session.index.lock().unwrap();
         if let Err(e) = index.sync(&on_disk, load) {
             // dañado por dentro: se rehace desde cero (es solo caché)
-            eprintln!("onyx: error indexando, se rehace el índice: {e:#}");
+            log::warn!("error indexando, se rehace el índice: {e:#}");
             match fresh_index(&db_path).and_then(|fresh| {
                 fresh.sync(&on_disk, load)?;
                 Ok(fresh)
             }) {
                 Ok(fresh) => *index = fresh,
-                Err(e) => eprintln!("onyx: no se pudo rehacer el índice: {e:#}"),
+                Err(e) => log::warn!("no se pudo rehacer el índice: {e:#}"),
             }
         }
         drop(index);
@@ -1728,9 +1734,26 @@ async fn css_snippets(state: State<'_, AppState>) -> CmdResult<Vec<CssSnippet>> 
     .await
 }
 
+/// Idiomas del corrector: el del sistema (`es_ES.UTF-8` → `es_ES`) y el
+/// inglés. Los que no tienen diccionario instalado se ignoran.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn spell_languages(lang: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(l) = lang
+        .and_then(|l| l.split(['.', '@']).next())
+        .filter(|l| !l.is_empty() && *l != "C" && *l != "POSIX")
+    {
+        out.push(l.to_string());
+    }
+    if !out.iter().any(|l| l.starts_with("en")) {
+        out.push("en_US".into());
+    }
+    out
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(logs::plugin());
     // Escritorio: una sola ventana de Onyx (abrirlo otra vez trae la que hay:
     // dos procesos escribiendo el mismo proyecto acabarían pisándose), su
     // tamaño y posición se recuerdan, y se actualiza solo (en el móvil, la tienda)
@@ -1765,6 +1788,7 @@ pub fn run() {
         .manage(ai::AiRuns::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            logs::start(&handle);
             // tamaño inicial: el de la configuración, sin pasarse de la pantalla
             // (solo la primera vez: luego, el que tenía al cerrarse)
             #[cfg(desktop)]
@@ -1783,13 +1807,21 @@ pub fn run() {
                     let _ = w.center();
                 }
             }
-            // la rueda del ratón desplaza la página con suavidad (no a saltos)
+            // la rueda del ratón desplaza la página con suavidad (no a saltos) y
+            // el corrector ortográfico funciona (WebKitGTK lo trae apagado):
+            // en el idioma del sistema y en inglés, si están sus diccionarios
             #[cfg(target_os = "linux")]
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.with_webview(|wv| {
-                    use webkit2gtk::{SettingsExt, WebViewExt};
+                    use webkit2gtk::{SettingsExt, WebContextExt, WebViewExt};
                     if let Some(s) = wv.inner().settings() {
                         s.set_enable_smooth_scrolling(true);
+                    }
+                    if let Some(ctx) = wv.inner().context() {
+                        let langs = spell_languages(std::env::var("LANG").ok().as_deref());
+                        let langs: Vec<&str> = langs.iter().map(String::as_str).collect();
+                        ctx.set_spell_checking_languages(&langs);
+                        ctx.set_spell_checking_enabled(true);
                     }
                 });
             }
@@ -1797,12 +1829,12 @@ pub fn run() {
             #[cfg(target_os = "android")]
             if let Ok(cache) = handle.path().app_cache_dir() {
                 if let Err(err) = onyx_sync::use_system_ca_bundle(&cache) {
-                    eprintln!("onyx: sin certificados para Git: {err:#}");
+                    log::warn!("sin certificados para Git: {err:#}");
                 }
             }
             if let Some(root) = load_settings(&handle) {
                 if let Err(err) = open_session(&handle, &app.state::<AppState>(), &root) {
-                    eprintln!("onyx: no se pudo reabrir el vault guardado: {err:#}");
+                    log::warn!("no se pudo reabrir el vault guardado: {err:#}");
                 }
             }
             Ok(())
@@ -1843,6 +1875,8 @@ pub fn run() {
             restore_trash,
             purge_trash,
             link_preview::link_preview,
+            logs::client_log,
+            logs::open_logs,
             covers::cover_search,
             covers::cover_download,
             covers::cover_save,
@@ -1908,6 +1942,14 @@ mod tests {
         let e = anyhow::Error::new(VaultError::AlreadyExists("x".into())).context("al renombrar");
         assert_eq!(CmdError::from(e).code, "exists");
         assert_eq!(CmdError::from(anyhow!("otra cosa")).code, "io");
+    }
+
+    #[test]
+    fn idiomas_del_corrector() {
+        assert_eq!(spell_languages(Some("es_ES.UTF-8")), ["es_ES", "en_US"]);
+        assert_eq!(spell_languages(Some("en_GB.UTF-8")), ["en_GB"]);
+        assert_eq!(spell_languages(Some("C")), ["en_US"]);
+        assert_eq!(spell_languages(None), ["en_US"]);
     }
 
     #[test]

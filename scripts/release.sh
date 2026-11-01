@@ -27,6 +27,8 @@ TAG="v$VERSION"
 OUT="$ROOT/dist/release/$TAG"
 echo "== Onyx $TAG"
 
+# avisos de licencia al día (si cambian, quedan sin commitear y se para aquí)
+node scripts/licenses.mjs >/dev/null
 if [ -n "$(git status --porcelain)" ]; then
   echo "Hay cambios sin commitear: commitea antes de publicar." >&2
   exit 1

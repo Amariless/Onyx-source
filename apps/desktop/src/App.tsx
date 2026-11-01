@@ -79,7 +79,7 @@ import { GraphView } from './components/GraphView'
 import { ImportDialog } from './components/ImportDialog'
 import { ExportDialog } from './components/ExportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
-import { findRelease, findUpdate, type Update } from './updater'
+import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { AiDialog } from './components/AiDialog'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
@@ -401,6 +401,7 @@ export function App() {
   /** Versión nueva sin actualizador integrado (Android): se descarga del repositorio */
   const [release, setRelease] = useState<ReleaseInfo | null>(null)
   useEffect(() => {
+    if (!autoUpdateCheck()) return
     const timer = window.setTimeout(() => {
       // el escritorio se actualiza solo (firmado); el móvil avisa y abre la descarga
       const viaRelease = () =>
@@ -1610,6 +1611,7 @@ export function App() {
     { id: 'theme', label: tr('cmd.toggleTheme'), run: () => setTheme((x) => (x === 'dark' ? 'light' : 'dark')) },
     { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => (l === 'es' ? 'en' : 'es')) },
     { id: 'settings', label: tr('cmd.settings'), run: () => setSettings('general') },
+    { id: 'shortcuts', label: tr('keys.title'), run: () => setSettings('shortcuts') },
     { id: 'newProject', label: tr('project.new'), run: () => setProjectDialog('new') },
     { id: 'vault', label: tr('cmd.changeVault'), run: () => void chooseVault() },
     { id: 'syncNow', label: tr('cmd.syncNow'), run: () => void sync.syncNow() },
@@ -2287,7 +2289,7 @@ export function App() {
       {confirmReq ? <ConfirmDialog req={confirmReq} onClose={() => setConfirmReq(null)} /> : null}
 
       {renaming ? (
-        <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={() => setRenaming(null)}>
+        <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('rename.noteTitle')} onMouseDown={() => setRenaming(null)}>
           <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
             <h2>{tr('rename.noteTitle')}</h2>
             <div className="dialog-label">

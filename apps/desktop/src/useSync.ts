@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Conflict, Resolution, SyncInfo, SyncResult } from '@onyx/format'
 import type { Lang } from '@onyx/i18n'
 import { api, errorText } from './api'
@@ -115,18 +115,10 @@ export function useSync({ active, flush, lang }: Options): SyncController {
     void syncNow()
   }, [conflicts, syncNow])
 
-  return {
-    info,
-    busy,
-    error,
-    conflicts,
-    last,
-    refresh,
-    setInfo,
-    syncNow,
-    resolve,
-    abort,
-    openConflicts,
-    closeConflicts: () => setConflicts(null),
-  }
+  const closeConflicts = useCallback(() => setConflicts(null), [])
+  // el mismo objeto mientras nada cambie (la barra lateral no se redibuja)
+  return useMemo(
+    () => ({ info, busy, error, conflicts, last, refresh, setInfo, syncNow, resolve, abort, openConflicts, closeConflicts }),
+    [info, busy, error, conflicts, last, refresh, syncNow, resolve, abort, openConflicts, closeConflicts],
+  )
 }

@@ -35,7 +35,7 @@ export function ImportDialog({ lang, onDone, onClose, tr }: Props) {
   }
 
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={busy ? undefined : onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('import.title')} onClick={busy ? undefined : onClose}>
       <div className="dialog import-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{tr('import.title')}</h2>
         {report ? (

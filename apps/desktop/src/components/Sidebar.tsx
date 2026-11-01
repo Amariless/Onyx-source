@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Calendar as CalendarIcon,
@@ -173,7 +173,48 @@ const countPages = (nodes: PageNode[]): number => nodes.reduce((n, c) => n + (c.
 
 const newSectionId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
+type AnyFn = (...args: unknown[]) => unknown
+
+/**
+ * La barra lateral solo se redibuja cuando cambian sus datos (árbol, iconos,
+ * página abierta…), no en cada render de la app («Guardando…», «Guardado»):
+ * las funciones que recibe se cambian por unas fijas que llaman a la última.
+ * Con miles de páginas, redibujarla en cada cambio se notaba al escribir.
+ * `tr` no: cambia con el idioma y se usa al dibujar.
+ */
 export function Sidebar(props: Props) {
+  const latest = useRef(props)
+  latest.current = props
+  const fixed = useRef(new Map<string, AnyFn>()).current
+  const fn = (key: string, get: (p: Props) => unknown): AnyFn => {
+    let f = fixed.get(key)
+    if (!f) {
+      f = (...args) => (get(latest.current) as AnyFn)(...args)
+      fixed.set(key, f)
+    }
+    return f
+  }
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(props)) {
+    out[k] = typeof v === 'function' && k !== 'tr' ? fn(k, (p) => p[k as keyof Props]) : v
+  }
+  const { current, list } = props.project
+  out.project = useMemo(
+    () => {
+      const p: Record<string, unknown> = { current, list }
+      for (const [k, v] of Object.entries(latest.current.project)) {
+        if (typeof v === 'function') p[k] = fn(`project.${k}`, (x) => x.project[k as keyof ProjectActions])
+      }
+      return p
+    },
+    // las funciones son fijas: solo cuentan los datos
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [current, list],
+  )
+  return <SidebarView {...(out as unknown as Props)} />
+}
+
+const SidebarView = memo(function SidebarView(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
   const { onReorder, onDeleteMany, onMovePages } = props
@@ -436,7 +477,7 @@ export function Sidebar(props: Props) {
     const iconTarget: IconTarget | null =
       node.path && /\.md$/i.test(node.path) ? { kind: 'page', path: node.path } : !node.path && node.folder ? { kind: 'folder', path: node.folder } : null
     return (
-      <div key={id} className="tree-branch" role="treeitem" aria-expanded={hasChildren ? open : undefined}>
+      <div key={id} className="tree-branch" role="treeitem" aria-label={node.name} aria-level={depth + 1} aria-selected={active || picked.has(id)} aria-expanded={hasChildren ? open : undefined}>
         <div
           className={`tree-row ${active ? 'is-active' : ''} ${picked.has(id) ? 'is-picked' : ''} ${dropTarget === id ? 'is-drop' : ''} ${dropEdge?.id === id ? `is-drop-${dropEdge.side}` : ''} ${hasChildren ? 'has-children' : ''}`}
           style={{ paddingLeft: 4 + depth * 14 }}
@@ -556,6 +597,7 @@ export function Sidebar(props: Props) {
             className="tree-glyph-btn"
             tabIndex={-1}
             title={iconTarget ? tr('icon.change') : undefined}
+            aria-label={iconTarget ? tr('icon.change') : node.name}
             onClick={(e) => {
               if (iconTarget) onPickIcon(iconTarget, e.currentTarget.getBoundingClientRect())
               else openNode(node)
@@ -1139,6 +1181,6 @@ export function Sidebar(props: Props) {
       ) : null}
     </aside>
   )
-}
+})
 
 export { countPages }

@@ -40,7 +40,7 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
   }
 
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('sync.title')} onClick={onClose}>
       <div className="dialog settings-dialog sync-panel" onClick={(e) => e.stopPropagation()}>
         <h2>{tr('sync.title')}</h2>
         <p className="dialog-msg">{tr('sync.desc')}</p>

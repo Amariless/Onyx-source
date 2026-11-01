@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { logError } from '../api'
 
 const es = !/^en\b/i.test(navigator.language)
 
@@ -16,6 +17,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Onyx: error de la interfaz', error, info.componentStack)
+    logError('pantalla de error', `${error.stack ?? error.message}\n${info.componentStack ?? ''}`)
   }
 
   render() {

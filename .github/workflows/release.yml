@@ -2,9 +2,10 @@ name: Release
 
 # Compila los instaladores de Windows (NSIS) y Linux (AppImage, en Ubuntu
 # 22.04 para que funcione en distros antiguas) al subir una etiqueta `v*`.
-# Los deja como artefactos del workflow: `scripts/release.sh` los descarga,
-# los firma en local para el actualizador (la clave nunca sube a GitHub),
-# añade el APK de Android y publica todo en Amariless/Onyx-releases.
+# En Windows pasa antes los tests (Rust y TS). Los deja como artefactos del
+# workflow: `scripts/release.sh` los descarga, los firma en local para el
+# actualizador (la clave nunca sube a GitHub), añade el APK de Android y
+# publica todo en Amariless/Onyx-releases.
 
 on:
   push:
@@ -44,6 +45,14 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       - run: pnpm install --frozen-lockfile
+
+      # el CI de cada push solo prueba en Linux: antes de publicar, también en
+      # Windows (rutas, renombrados, bloqueos de archivos); si falla, no se publica
+      - name: Tests en Windows
+        if: runner.os == 'Windows'
+        run: |
+          cargo test --workspace
+          pnpm test
 
       - name: Compilar
         env:

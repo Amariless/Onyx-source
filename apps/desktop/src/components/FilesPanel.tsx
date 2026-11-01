@@ -401,7 +401,7 @@ function FilePreview(props: {
   }
   const Icon = KIND_ICON[a.kind] ?? File
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('files.title')} onMouseDown={onClose}>
       <div className="dialog file-preview" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-head">
           <h2 title={a.path}>{a.name}</h2>

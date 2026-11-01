@@ -6,10 +6,10 @@ puede esperar a después. Se revisaron el núcleo (guardado, índice, renombrado
 la sincronización, la seguridad, el rendimiento con proyectos grandes y la
 publicación, además de usar la app con el backend simulado.
 
-**Veredicto:** en funciones, Onyx ya está a la altura de una 1.0. Lo que la
-separa es sobre todo publicar y probar: la última versión pública es la
-0.2.0 (24-oct) y las seis rondas de mejoras siguientes no han llegado a
-nadie, y Windows nunca ha pasado los tests.
+**Veredicto:** en funciones, Onyx ya está a la altura de una 1.0. Tras la
+décima ronda (abajo) solo queda probar en un Windows real y publicar: la
+última versión pública es la 0.2.0 (24-oct) y las rondas de mejoras
+siguientes aún no han llegado a nadie.
 
 ## Corregido en esta revisión
 
@@ -27,81 +27,56 @@ nadie, y Windows nunca ha pasado los tests.
 
 ## Antes de publicar la 1.0 (imprescindible)
 
-1. **Publicar.** Subir la versión a `1.0.0` (`tauri.conf.json`,
-   `src-tauri/Cargo.toml`, `package.json`) y ejecutar `scripts/release.sh`.
-   Las copias instaladas (Windows y Linux) se actualizan solas: el aviso
-   sale unos segundos después de abrir Onyx, o en *Ajustes › Acerca de ›
-   Buscar actualizaciones*.
-2. **Probar en Windows de verdad.** El CI solo prueba en Linux y el workflow
-   de publicación solo *compila* Windows: los tests de Rust nunca han corrido
-   en Windows. Propuesta: añadir `cargo test --workspace` en `windows-latest`
-   al workflow *Release* (solo gasta minutos al publicar). Y una pasada a mano
-   en un Windows:
-   - instalar y actualizar desde la 0.2.0;
+1. **Probar en Windows de verdad.** Hecho en el CI: el workflow *Release*
+   pasa los tests de Rust y TS en Windows antes de compilar. Falta la pasada
+   a mano en un Windows (la build de prueba sale del workflow *Release*
+   lanzado a mano, en sus artefactos):
+   - instalar encima de la 0.2.0;
    - renombrar el proyecto con su carpeta abierta en el Explorador: debe dar
      un error claro y seguir abierto;
    - arrastrar archivos desde el Explorador y pegar imágenes;
    - sincronizar con GitHub (inicio de sesión, conflicto);
-   - nombres raros: `CON`, acentos, rutas largas.
-3. **Registro de errores en un archivo.** En Windows la app no tiene consola:
-   los avisos internos (`eprintln!`) se pierden. Si un proyecto no se reabre
-   o falla el índice, no queda rastro. Propuesta: `tauri-plugin-log` a la
-   carpeta de registros y un botón «Abrir registros» en *Ajustes › Acerca de*.
-4. **Licencias de terceros.** *Acerca de* acredita los iconos, pero una 1.0
-   distribuida debe incluir los avisos de licencia de lo que lleva dentro:
-   - TipTap, KaTeX, Mermaid, abcjs, Tabler y Phosphor (MIT); Lucide (ISC);
-     Simple Icons (CC0);
-   - las crates de Rust;
-   - UnRAR, que tiene licencia propia: permite extraer, no crear RAR.
-
-   Se pueden generar con `cargo about` y `license-checker` y enlazarlos desde
-   *Acerca de*.
-5. **Firma del instalador de Windows (decisión tuya).** Sin firma, Windows
+   - nombres raros: `CON`, acentos, rutas largas;
+   - abrir Onyx dos veces (debe traer la ventana que ya hay);
+   - *Ajustes › Acerca de › Abrir registros* abre la carpeta con `onyx.log`.
+2. **Publicar.** Subir la versión a `1.0.0` (`tauri.conf.json`,
+   `src-tauri/Cargo.toml`, `package.json`) y ejecutar `scripts/release.sh`.
+   Las copias instaladas (Windows y Linux) se actualizan solas: el aviso
+   sale unos segundos después de abrir Onyx, o en *Ajustes › Acerca de ›
+   Buscar actualizaciones*.
+3. **Firma del instalador de Windows (decisión tuya).** Sin firma, Windows
    SmartScreen avisa («Windows protegió su PC») en la primera instalación;
    las actualizaciones automáticas no pasan por ese aviso. Opciones: Azure
    Trusted Signing (unos 10 US$/mes) o un certificado OV. Se puede publicar
    la 1.0 sin firma y añadirla después.
 
-## Muy recomendable (1.0 o 1.0.x)
+## Hecho en la décima ronda
 
-- **Tablas, segunda parte:**
-  - alinear columnas desde la interfaz;
-  - mover filas y columnas arrastrando;
-  - redimensionar columnas (hoy desactivado porque GFM no guarda anchos);
-  - ordenar por una columna.
-- **Barra lateral con proyectos grandes:** con 5.000 páginas, cada cambio
-  del estado de guardado («Guardando…», «Guardado») redibuja la barra lateral
-  entera. Son unos 50 ms en modo desarrollo; la build real tarda menos, pero
-  en equipos lentos se notará al escribir. Arreglo: filas del árbol
-  memorizadas (`React.memo` y funciones estables) o árbol virtual.
-- **Lista de atajos de teclado:** hay muchos (Ctrl+K, Ctrl+P, Ctrl+/,
-  Ctrl+D, Ctrl+Shift+↑/↓, F2, Ctrl+J, Ctrl+G, Ctrl+F/H…) y ninguna pantalla
-  los muestra. Añadir *Ajustes › Atajos* y un comando en la paleta.
-- **Corrector ortográfico en Linux:** el editor lo pide (`spellcheck`) y en
-  Windows funciona, pero WebKitGTK necesita activarlo y elegir idiomas
-  (`set_spell_checking_enabled` y `set_spell_checking_languages`). Sin
-  comprobar en tu equipo.
-- **Accesibilidad:** el menú del bloque y la paleta van bien con teclado;
-  falta una auditoría de verdad (foco visible en todos los controles, lector
-  de pantalla en la barra lateral y los diálogos, contraste de cada tema).
-  No la he hecho a fondo.
-- **Privacidad, en un sitio:**
-  - las vistas previas de enlaces y las portadas de galerías salen a
-    internet;
-  - todo lo demás es local y no hay telemetría.
+| | Qué hay ahora |
+| --- | --- |
+| **Registro de errores** | `onyx.log` en la carpeta de registros del sistema (2 MB, con una copia anterior): avisos del núcleo, errores de disco, pánicos y errores de la interfaz. *Acerca de › Abrir registros*. |
+| **Licencias de terceros** | `scripts/licenses.mjs` reúne las de 576 crates y 275 paquetes JS (UnRAR incluido) en `third-party-licenses.txt`; se ven y se buscan en *Acerca de*. `release.sh` lo regenera. |
+| **Tablas, segunda parte** | Alinear la columna (se ve y se guarda), mover filas y columnas, ordenar por una columna. Sin anchos de columna (GFM no los guarda) ni arrastrar (el menú ⋯ lo cubre). |
+| **Barra lateral** | Ya no se redibuja al escribir ni al guardar: solo cuando cambian sus datos. |
+| **Atajos de teclado** | *Ajustes › Atajos de teclado*, y en la paleta (Ctrl+P → «Atajos»). |
+| **Corrector en Linux** | Activado en WebKitGTK, con el idioma del sistema y el inglés. Necesita los diccionarios (`hunspell-es_es`, `hunspell-en_us` en Arch). |
+| **Accesibilidad** | Foco visible con el teclado en todos los controles, animaciones reducidas si el sistema lo pide, diálogos y botones de icono con nombre, árbol con nivel y selección para lectores de pantalla; contraste de sepia y nord corregido. |
+| **Privacidad** | *Acerca de* explica cuándo se conecta Onyx a internet; buscar versiones al abrir se puede apagar. Sin telemetría. |
 
-  Conviene decirlo en *Acerca de* y permitir apagar las vistas previas.
+Pendiente a propósito: el botón principal del tema oscuro (blanco sobre
+violeta) tiene un contraste de 3,3:1, suficiente para controles pero no para
+texto pequeño. Pasarlo a texto oscuro cambia el aspecto; queda a tu elección.
 
 ## Después de la 1.0
 
-- Exportación «compatible con GitHub» (wikilinks → `[texto](ruta.md)`),
-  prevista desde el principio.
 - Menciones con `@` (páginas y fechas, como en Notion).
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
 - Fusión por bloques en la sincronización (hoy por líneas, que ya funciona
   bien con el diff mínimo).
 - Android sigue siendo una beta: misma app, sin la pasada de pruebas del
   escritorio. Para la 1.0, presentarla como «vista previa».
+- La exportación «compatible con GitHub» ya existe: *Exportar › Markdown*
+  pasa los `[[enlaces]]` a enlaces normales con la ruta del archivo.
 
 ## Medidas (2026-11-01)
 

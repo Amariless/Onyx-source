@@ -83,7 +83,7 @@ export function ExportDialog({ roots, name, project, deps, onDone, onClose, tr }
   }
 
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={busy ? undefined : onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={project ? tr('export.projectTitle', { name }) : tr('export.title', { name })} onClick={busy ? undefined : onClose}>
       <div className="dialog export-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{project ? tr('export.projectTitle', { name }) : tr('export.title', { name })}</h2>
         <div className="export-formats" role="radiogroup" aria-label={tr('export.format')}>

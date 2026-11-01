@@ -82,7 +82,7 @@ export function AiDialog({ bridge, configured, lang, onOpenSettings, onClose, tr
   const last = turns[turns.length - 1]
   const result = last && !running && !last.error ? last.answer.trim() : ''
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onClick={running ? undefined : onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('ai.title')} onClick={running ? undefined : onClose}>
       <div className="dialog ai-dialog" onClick={(e) => e.stopPropagation()}>
         <h2 className="dialog-title-icon">
           <Sparkles size={18} /> {tr('ai.title')}

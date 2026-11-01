@@ -1259,9 +1259,9 @@ export function NoteEditor(props: Props) {
             tr={tr}
           />
         ) : null}
-        {renameMsg && !renameTarget ? <div className="toast">{renameMsg}</div> : null}
+        {renameMsg && !renameTarget ? <div className="toast" role="status">{renameMsg}</div> : null}
         {renameTarget ? (
-          <div className="dialog-overlay" role="dialog" aria-modal="true">
+          <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('rename.title')}>
             <div className="dialog">
               <h2>{tr('rename.title')}</h2>
               <div className="dialog-label">

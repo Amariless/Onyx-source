@@ -105,7 +105,7 @@ export function CommandPalette(props: Props) {
 
   return (
     <div className="palette-overlay" onMouseDown={onClose}>
-      <div className="palette" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label={tr('keys.palette')} onMouseDown={(e) => e.stopPropagation()}>
         <input
           autoFocus
           className="palette-input"

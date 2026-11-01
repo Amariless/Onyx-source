@@ -48,3 +48,46 @@ describe('barra de la tabla', () => {
     expect(md(ed).trim()).toBe('')
   })
 })
+
+describe('mover, ordenar y alinear', () => {
+  const NUMS = '| Nombre | Edad |\n| --- | --- |\n| Carla | 30 |\n| ana | 9 |\n|  | 5 |\n| Beto | 100 |\n'
+  const body = (ed: Editor) =>
+    md(ed)
+      .trim()
+      .split('\n')
+      .slice(2)
+      .map((l) => l.split('|')[1].trim())
+
+  it('ordena por la columna del cursor (números como números, vacías al final)', () => {
+    const ed = open(NUMS)
+    cursorIn(ed, 'Edad')
+    expect(editTable(ed, 'sortAsc')).toBe(true)
+    expect(body(ed)).toEqual(['', 'ana', 'Carla', 'Beto'])
+    cursorIn(ed, 'Nombre')
+    editTable(ed, 'sortDesc')
+    expect(body(ed)).toEqual(['Carla', 'Beto', 'ana', ''])
+  })
+
+  it('mueve filas (no la cabecera) y columnas con su alineación', () => {
+    const ed = open(TABLE + '| 3 | 4 |\n')
+    cursorIn(ed, '3')
+    expect(editTable(ed, 'moveRowUp')).toBe(true)
+    expect(md(ed)).toMatch(/\| 3 +\| +4 \|\n\| 1 +\| +2 \|/)
+    // el cursor sigue en la celda movida
+    expect(ed.state.selection.$from.parent.textContent).toBe('3')
+    expect(editTable(ed, 'moveRowUp')).toBe(false)
+    cursorIn(ed, 'A')
+    expect(editTable(ed, 'moveColRight')).toBe(true)
+    expect(md(ed)).toMatch(/^\| +B \| A +\|\n\| -+: \| :-+ \|/)
+  })
+
+  it('alinea la columna y, si ya lo estaba, la quita', () => {
+    const ed = open(TABLE)
+    cursorIn(ed, 'B')
+    editTable(ed, 'alignCenter')
+    expect(md(ed)).toMatch(/\| :-+ \| :-+: \|/)
+    editTable(ed, 'alignCenter')
+    expect(md(ed)).toMatch(/\| :-+ \| -+ \|/)
+    expect(ed.view.dom.querySelector('td, th')?.getAttribute('style')).toContain('text-align: left')
+  })
+})

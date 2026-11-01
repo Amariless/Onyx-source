@@ -546,6 +546,43 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
 - El asa y las burbujas de comentarios siguen a la caja mientras se
   redimensiona (ResizeObserver sobre el bloque).
 
+## Décima ronda: lo que faltaba para la 1.0 (2026-11-01)
+
+- **Registro**: `tauri-plugin-log` a la carpeta de registros del sistema
+  (`onyx.log`, 2 MB y una copia anterior). Van los `eprintln!` de antes, los
+  errores de disco de los comandos (`code == "io"`; los demás son avisos
+  esperables), los pánicos y los errores de la interfaz sin capturar
+  (`client_log`). *Acerca de › Abrir registros*.
+- **Licencias**: `scripts/licenses.mjs` genera
+  `apps/desktop/public/third-party-licenses.txt` (crates normales de
+  onyx-desktop en todas las plataformas + paquetes JS de producción; MIT
+  elegida en las licencias dobles; textos iguales una sola vez; UnRAR con su
+  licencia). `release.sh` lo regenera y se para si cambió sin commitear.
+- **Windows en CI**: el workflow *Release* pasa `cargo test --workspace` y
+  `pnpm test` en Windows antes de compilar (solo al publicar, para no gastar
+  minutos en cada push).
+- **Privacidad**: lo que sale a internet, explicado en *Acerca de*; la
+  búsqueda de versiones al abrir se puede apagar (`onyx.updates.auto.off`).
+- **Atajos**: `shortcuts.ts` (lista a mano: si se añade un atajo, va ahí) y
+  *Ajustes › Atajos de teclado*, también desde la paleta.
+- **Corrector en Linux**: WebKitGTK lo trae apagado; se activa con el idioma
+  del sistema y el inglés (`spell_languages`). Hacen falta los diccionarios
+  de hunspell del sistema.
+- **Tablas**: alinear la columna (se ve en el editor con decoraciones y se
+  guarda como `| :-: |`), mover filas y columnas (la cabecera se queda
+  arriba), ordenar por la columna (números como números, vacías al final).
+  No hay anchos de columna ni arrastrar: GFM no guarda anchos, y mover desde
+  el menú cubre lo de arrastrar sin otro modo de interacción.
+- **Barra lateral**: `Sidebar` cambia las funciones que recibe por unas fijas
+  (que llaman a la última) y el resto va memorizado; `useSync` devuelve el
+  mismo objeto mientras nada cambie. Escribir y guardar ya no la redibuja.
+- **Accesibilidad**: foco visible con teclado en todos los controles,
+  `prefers-reduced-motion`, nombres en los diálogos y en los botones de
+  icono, `aria-level`/`aria-selected` en el árbol. Contraste: sepia y nord
+  subidos a 4,5:1; el texto blanco del botón principal del tema oscuro queda
+  en 3,3:1 (vale para controles, no para texto pequeño) y no se ha cambiado
+  porque cambia el aspecto.
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

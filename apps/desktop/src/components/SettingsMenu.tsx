@@ -7,6 +7,7 @@ import {
   FileStack,
   FolderOpen,
   Info,
+  Keyboard,
   MessageSquareQuote,
   Palette,
   PanelLeft,
@@ -17,7 +18,10 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
-import { appVersion, findUpdate, type Update } from '../updater'
+import { appVersion, autoUpdateCheck, findUpdate, setAutoUpdateCheck, type Update } from '../updater'
+import { isMobile } from '../platform'
+import { keyParts, SHORTCUTS } from '../shortcuts'
+import { LicensesDialog } from './LicensesDialog'
 import { PluginsSettings } from './PluginsSettings'
 import { AiSettings } from './AiSettings'
 import { setAiEnabled, useAiEnabled } from '../ai'
@@ -30,7 +34,7 @@ import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
 import type { SyncController } from '../useSync'
 
-export type SettingsSection = 'general' | 'appearance' | 'sidebar' | 'journal' | 'templates' | 'sync' | 'ai' | 'plugins' | 'callouts' | 'about'
+export type SettingsSection = 'general' | 'appearance' | 'sidebar' | 'journal' | 'templates' | 'sync' | 'ai' | 'plugins' | 'callouts' | 'shortcuts' | 'about'
 
 interface Props {
   section?: SettingsSection
@@ -77,6 +81,7 @@ const SECTIONS: { id: SettingsSection; icon: typeof Settings2; label: I18nKey }[
   { id: 'ai', icon: Sparkles, label: 'ai.title' },
   { id: 'plugins', icon: Blocks, label: 'plugins.title' },
   { id: 'callouts', icon: MessageSquareQuote, label: 'settings.callouts' },
+  { id: 'shortcuts', icon: Keyboard, label: 'keys.title' },
   { id: 'about', icon: Info, label: 'settings.about' },
 ]
 
@@ -112,11 +117,13 @@ export function SettingsMenu(props: Props) {
   const aiOn = useAiEnabled()
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
+  const [autoUpdates, setAutoUpdates] = useState(autoUpdateCheck)
+  const [licenses, setLicenses] = useState(false)
   useEffect(() => {
     void appVersion().then(setVersion)
   }, [])
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && onClose()
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])
@@ -225,7 +232,7 @@ export function SettingsMenu(props: Props) {
               </div>
             </Row>
             <Row label={tr('settings.fontSize')} hint={`${appearance.fontSize}px`}>
-              <input type="range" min={13} max={20} step={0.5} value={appearance.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) })} />
+              <input type="range" aria-label={tr('settings.fontSize')} min={13} max={20} step={0.5} value={appearance.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) })} />
             </Row>
             <Row label={tr('settings.editorFont')}>
               <div className="seg seg-inline">
@@ -413,6 +420,31 @@ export function SettingsMenu(props: Props) {
             ) : null}
           </>
         )
+      case 'shortcuts':
+        return (
+          <>
+            {SHORTCUTS.map((g) => (
+              <div key={g.group} className="keys-group">
+                <h3 className="set-subtitle">{tr(g.group)}</h3>
+                {g.items.map((it) => (
+                  <div key={it.label} className="keys-row">
+                    <span>{tr(it.label)}</span>
+                    <span className="keys-combos">
+                      {it.keys.map((combo, i) => (
+                        <span key={combo} className="keys-combo">
+                          {i ? <span className="keys-or">·</span> : null}
+                          {keyParts(combo, lang).map((k, j) => (
+                            <kbd key={j}>{k}</kbd>
+                          ))}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </>
+        )
       case 'about':
         return (
           <>
@@ -422,6 +454,36 @@ export function SettingsMenu(props: Props) {
               </button>
             </Row>
             {updateMsg ? <p className="field-hint">{updateMsg}</p> : null}
+            <Toggle
+              label={tr('about.autoUpdates')}
+              hint={tr('about.autoUpdatesHint')}
+              checked={autoUpdates}
+              onChange={(v) => {
+                setAutoUpdateCheck(v)
+                setAutoUpdates(v)
+              }}
+            />
+            {isMobile() ? null : (
+              <Row label={tr('about.logs')} hint={tr('about.logsHint')}>
+                <button type="button" className="btn-ghost btn-small" onClick={() => void api.openLogs().catch(() => {})}>
+                  <FolderOpen size={14} /> {tr('about.openLogs')}
+                </button>
+              </Row>
+            )}
+            <Row label={tr('about.licenses')} hint={tr('about.licensesHint')}>
+              <button type="button" className="btn-ghost btn-small" onClick={() => setLicenses(true)}>
+                {tr('about.viewLicenses')}
+              </button>
+            </Row>
+            <h3 className="set-subtitle">{tr('about.privacy')}</h3>
+            <p className="field-hint set-desc">{tr('about.privacyLocal')}</p>
+            <ul className="field-hint about-online">
+              <li>{tr('about.onlineUpdates')}</li>
+              <li>{tr('about.onlineOnDemand')}</li>
+              <li>{tr('about.onlineEmbeds')}</li>
+              <li>{tr('about.onlineSync')}</li>
+            </ul>
+            <h3 className="set-subtitle">{tr('about.credits')}</h3>
             <p className="field-hint set-desc">{tr('settings.iconsCredit')}</p>
             <p className="field-hint set-desc">
               {tr('settings.appIconCredit')} (
@@ -443,7 +505,7 @@ export function SettingsMenu(props: Props) {
 
   const current = SECTIONS.find((s) => s.id === section)!
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('settings.title')} onMouseDown={onClose}>
       <div className="settings-modal" onMouseDown={(e) => e.stopPropagation()}>
         <nav className="settings-nav">
           <div className="settings-nav-title">{tr('settings.title')}</div>
@@ -467,6 +529,7 @@ export function SettingsMenu(props: Props) {
             {content()}
           </div>
         </section>
+        {licenses ? <LicensesDialog onClose={() => setLicenses(false)} tr={tr} /> : null}
       </div>
     </div>
   )

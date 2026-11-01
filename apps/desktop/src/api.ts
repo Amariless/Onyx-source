@@ -180,6 +180,8 @@ export const api = {
   /** La portada dejó de usarse aquí: se borra si ninguna otra página la usa */
   coverRelease: (path: string) => invoke<boolean>('cover_release', { path }),
   latestRelease: () => invoke<ReleaseInfo>('latest_release'),
+  /** Abre la carpeta de los registros (`onyx.log`) */
+  openLogs: () => invoke<void>('open_logs'),
 
   // ── exportar ──
   /** Escribe la exportación: un archivo suelto o, si `out` es `.zip`, todo dentro */
@@ -330,4 +332,13 @@ export interface FileDrop {
   paths: string[]
   x: number
   y: number
+}
+
+/**
+ * Apunta un error de la interfaz en el registro (`onyx.log`). Nunca falla: si
+ * no hay backend (navegador, pruebas), no hace nada.
+ */
+export function logError(context: string, err: unknown) {
+  const detail = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)
+  invoke('client_log', { level: 'error', message: `${context}: ${detail}` }).catch(() => {})
 }

@@ -30,7 +30,7 @@ export const THEMES: ThemeDef[] = [
   { id: 'onyx-light', scheme: 'light', tokens: {}, preview: ['#fafaf9', '#1b1b20', '#6c5ce7'] },
   {
     id: 'sepia',
-    preview: ['#f4ecd8', '#3b3024', '#b5652b'],
+    preview: ['#f4ecd8', '#3b3024', '#9c5221'],
     scheme: 'light',
     tokens: {
       '--onyx-bg': '#f4ecd8',
@@ -38,8 +38,8 @@ export const THEMES: ThemeDef[] = [
       '--onyx-surface-2': '#ede3cc',
       '--onyx-border': '#ddd0b3',
       '--onyx-text': '#3b3024',
-      '--onyx-text-dim': '#7a6a55',
-      '--onyx-accent': '#b5652b',
+      '--onyx-text-dim': '#6e5f4b',
+      '--onyx-accent': '#9c5221',
       '--onyx-code-bg': '#efe5cf',
     },
   },
@@ -53,7 +53,7 @@ export const THEMES: ThemeDef[] = [
       '--onyx-surface-2': '#434c5e',
       '--onyx-border': '#4c566a',
       '--onyx-text': '#eceff4',
-      '--onyx-text-dim': '#a3adbf',
+      '--onyx-text-dim': '#b0b9c9',
       '--onyx-accent': '#88c0d0',
       '--onyx-accent-contrast': '#2e3440',
       '--onyx-code-bg': '#2b303b',
