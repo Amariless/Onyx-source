@@ -20,3 +20,13 @@ walkdir = "2"
 lto = true
 codegen-units = 1
 strip = true
+
+# Compilaciones de prueba (tests, `cargo check`, `tauri dev`) más ligeras: la
+# información de depuración de las dependencias era la mayor parte de los
+# ~40 GB que llegó a ocupar target/debug. Las crates propias guardan solo las
+# líneas (los pánicos siguen diciendo dónde). Ver scripts/limpiar-cache.sh.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

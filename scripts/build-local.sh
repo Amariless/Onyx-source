@@ -67,3 +67,6 @@ rm -f "$APPS/onyx.desktop" "$HOME/.local/bin/onyx.bin" "$HOME/.local/share/icons
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" || true
 
 echo "Onyx instalado en $INSTALLED ($(git rev-parse --short HEAD))"
+
+# la caché de compilación de prueba, con tope (crecía hasta decenas de GB)
+"$ROOT/scripts/limpiar-cache.sh"
