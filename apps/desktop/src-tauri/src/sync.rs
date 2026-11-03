@@ -53,7 +53,7 @@ impl Default for SyncSettings {
 /// `client_id` de la app OAuth «Onyx» en GitHub (con Device Flow). No es un
 /// secreto: identifica a la app, y cada usuario autoriza su propia cuenta.
 /// Se puede cambiar por variable de entorno al compilar o al ejecutar.
-const BUILTIN_CLIENT_ID: &str = "";
+const BUILTIN_CLIENT_ID: &str = "Ov23lik0XUMy5k6Kwh3a";
 
 /// `client_id` de la app OAuth de GitHub. Sin él, solo se puede conectar
 /// pegando un token.
