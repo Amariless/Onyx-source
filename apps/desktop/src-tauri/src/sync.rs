@@ -50,12 +50,18 @@ impl Default for SyncSettings {
     }
 }
 
-/// `client_id` de la app OAuth de GitHub (público; se fija al compilar o por
-/// variable de entorno). Sin él, se conecta pegando un token.
+/// `client_id` de la app OAuth «Onyx» en GitHub (con Device Flow). No es un
+/// secreto: identifica a la app, y cada usuario autoriza su propia cuenta.
+/// Se puede cambiar por variable de entorno al compilar o al ejecutar.
+const BUILTIN_CLIENT_ID: &str = "";
+
+/// `client_id` de la app OAuth de GitHub. Sin él, solo se puede conectar
+/// pegando un token.
 fn client_id() -> Option<String> {
     std::env::var("ONYX_GITHUB_CLIENT_ID")
         .ok()
         .or_else(|| option_env!("ONYX_GITHUB_CLIENT_ID").map(String::from))
+        .or_else(|| Some(BUILTIN_CLIENT_ID.to_string()))
         .filter(|s| !s.trim().is_empty())
 }
 
@@ -300,7 +306,70 @@ pub async fn github_repos(app: AppHandle) -> CmdResult<Vec<GhRepo>> {
 
 #[tauri::command]
 pub async fn github_create_repo(app: AppHandle, name: String, private: bool) -> CmdResult<GhRepo> {
-    blocking(move || github::create_repo(&token(&app)?, name.trim(), private)).await
+    blocking(move || {
+        let token = token(&app)?;
+        let base = repo_name(&name);
+        // si ya tienes uno con ese nombre: «notas-2», «notas-3»…
+        for n in 1..=20 {
+            let name = if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
+            match github::create_repo(&token, &name, private) {
+                Err(e) if e.to_string().contains("name already exists") => continue,
+                other => return other,
+            }
+        }
+        Err(anyhow!("ya tienes demasiados repositorios llamados {base}"))
+    })
+    .await
+}
+
+/// Nombre válido para un repositorio de GitHub a partir del del proyecto
+/// (letras, números, `-`, `_` y `.`; sin acentos ni espacios).
+fn repo_name(name: &str) -> String {
+    let plain: String = name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ç' | 'Ç' => 'c',
+            c if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') => c,
+            _ => '-',
+        })
+        .collect();
+    let mut out = String::new();
+    for c in plain.chars() {
+        if !(c == '-' && out.ends_with('-')) {
+            out.push(c);
+        }
+    }
+    let out = out.trim_matches(['-', '.']).to_string();
+    if out.is_empty() {
+        "notas".into()
+    } else {
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repo_name;
+
+    #[test]
+    fn nombres_de_repositorio_validos() {
+        assert_eq!(repo_name("Mis notas"), "Mis-notas");
+        assert_eq!(repo_name("Diseño & Código"), "Diseno-Codigo");
+        assert_eq!(repo_name("  ..  "), "notas");
+        assert_eq!(repo_name("trabajo_2026.v2"), "trabajo_2026.v2");
+    }
 }
 
 /// Clona un vault (otro equipo) en `parent/<nombre>` y lo abre.

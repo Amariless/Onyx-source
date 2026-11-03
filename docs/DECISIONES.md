@@ -599,6 +599,20 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
   las dependencias y `scripts/limpiar-cache.sh` (tope de 12 GB, lo ejecuta
   `build-local.sh`).
 
+- **Sincronización sin tokens**: el panel es un asistente de dos pasos
+  (conectar la cuenta → crear el repositorio privado del proyecto), como un
+  GitHub Desktop pequeño. Conectar usa el *Device Flow* de GitHub: Onyx abre
+  el navegador con el código ya copiado y el usuario solo pulsa «Authorize».
+  Git se activa solo; al elegir el repositorio se activa también la
+  sincronización automática; tras sincronizar se dice qué pasó («Sincronizado
+  con GitHub», «Versión guardada en este equipo»…). El token, otra URL y
+  «solo en este equipo» quedan en *Opciones avanzadas*. Hace falta una app
+  OAuth de GitHub con Device Flow: su Client ID es público y va en
+  `BUILTIN_CLIENT_ID` (`src-tauri/src/sync.rs`) o en la variable
+  `ONYX_GITHUB_CLIENT_ID`; sin él, la build cae al token. El nombre del
+  repositorio se limpia (`Diseño & Código` → `Diseno-Codigo`) y si ya existe
+  se prueba `-2`, `-3`…
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

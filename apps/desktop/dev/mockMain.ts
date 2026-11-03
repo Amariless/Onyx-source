@@ -285,7 +285,10 @@ const syncStatus = () => ({
   last_commit: sync.enabled ? Date.now() - 3_600_000 : null,
   merging: sync.merging,
 })
-const syncInfo = () => ({ status: syncStatus(), account: sync.account, device_flow: false, settings: sync.settings })
+// `?device=0`: build sin app OAuth (solo token)
+const deviceFlow = new URLSearchParams(location.search).get('device') !== '0'
+let devicePolls = 0
+const syncInfo = () => ({ status: syncStatus(), account: sync.account, device_flow: deviceFlow, settings: sync.settings })
 const sampleConflicts = () => [
   {
     path: 'Otra nota.md',
@@ -791,6 +794,14 @@ mockIPC(
         case 'sync_abort':
           sync.merging = false
           return syncInfo()
+        case 'github_device_start':
+          devicePolls = 0
+          return { device_code: 'dev-123', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 1 }
+        case 'github_device_poll':
+          // GitHub confirma en el segundo sondeo
+          if (++devicePolls < 2) return { status: 'pending' }
+          sync.account = { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null }
+          return { status: 'done' }
         case 'github_set_token':
           if (!String(a.token).startsWith('gh')) return err('sync_auth', 'token no válido')
           sync.account = { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null }

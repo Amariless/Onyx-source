@@ -74,13 +74,14 @@ test('tablero kanban', async ({ page }) => {
   await expect(page.locator('.kanban-lane-head h3')).toHaveText(['Pendiente', 'En curso', 'Hecho'])
 })
 
-test('sincronización: activar Git, conectar y resolver conflictos', async ({ page }) => {
+test('sincronización: conectar con GitHub sin tokens y resolver conflictos', async ({ page }) => {
   await page.goto('/dev/mock.html')
   await page.locator('.sb-bottom .sb-sync').click()
-  await page.getByRole('button', { name: 'Activar Git en este vault' }).click()
-  await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
-  await page.getByRole('button', { name: 'Conectar', exact: true }).click()
-  await expect(page.getByText('Conectado como')).toBeVisible()
+  await page.getByRole('button', { name: 'Conectar con GitHub' }).click()
+  await expect(page.getByText('ABCD-1234')).toBeVisible()
+  // GitHub confirma en el navegador y el panel sigue solo, con Git ya activado
+  await expect(page.getByText('Conectado como')).toBeVisible({ timeout: 8000 })
+  await page.getByRole('button', { name: 'Usar un repositorio que ya tengo' }).click()
   await page.getByRole('button', { name: /demo-onyx\/conflicto/ }).click()
 
   const dialog = page.locator('.conflict-dialog')
@@ -105,6 +106,18 @@ test('sincronización: activar Git, conectar y resolver conflictos', async ({ pa
     { path: 'Carpeta/Sub nota.md', choice: 'ours', content: null },
   ])
   await expect(page.locator('.sb-sync')).toHaveAttribute('aria-label', /Sincronizado/)
+})
+
+test('sincronización con token: crear el repositorio da aviso y deja la automática', async ({ page }) => {
+  await page.goto('/dev/mock.html?device=0')
+  await page.locator('.sb-bottom .sb-sync').click()
+  await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
+  await page.getByRole('button', { name: 'Conectar', exact: true }).click()
+  await expect(page.getByText('Conectado como')).toBeVisible()
+  await page.getByRole('button', { name: 'Crear repositorio privado' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Sincronizado con GitHub/)
+  await expect(page.getByText('demo-onyx/vault-simulado')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Sincronizar al abrir/ })).toBeChecked()
 })
 
 test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {
