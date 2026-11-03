@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, FolderOpen, GitBranch, MoreHorizontal, Plus, Trash2, X } from 'lucide-react'
-import type { I18nKey } from '@onyx/i18n'
+import { ArrowRight, FolderOpen, GitBranch, MoreHorizontal, Plus, Settings, Trash2, X } from 'lucide-react'
+import type { I18nKey, Lang } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
 import { isMobile } from '../platform'
 import { useOutsideClose } from './popover'
@@ -14,8 +14,10 @@ interface Props {
   onOpen: (root: string) => void
   onChoose: () => void
   onCreate: (parent: string, name: string, importFrom?: string | null) => Promise<boolean>
-  /** Clona un proyecto remoto (URL HTTPS; token solo para repos privados) */
-  onClone: (url: string, token: string, parent: string) => Promise<boolean>
+  /** Clona un proyecto remoto (con la cuenta de GitHub si está conectada) */
+  onClone: (url: string, parent: string) => Promise<boolean>
+  /** Ajustes de la app (sin proyecto: idioma, apariencia, cuenta de GitHub…) */
+  onSettings: () => void
   /** Quita el proyecto de la lista (sus archivos no se tocan) */
   onForget: (root: string) => void
   /** Borra el proyecto del disco (la app pide escribir su nombre) */
@@ -25,6 +27,7 @@ interface Props {
   /** Abre la carpeta del proyecto en el explorador */
   onOpenFolder: (root: string) => void
   error: string | null
+  lang: Lang
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
@@ -35,7 +38,7 @@ const NO_COLOR = '#8a8a96'
  * Pantalla de inicio de la app (sin proyecto abierto): los proyectos de
  * este equipo como tarjetas, y a un lado cómo empezar otro.
  */
-export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForget, onDelete, onReorder, onOpenFolder, error, tr }: Props) {
+export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onSettings, onForget, onDelete, onReorder, onOpenFolder, error, lang, tr }: Props) {
   const [dialog, setDialog] = useState<'new' | 'clone' | null>(null)
   const [menu, setMenu] = useState<{ root: string; at: DOMRect } | null>(null)
   const mobile = isMobile()
@@ -125,6 +128,9 @@ export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForge
           Onyx
         </span>
         <span className="topbar-spacer" data-tauri-drag-region />
+        <button type="button" className="sb-icon-btn launcher-settings" onClick={onSettings} title={tr('settings.title')} aria-label={tr('settings.title')}>
+          <Settings size={18} />
+        </button>
         {!mobile ? <WindowControls tr={tr} /> : null}
       </header>
       <div className="launcher-body">
@@ -211,6 +217,7 @@ export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onForge
           onUseFolder={mobile ? undefined : onChoose}
           onClone={onClone}
           onClose={() => setDialog(null)}
+          lang={lang}
           tr={tr}
         />
       ) : null}

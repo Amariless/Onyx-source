@@ -275,6 +275,14 @@ const sync = {
   account: null as null | { login: string; name: string; email: null; avatar_url: null },
   settings: { autosync: false, interval: 10 },
 }
+// `?gone=1`: proyecto sincronizado con un repositorio que se borró en GitHub
+if (new URLSearchParams(location.search).get('gone') === '1') {
+  Object.assign(sync, {
+    enabled: true,
+    remote: 'https://github.com/demo-onyx/borrado.git',
+    account: { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null },
+  })
+}
 const syncStatus = () => ({
   enabled: sync.enabled,
   branch: 'main',
@@ -771,6 +779,11 @@ mockIPC(
         case 'sync_init':
           sync.enabled = true
           return syncInfo()
+        case 'sync_remove_remote':
+          sync.remote = null
+          return syncInfo()
+        case 'github_account':
+          return { account: sync.account, device_flow: deviceFlow }
         case 'sync_set_remote':
           sync.remote = a.url
           return syncInfo()
@@ -779,6 +792,8 @@ mockIPC(
           return syncInfo()
         case 'sync_now': {
           if (!sync.enabled) return err('sync_not_repo', 'no es un repositorio')
+          // un repositorio borrado en GitHub
+          if (sync.remote?.includes('borrado')) return err('sync_remote_gone', 'el repositorio remoto ya no existe')
           if (sync.remote?.includes('conflicto')) {
             sync.merging = true
             return { outcome: 'conflicts', changed: [], conflicts: sampleConflicts(), status: syncStatus() }

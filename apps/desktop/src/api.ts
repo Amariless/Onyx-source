@@ -19,6 +19,7 @@ import {
   type GhRepo,
   type GhUser,
   type Resolution,
+  type GithubAccount,
   type SyncInfo,
   type SyncResult,
   type SyncSettings,
@@ -260,6 +261,10 @@ export const api = {
   githubDevicePoll: (deviceCode: string) => invoke<DevicePoll>('github_device_poll', { deviceCode }),
   githubSetToken: (token: string) => invoke<GhUser>('github_set_token', { token }),
   githubLogout: () => invoke<void>('github_logout'),
+  /** La cuenta de GitHub del equipo (sin proyecto abierto) */
+  githubAccount: () => invoke<GithubAccount>('github_account'),
+  /** Deja de sincronizar con el repositorio (las notas y su historial se quedan) */
+  syncRemoveRemote: () => invoke<SyncInfo>('sync_remove_remote'),
   githubRepos: () => invoke<GhRepo[]>('github_repos'),
   githubCreateRepo: (name: string, isPrivate: boolean) =>
     invoke<GhRepo>('github_create_repo', { name, private: isPrivate }),

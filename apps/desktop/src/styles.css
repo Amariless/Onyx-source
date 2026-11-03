@@ -3978,6 +3978,45 @@ body[data-kanban-drag] {
   opacity: 0.6;
   cursor: progress;
 }
+.sync-repo-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.link-button.is-danger {
+  color: var(--onyx-danger);
+}
+/* el repositorio se borró en GitHub */
+.sync-gone {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--onyx-danger) 45%, transparent);
+  border-radius: var(--onyx-radius-s);
+  background: color-mix(in srgb, var(--onyx-danger) 8%, transparent);
+}
+.sync-gone-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-weight: 600;
+  color: var(--onyx-danger);
+}
+.sync-gone .sync-repos {
+  margin: 6px 0;
+}
+.clone-repo-list {
+  border: 1px solid var(--onyx-border);
+  border-radius: var(--onyx-radius-s);
+  padding: 2px;
+}
+.clone-repo-list button.is-active {
+  background: var(--onyx-accent-soft);
+  color: var(--onyx-accent);
+}
+.launcher-settings {
+  margin-right: 4px;
+}
 .sync-done {
   display: flex;
   align-items: center;

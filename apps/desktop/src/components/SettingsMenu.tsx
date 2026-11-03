@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { api } from '../api'
+import { api, errorText } from '../api'
 import { appVersion, autoUpdateCheck, findUpdate, setAutoUpdateCheck, type Update } from '../updater'
 import { isMobile } from '../platform'
 import { keyParts, SHORTCUTS } from '../shortcuts'
@@ -32,7 +32,8 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
-import { GithubLogin, IntervalChips, ManualRemote, RepoSetup, SyncFeedback, TokenLogin, repoLabel, repoPage, useSyncActions } from './SyncPanel'
+import { GithubLogin, IntervalChips, ManualRemote, RepoActions, RepoGone, RepoSetup, SyncFeedback, TokenLogin, repoLabel, repoPage, useSyncActions } from './SyncPanel'
+import type { GithubAccount } from '@onyx/format'
 import type { SyncController } from '../useSync'
 
 export type SettingsSection = 'general' | 'appearance' | 'sidebar' | 'journal' | 'templates' | 'sync' | 'ai' | 'plugins' | 'callouts' | 'shortcuts' | 'about'
@@ -54,7 +55,8 @@ interface Props {
   /** Callouts propios (los de Obsidian vienen marcados y no se editan aquí) */
   callouts: readonly CalloutType[]
   onSaveCallouts: (list: CalloutType[]) => void
-  vaultRoot: string
+  /** null: sin proyecto abierto (pantalla de inicio): solo los ajustes de la app */
+  vaultRoot: string | null
   onChangeVault: () => void
   sync: SyncController
   /** Nombre del proyecto (sugerido para el repositorio de GitHub) */
@@ -130,7 +132,7 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
         label={st?.enabled ? (remote ? tr('sync.withRemote') : tr('sync.localOnly')) : tr('sync.off')}
         hint={when ? tr('sync.lastSync', { when }) : undefined}
       >
-        {remote || (st?.enabled && !account) ? (
+        {(remote && !sync.gone) || (st?.enabled && !account) ? (
           <button type="button" className="btn-primary btn-small" disabled={sync.busy || a.working} onClick={() => void a.syncNow()}>
             {sync.busy ? tr('sync.busy') : remote ? tr('sync.now') : tr('sync.commitNow')}
           </button>
@@ -149,7 +151,9 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
       )}
 
       <h3 className="set-subtitle">{tr('sync.repo')}</h3>
-      {remote ? (
+      {remote && sync.gone ? (
+        <RepoGone remote={remote} account={!!account} vaultName={vaultName} actions={a} lang={lang} tr={tr} />
+      ) : remote ? (
         <Row label={repoLabel(remote)} hint={remote}>
           {page ? (
             <button type="button" className="btn-ghost btn-small" onClick={() => void api.openUrl(page)}>
@@ -165,7 +169,8 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
       ) : !account ? (
         <p className="field-hint">{tr('sync.noRemote')}</p>
       ) : null}
-      {account && (!remote || changeRepo) ? (
+      {remote && !sync.gone ? <RepoActions remote={remote} actions={a} tr={tr} /> : null}
+      {account && (!remote || changeRepo) && !sync.gone ? (
         <RepoSetup
           vaultName={vaultName}
           disabled={a.working}
@@ -178,7 +183,7 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
         />
       ) : null}
 
-      {remote ? (
+      {remote && !sync.gone ? (
         <>
           <Toggle label={tr('sync.auto')} hint={tr('sync.autoDesc')} checked={!!info?.settings.autosync} onChange={(v) => void a.saveSettings({ autosync: v })} />
           {info?.settings.autosync ? (
@@ -189,7 +194,7 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
         </>
       ) : null}
 
-      <SyncFeedback msg={a.msg} done={a.done} error={sync.error} />
+      <SyncFeedback msg={a.msg} done={a.done} error={sync.gone ? null : sync.error} />
 
       <details className="sync-advanced">
         <summary>{tr('sync.advanced')}</summary>
@@ -211,6 +216,48 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
     </>
   )
 }
+
+/**
+ * Ajustes › Sincronización sin proyecto abierto (pantalla de inicio): la
+ * cuenta de GitHub del equipo, para clonar y para los proyectos.
+ */
+function GithubAccountSettings({ lang, tr }: { lang: Lang; tr: Props['tr'] }) {
+  const [gh, setGh] = useState<GithubAccount | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const load = async () => setGh(await api.githubAccount())
+  useEffect(() => {
+    void load().catch(() => {})
+  }, [])
+  const logout = async () => {
+    setMsg(null)
+    try {
+      await api.githubLogout()
+      await load()
+    } catch (e) {
+      setMsg(errorText(lang, e))
+    }
+  }
+  if (!gh) return null
+  return (
+    <>
+      <p className="field-hint set-desc">{tr('sync.accountDesc')}</p>
+      <h3 className="set-subtitle">{tr('sync.account')}</h3>
+      {gh.account ? (
+        <Row label={`${tr('sync.connectedAs')} ${gh.account.login}`} hint={tr('sync.logoutHint')}>
+          <button type="button" className="btn-ghost btn-small" onClick={() => void logout()}>
+            {tr('sync.logout')}
+          </button>
+        </Row>
+      ) : (
+        <GithubLogin deviceFlow={gh.device_flow} onConnected={load} lang={lang} tr={tr} />
+      )}
+      {msg ? <p className="error-text">{msg}</p> : null}
+    </>
+  )
+}
+
+/** Secciones que tienen sentido sin proyecto abierto (pantalla de inicio). */
+const APP_SECTIONS: SettingsSection[] = ['general', 'appearance', 'sync', 'ai', 'shortcuts', 'about']
 
 /** Ajustes de la app y del proyecto, por secciones (como los de Notion). */
 export function SettingsMenu(props: Props) {
@@ -264,21 +311,25 @@ export function SettingsMenu(props: Props) {
                 </button>
               </div>
             </Row>
-            <Row label={tr('settings.vault')} hint={vaultRoot}>
-              <button type="button" className="btn-ghost btn-small" onClick={onChangeVault}>
-                <FolderOpen size={14} /> {tr('project.openFolder')}
-              </button>
-            </Row>
-            <Row label={tr('import.label')} hint={tr('import.hint')}>
-              <button type="button" className="btn-ghost btn-small" onClick={onImport}>
-                <Download size={14} /> {tr('import.title')}
-              </button>
-            </Row>
-            <Row label={tr('export.label')} hint={tr('export.hint')}>
-              <button type="button" className="btn-ghost btn-small" onClick={onExport}>
-                <FileDown size={14} /> {tr('export.projectButton')}
-              </button>
-            </Row>
+            {vaultRoot ? (
+              <>
+                <Row label={tr('settings.vault')} hint={vaultRoot}>
+                  <button type="button" className="btn-ghost btn-small" onClick={onChangeVault}>
+                    <FolderOpen size={14} /> {tr('project.openFolder')}
+                  </button>
+                </Row>
+                <Row label={tr('import.label')} hint={tr('import.hint')}>
+                  <button type="button" className="btn-ghost btn-small" onClick={onImport}>
+                    <Download size={14} /> {tr('import.title')}
+                  </button>
+                </Row>
+                <Row label={tr('export.label')} hint={tr('export.hint')}>
+                  <button type="button" className="btn-ghost btn-small" onClick={onExport}>
+                    <FileDown size={14} /> {tr('export.projectButton')}
+                  </button>
+                </Row>
+              </>
+            ) : null}
           </>
         )
       case 'appearance':
@@ -416,7 +467,7 @@ export function SettingsMenu(props: Props) {
           </>
         )
       case 'sync':
-        return <SyncSettings sync={sync} vaultName={vaultName} lang={lang} tr={tr} />
+        return vaultRoot ? <SyncSettings sync={sync} vaultName={vaultName} lang={lang} tr={tr} /> : <GithubAccountSettings lang={lang} tr={tr} />
       case 'ai':
         return (
           <>
@@ -600,7 +651,7 @@ export function SettingsMenu(props: Props) {
       <div className="settings-modal" onMouseDown={(e) => e.stopPropagation()}>
         <nav className="settings-nav">
           <div className="settings-nav-title">{tr('settings.title')}</div>
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => vaultRoot || APP_SECTIONS.includes(s.id)).map((s) => (
             <button key={s.id} type="button" className={`sb-item ${s.id === section ? 'is-active' : ''}`} onClick={() => setSection(s.id)}>
               <span className="sb-item-icon">
                 <s.icon size={16} />

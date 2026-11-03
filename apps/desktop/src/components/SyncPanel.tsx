@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Copy, ExternalLink, Globe, Lock } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { AlertTriangle, Check, Copy, ExternalLink, Globe, Lock } from 'lucide-react'
 import type { DeviceCode, GhRepo, SyncResult, SyncSettings } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
 import type { SyncController } from '../useSync'
+import { ConfirmDialog, type ConfirmRequest } from './ConfirmDialog'
 
 type Tr = (key: I18nKey, vars?: Record<string, string | number>) => string
 
@@ -108,6 +110,8 @@ export function useSyncActions(sync: SyncController, lang: Lang, tr: Tr) {
       }),
     saveSettings: (patch: Partial<SyncSettings>) =>
       act(async () => sync.setInfo(await api.syncSaveSettings({ ...sync.info!.settings, ...patch }))),
+    /** Deja de sincronizar con el repositorio (sigue en GitHub; las notas, aquí) */
+    disconnect: () => act(async () => sync.setInfo(await api.syncRemoveRemote())),
     logout: () =>
       act(async () => {
         await api.githubLogout()
@@ -173,19 +177,24 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
         </section>
 
         <section className={`sync-step ${account || remote ? '' : 'is-later'}`}>
-          <span className={`sync-step-num ${remote ? 'is-done' : ''}`}>{remote ? <Check size={13} /> : 2}</span>
+          <span className={`sync-step-num ${remote && !sync.gone ? 'is-done' : ''}`}>{remote && !sync.gone ? <Check size={13} /> : 2}</span>
           <div className="sync-step-body">
             <h3>{tr('sync.step2')}</h3>
-            {remote ? (
-              <div className="sync-repo-row">
-                <Lock size={14} />
-                <b>{repoLabel(remote)}</b>
-                {page ? (
-                  <button type="button" className="link-button" onClick={() => void api.openUrl(page)}>
-                    {tr('sync.openRepo')} <ExternalLink size={13} />
-                  </button>
-                ) : null}
-              </div>
+            {remote && sync.gone ? (
+              <RepoGone remote={remote} account={!!account} vaultName={vaultName} actions={a} lang={lang} tr={tr} />
+            ) : remote ? (
+              <>
+                <div className="sync-repo-row">
+                  <Lock size={14} />
+                  <b>{repoLabel(remote)}</b>
+                  {page ? (
+                    <button type="button" className="link-button" onClick={() => void api.openUrl(page)}>
+                      {tr('sync.openRepo')} <ExternalLink size={13} />
+                    </button>
+                  ) : null}
+                </div>
+                <RepoActions remote={remote} actions={a} tr={tr} />
+              </>
             ) : account ? (
               <RepoSetup vaultName={vaultName} disabled={a.working} onPick={a.pickRepo} lang={lang} tr={tr} />
             ) : (
@@ -197,7 +206,7 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
           </div>
         </section>
 
-        {remote ? (
+        {remote && !sync.gone ? (
           <label className="settings-check sync-auto">
             <input type="checkbox" checked={!!info?.settings.autosync} onChange={(e) => void a.saveSettings({ autosync: e.target.checked })} />
             {tr('sync.autoDesc')}
@@ -223,18 +232,105 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
           <ManualRemote current={remote} disabled={a.working} onSave={(url) => void a.setRemote(url)} tr={tr} />
         </details>
 
-        <SyncFeedback msg={a.msg} done={a.done} error={sync.error} />
+        <SyncFeedback msg={a.msg} done={a.done} error={sync.gone ? null : sync.error} />
         <div className="dialog-actions">
           <button className="btn-ghost" onClick={onClose}>
             {tr('sync.close')}
           </button>
-          {remote || (status?.enabled && !account) ? (
+          {(remote && !sync.gone) || (status?.enabled && !account) ? (
             <button className="btn-primary" disabled={sync.busy || a.working} onClick={() => void a.syncNow()}>
               {sync.busy ? tr('sync.busy') : remote ? tr('sync.now') : tr('sync.commitNow')}
             </button>
           ) : null}
         </div>
       </div>
+    </div>
+  )
+}
+
+type SyncActions = ReturnType<typeof useSyncActions>
+
+/**
+ * Dejar de usar el repositorio: desconectarlo (sigue en GitHub) o borrarlo.
+ * Borrar lo hace GitHub en su página (abajo, «Delete this repository»): para
+ * hacerlo desde aquí Onyx tendría que pedir permiso para borrar cualquier
+ * repositorio de la cuenta, y eso no lo necesita para nada más.
+ */
+export function RepoActions({ remote, actions, tr }: { remote: string; actions: SyncActions; tr: Tr }) {
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+  const page = repoPage(remote)
+  const name = repoLabel(remote)
+  return (
+    <div className="sync-repo-actions">
+      <button
+        type="button"
+        className="link-button"
+        disabled={actions.working}
+        onClick={() =>
+          setConfirm({
+            title: tr('sync.disconnectTitle', { name }),
+            body: tr('sync.disconnectBody'),
+            confirm: tr('sync.disconnect'),
+            cancel: tr('sync.cancel'),
+            onConfirm: () => void actions.disconnect(),
+          })
+        }
+      >
+        {tr('sync.disconnect')}
+      </button>
+      {page ? (
+        <button
+          type="button"
+          className="link-button is-danger"
+          disabled={actions.working}
+          onClick={() =>
+            setConfirm({
+              title: tr('sync.deleteTitle', { name }),
+              body: tr('sync.deleteBody'),
+              confirm: tr('sync.deleteGo'),
+              cancel: tr('sync.cancel'),
+              danger: true,
+              onConfirm: () => {
+                void actions.disconnect()
+                void api.openUrl(`${page}/settings`)
+              },
+            })
+          }
+        >
+          {tr('sync.delete')}
+        </button>
+      ) : null}
+      {confirm ? createPortal(<ConfirmDialog req={confirm} onClose={() => setConfirm(null)} />, document.body) : null}
+    </div>
+  )
+}
+
+/** El repositorio ya no está en GitHub: otro (nuevo o uno tuyo) o desconectarlo. */
+export function RepoGone({
+  remote,
+  account,
+  vaultName,
+  actions,
+  lang,
+  tr,
+}: {
+  remote: string
+  account: boolean
+  vaultName: string
+  actions: SyncActions
+  lang: Lang
+  tr: Tr
+}) {
+  return (
+    <div className="sync-gone" role="alert">
+      <p className="sync-gone-title">
+        <AlertTriangle size={15} /> {tr('sync.goneTitle', { name: repoLabel(remote) })}
+      </p>
+      <p className="settings-hint">{tr('sync.goneBody')}</p>
+      {account ? <RepoSetup vaultName={vaultName} disabled={actions.working} onPick={actions.pickRepo} lang={lang} tr={tr} /> : null}
+      <button type="button" className="btn-ghost btn-small" disabled={actions.working} onClick={() => void actions.disconnect()}>
+        {tr('sync.goneDisconnect')}
+      </button>
     </div>
   )
 }

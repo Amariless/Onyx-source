@@ -9,7 +9,7 @@ use anyhow::{anyhow, Result};
 use onyx_core::{is_note, ChangedNotes};
 use onyx_sync::github::{self, DeviceCode, DevicePoll, GhRepo, GhUser};
 use onyx_sync::secrets::Secrets;
-use onyx_sync::{Auth, Author, Resolution, SyncResult, SyncStatus};
+use onyx_sync::{Auth, Author, Resolution, SyncError, SyncResult, SyncStatus};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -30,6 +30,17 @@ pub struct SyncInfo {
     /// Hay `client_id` de OAuth: se puede iniciar sesión con código
     pub device_flow: bool,
     pub settings: SyncSettings,
+}
+
+/// La cuenta de GitHub de este equipo (no depende de ningún proyecto: sirve
+/// en la pantalla de inicio para clonar y en Ajustes sin proyecto abierto).
+#[derive(Serialize, Clone, Debug, TS)]
+#[ts(export, export_to = "../../../../packages/format/src/generated/")]
+pub struct GithubAccount {
+    #[ts(type = "import('./GhUser').GhUser | null")]
+    pub account: Option<GhUser>,
+    /// Hay `client_id` de OAuth: se puede iniciar sesión con código
+    pub device_flow: bool,
 }
 
 /// Ajustes de sync de un vault.
@@ -210,9 +221,49 @@ pub async fn sync_save_settings(
 #[tauri::command]
 pub async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SyncResult> {
     with_git(&state, move |s| {
-        let result = s.git.sync(&auth(&app), &author(&app), &commit_message())?;
+        let auth = auth(&app);
+        let result = s
+            .git
+            .sync(&auth, &author(&app), &commit_message())
+            .map_err(|e| remote_gone(s, &auth, e))?;
         after_sync(&app, s, &result);
         Ok(result)
+    })
+    .await
+}
+
+/// Si sincronizar falla contra un repositorio de GitHub, se le pregunta a
+/// GitHub si aún existe: borrado (o de otra cuenta) → `sync_remote_gone`,
+/// para que la app ofrezca otro repositorio o desconectarlo en vez de
+/// reintentar para siempre.
+fn remote_gone(s: &Session, auth: &Auth, e: anyhow::Error) -> anyhow::Error {
+    let code = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<SyncError>())
+        .map(SyncError::code);
+    if !matches!(code, Some("sync_auth" | "sync_network")) {
+        return e;
+    }
+    let full = s
+        .git
+        .status()
+        .ok()
+        .and_then(|st| st.remote)
+        .and_then(|url| github::full_name(&url));
+    match (full, &auth.token) {
+        (Some(full), Some(token)) if github::repo_exists(token, &full).ok() == Some(false) => {
+            SyncError::RemoteGone.into()
+        }
+        _ => e,
+    }
+}
+
+/// Deja de sincronizar con el repositorio (el historial se queda en el equipo).
+#[tauri::command]
+pub async fn sync_remove_remote(app: AppHandle, state: State<'_, AppState>) -> CmdResult<SyncInfo> {
+    with_git(&state, move |s| {
+        s.git.remove_remote()?;
+        info(&app, s)
     })
     .await
 }
@@ -281,6 +332,14 @@ pub async fn github_device_poll(app: AppHandle, device_code: String) -> CmdResul
 #[tauri::command]
 pub async fn github_set_token(app: AppHandle, token: String) -> CmdResult<GhUser> {
     blocking(move || connect(&app, token.trim())).await
+}
+
+#[tauri::command]
+pub async fn github_account(app: AppHandle) -> CmdResult<GithubAccount> {
+    Ok(GithubAccount {
+        account: load_account(&app),
+        device_flow: client_id().is_some(),
+    })
 }
 
 #[tauri::command]
@@ -359,19 +418,6 @@ fn repo_name(name: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::repo_name;
-
-    #[test]
-    fn nombres_de_repositorio_validos() {
-        assert_eq!(repo_name("Mis notas"), "Mis-notas");
-        assert_eq!(repo_name("Diseño & Código"), "Diseno-Codigo");
-        assert_eq!(repo_name("  ..  "), "notas");
-        assert_eq!(repo_name("trabajo_2026.v2"), "trabajo_2026.v2");
-    }
-}
-
 /// Clona un vault (otro equipo) en `parent/<nombre>` y lo abre.
 #[tauri::command]
 pub async fn clone_vault(app: AppHandle, url: String, parent: String) -> CmdResult<VaultInfo> {
@@ -395,4 +441,17 @@ pub async fn clone_vault(app: AppHandle, url: String, parent: String) -> CmdResu
         open_session(&app, &app.state::<AppState>(), &dest.to_string_lossy())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repo_name;
+
+    #[test]
+    fn nombres_de_repositorio_validos() {
+        assert_eq!(repo_name("Mis notas"), "Mis-notas");
+        assert_eq!(repo_name("Diseño & Código"), "Diseno-Codigo");
+        assert_eq!(repo_name("  ..  "), "notas");
+        assert_eq!(repo_name("trabajo_2026.v2"), "trabajo_2026.v2");
+    }
 }

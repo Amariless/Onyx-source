@@ -359,3 +359,42 @@ fn api_de_github_con_token_invalido() {
     let err = github::user("token-invalido").unwrap_err();
     assert_eq!(err.downcast_ref::<SyncError>(), Some(&SyncError::Auth));
 }
+
+#[test]
+fn desconectar_el_remoto_deja_el_historial_y_solo_guarda_en_local() {
+    let w = world();
+    let ga = GitSync::new(&w.a);
+    let st = ga.remove_remote().unwrap();
+    assert_eq!(st.remote, None);
+    assert_eq!((st.ahead, st.behind), (0, 0));
+    assert!(st.last_commit.is_some());
+    fs::write(w.a.join("Otra.md"), "otra\n").unwrap();
+    assert_eq!(
+        ga.sync(&no_auth(), &author(), "local").unwrap().outcome,
+        "committed"
+    );
+    // y se puede volver a conectar
+    assert_eq!(
+        ga.set_remote(&w.remote).unwrap().remote.as_deref(),
+        Some(w.remote.as_str())
+    );
+}
+
+#[test]
+fn nombres_de_repositorio_de_github() {
+    use github::full_name;
+    assert_eq!(
+        full_name("https://github.com/ana/notas.git").as_deref(),
+        Some("ana/notas")
+    );
+    assert_eq!(
+        full_name("https://github.com/ana/notas").as_deref(),
+        Some("ana/notas")
+    );
+    assert_eq!(
+        full_name("git@github.com:ana/notas.git").as_deref(),
+        Some("ana/notas")
+    );
+    assert_eq!(full_name("https://gitlab.com/ana/notas.git"), None);
+    assert_eq!(full_name("https://github.com/ana"), None);
+}

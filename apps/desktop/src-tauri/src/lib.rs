@@ -1918,6 +1918,7 @@ pub fn run() {
             sync::sync_info,
             sync::sync_init,
             sync::sync_set_remote,
+            sync::sync_remove_remote,
             sync::sync_save_settings,
             sync::sync_now,
             sync::sync_resolve,
@@ -1926,6 +1927,7 @@ pub fn run() {
             sync::github_device_poll,
             sync::github_set_token,
             sync::github_logout,
+            sync::github_account,
             sync::github_repos,
             sync::github_create_repo,
             sync::clone_vault

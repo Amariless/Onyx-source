@@ -141,6 +141,44 @@ test('ajustes de sincronización: conectar, crear el repositorio y cerrar sesió
   await expect(page.locator('.sync-panel')).toHaveCount(0)
 })
 
+test('repositorio borrado en GitHub: se avisa y se puede elegir otro o desconectarlo', async ({ page }) => {
+  await page.goto('/dev/mock.html?gone=1')
+  // la nube sincroniza: GitHub dice que el repositorio ya no existe
+  await page.locator('.sb-bottom .sb-sync').click()
+  await expect(page.locator('.sb-sync')).toHaveAttribute('aria-label', 'El repositorio ya no existe')
+  // y entonces la nube abre el panel con qué hacer
+  await page.locator('.sb-bottom .sb-sync').click()
+  await expect(page.getByRole('alert')).toContainText('«demo-onyx/borrado» ya no está en GitHub')
+  await expect(page.getByRole('button', { name: 'Sincronizar ahora' })).toHaveCount(0)
+  // uno nuevo con un clic
+  await page.getByRole('button', { name: 'Crear repositorio privado' }).click()
+  await expect(page.getByRole('status')).toHaveText(/Sincronizado con GitHub/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  // y desconectarlo (pide confirmar)
+  await page.getByRole('button', { name: 'Desconectar', exact: true }).click()
+  await page.locator('.confirm-dialog').getByRole('button', { name: 'Desconectar' }).click()
+  await expect(page.getByRole('button', { name: 'Crear repositorio privado' })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __onyxSync: { remote: string | null } }).__onyxSync.remote)).toBeNull()
+})
+
+test('inicio: ajustes con la cuenta de GitHub y clonar eligiendo uno de tus repositorios', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await page.locator('.sb-projects').click()
+  await expect(page.locator('.launcher')).toBeVisible()
+  await page.locator('.launcher-settings').click()
+  // sin proyecto: solo los ajustes de la app
+  await expect(page.locator('.settings-nav').getByRole('button', { name: 'Plantillas' })).toHaveCount(0)
+  await page.locator('.settings-nav').getByRole('button', { name: 'Sincronización' }).click()
+  await page.locator('.settings-body').getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
+  await expect(page.locator('.settings-body').getByText('Conectado como demo-onyx')).toBeVisible({ timeout: 8000 })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /Clonar desde GitHub/ }).click()
+  await page.getByRole('option', { name: /demo-onyx\/notas/ }).click()
+  await expect(page.getByLabel('Dirección del repositorio')).toHaveValue('https://github.com/demo-onyx/notas.git')
+  await page.getByRole('button', { name: 'Clonar y abrir' }).click()
+  await expect(page.locator('.launcher')).toHaveCount(0)
+})
+
 test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {
   await openNote(page, 'Con plugin')
   const block = page.locator('.onyx-query.is-plugin')

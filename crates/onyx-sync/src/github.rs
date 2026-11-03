@@ -147,6 +147,30 @@ pub fn repos(token: &str) -> Result<Vec<GhRepo>> {
     .into_json()?)
 }
 
+/// `https://github.com/dueño/repo(.git)` → `dueño/repo` (None si no es de GitHub).
+pub fn full_name(url: &str) -> Option<String> {
+    let rest = url
+        .trim()
+        .trim_end_matches('/')
+        .split_once("github.com")?
+        .1
+        .trim_start_matches([':', '/']);
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let (owner, name) = rest.split_once('/')?;
+    (!owner.is_empty() && !name.is_empty() && !name.contains('/'))
+        .then(|| format!("{owner}/{name}"))
+}
+
+/// ¿Existe el repositorio y esta cuenta puede verlo? (GitHub responde 404
+/// igual si se borró que si es de otra cuenta sin acceso.)
+pub fn repo_exists(token: &str, full_name: &str) -> Result<bool> {
+    match get(token, &format!("/repos/{full_name}")) {
+        Ok(_) => Ok(true),
+        Err(e) if e.to_string().contains("GitHub respondió 404") => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Crea un repositorio (privado por defecto) para el vault.
 pub fn create_repo(token: &str, name: &str, private: bool) -> Result<GhRepo> {
     Ok(agent()

@@ -44,6 +44,8 @@ pub enum SyncError {
     NoMerge,
     /// La carpeta de destino de una clonación no está vacía.
     NotEmpty,
+    /// El repositorio remoto ya no existe (o la cuenta ya no tiene acceso).
+    RemoteGone,
 }
 
 impl SyncError {
@@ -57,6 +59,7 @@ impl SyncError {
             SyncError::Busy => "sync_busy",
             SyncError::NoMerge => "sync_no_merge",
             SyncError::NotEmpty => "sync_not_empty",
+            SyncError::RemoteGone => "sync_remote_gone",
         }
     }
 }
@@ -72,6 +75,7 @@ impl fmt::Display for SyncError {
             SyncError::Busy => write!(f, "hay archivos cambiando; reintenta"),
             SyncError::NoMerge => write!(f, "no hay ninguna fusión pendiente"),
             SyncError::NotEmpty => write!(f, "la carpeta de destino no está vacía"),
+            SyncError::RemoteGone => write!(f, "el repositorio remoto ya no existe"),
         }
     }
 }
@@ -208,6 +212,26 @@ impl GitSync {
         } else {
             repo.remote("origin", url)?;
         }
+        self.status()
+    }
+
+    /// Quita el remoto `origin` (y lo que se sabía de sus ramas): el vault
+    /// sigue con su historial, solo en este equipo.
+    pub fn remove_remote(&self) -> Result<SyncStatus> {
+        let repo = self.open()?;
+        if repo.find_remote("origin").is_ok() {
+            repo.remote_delete("origin")?;
+        }
+        let stale: Vec<String> = repo
+            .references_glob("refs/remotes/origin/*")?
+            .filter_map(|r| r.ok()?.name().map(String::from))
+            .collect();
+        for name in stale {
+            if let Ok(mut r) = repo.find_reference(&name) {
+                r.delete()?;
+            }
+        }
+        *self.pending.lock().unwrap() = None;
         self.status()
     }
 
@@ -568,6 +592,9 @@ fn net_error(e: git2::Error) -> anyhow::Error {
         || (e.class() == ErrorClass::Http && e.message().contains("401"))
     {
         return SyncError::Auth.into();
+    }
+    if e.class() == ErrorClass::Http && e.message().contains("404") {
+        return SyncError::RemoteGone.into();
     }
     match e.class() {
         ErrorClass::Net | ErrorClass::Http | ErrorClass::Ssl | ErrorClass::Os => {

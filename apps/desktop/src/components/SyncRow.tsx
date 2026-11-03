@@ -34,6 +34,12 @@ export function SyncRow({ sync, onOpen, tr }: Props) {
     Icon = RefreshCw
     label = tr('sync.busy')
     cls = 'is-busy'
+  } else if (sync.gone) {
+    // el repositorio se borró en GitHub: el panel ofrece otro o desconectarlo
+    Icon = AlertTriangle
+    label = tr('sync.goneShort')
+    cls = 'is-error'
+    onClick = onOpen
   } else if (st.merging || sync.conflicts) {
     Icon = AlertTriangle
     label = tr('sync.conflicts')

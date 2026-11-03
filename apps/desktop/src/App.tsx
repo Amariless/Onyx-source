@@ -620,11 +620,7 @@ export function App() {
 
   /** Otro equipo: clona el proyecto de GitHub (u otro remoto). */
   const cloneVault = useCallback(
-    (url: string, token: string, parent: string) =>
-      switchVault(async () => {
-        if (token.trim()) await api.githubSetToken(token)
-        return api.cloneVault(url, parent)
-      }, 'error.vaultClone'),
+    (url: string, parent: string) => switchVault(() => api.cloneVault(url, parent), 'error.vaultClone'),
     [switchVault],
   )
 
@@ -1659,6 +1655,47 @@ export function App() {
     </>
   )
 
+  // Ajustes: también en la pantalla de inicio (sin proyecto), solo los de la app
+  const projectLabel = vault ? config.project.name || projectName(vault.root) : ''
+  const settingsMenu = settings ? (
+    <SettingsMenu
+      section={settings}
+      lang={lang}
+      onLang={setLang}
+      appearance={appearance}
+      onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
+      callouts={callouts}
+      onSaveCallouts={(list) => void saveCallouts(list)}
+      vaultRoot={vault?.root ?? null}
+      onChangeVault={chooseVault}
+      sync={sync}
+      vaultName={projectLabel}
+      onImport={() => {
+        setSettings(null)
+        setShowImport(true)
+      }}
+      onExport={() => {
+        setSettings(null)
+        setExportReq({ roots: tree, name: projectLabel, project: true })
+      }}
+      onUpdateFound={(u) => {
+        setSettings(null)
+        setUpdate(u)
+      }}
+      onPluginsChanged={() => void pluginHost.load()}
+      onAiSaved={setAiConfigured}
+      onClose={() => setSettings(null)}
+      config={config}
+      notes={notes}
+      templates={templates}
+      folders={folders}
+      onSaveTemplatesFolder={(f) => void saveTemplatesFolder(f)}
+      onSaveJournal={(j) => void saveJournal(j)}
+      onSaveSidebar={(s) => void saveSidebar(s)}
+      tr={tr}
+    />
+  ) : null
+
   if (vault === undefined) return <div className="boot" aria-busy="true" />
 
   if (!vault)
@@ -1670,6 +1707,8 @@ export function App() {
           onChoose={chooseVault}
           onCreate={createVault}
           onClone={cloneVault}
+          onSettings={() => setSettings('general')}
+          lang={lang}
           onForget={(root) =>
             void api
               .forgetVault(root)
@@ -1685,6 +1724,7 @@ export function App() {
           error={error}
           tr={tr}
         />
+        {settingsMenu}
         {confirmReq ? <ConfirmDialog req={confirmReq} onClose={() => setConfirmReq(null)} /> : null}
         {updates}
         {toast ? (
@@ -2132,44 +2172,7 @@ export function App() {
         />
       ) : null}
 
-      {settings ? (
-        <SettingsMenu
-          section={settings}
-          lang={lang}
-          onLang={setLang}
-          appearance={appearance}
-          onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
-          callouts={callouts}
-          onSaveCallouts={(list) => void saveCallouts(list)}
-          vaultRoot={vault.root}
-          onChangeVault={chooseVault}
-          sync={sync}
-          vaultName={name}
-          onImport={() => {
-            setSettings(null)
-            setShowImport(true)
-          }}
-          onExport={() => {
-            setSettings(null)
-            setExportReq({ roots: tree, name, project: true })
-          }}
-          onUpdateFound={(u) => {
-            setSettings(null)
-            setUpdate(u)
-          }}
-          onPluginsChanged={() => void pluginHost.load()}
-          onAiSaved={setAiConfigured}
-          onClose={() => setSettings(null)}
-          config={config}
-          notes={notes}
-          templates={templates}
-          folders={folders}
-          onSaveTemplatesFolder={(f) => void saveTemplatesFolder(f)}
-          onSaveJournal={(j) => void saveJournal(j)}
-          onSaveSidebar={(s) => void saveSidebar(s)}
-          tr={tr}
-        />
-      ) : null}
+      {settingsMenu}
 
       {showSync ? <SyncPanel sync={sync} vaultName={name} lang={lang} onClose={() => setShowSync(false)} tr={tr} /> : null}
 
@@ -2226,6 +2229,7 @@ export function App() {
           }}
           onClone={cloneVault}
           onClose={() => setProjectDialog(null)}
+          lang={lang}
           tr={tr}
         />
       ) : null}

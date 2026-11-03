@@ -619,6 +619,18 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
   MIT). El código se copia con el portapapeles del sistema en Linux
   (`copy_text`: WebKitGTK no deja escribir fuera del clic) y el botón dice
   «¡Copiado!» solo si de verdad se copió.
+- **Repositorio borrado**: si sincronizar falla contra un remoto de GitHub,
+  se le pregunta a la API si existe; si no (borrado o de otra cuenta), el
+  error es `sync_remote_gone`: la nube lo marca, la automática para y el
+  panel ofrece crear uno nuevo, usar otro tuyo o desconectarlo
+  (`sync_remove_remote`, el historial se queda). «Eliminar en GitHub…»
+  desconecta y abre los ajustes del repositorio en GitHub: borrarlo desde
+  Onyx exigiría pedir el permiso `delete_repo` (borrar cualquier repositorio
+  de la cuenta) a todos los usuarios.
+- **Inicio**: Ajustes también sin proyecto (solo los de la app: idioma,
+  apariencia, cuenta de GitHub, IA, atajos, acerca de). «Clonar desde
+  GitHub» lista tus repositorios si la cuenta está conectada (o inicia
+  sesión ahí mismo); sin campo de token.
 
 ## Reglas del repositorio
 

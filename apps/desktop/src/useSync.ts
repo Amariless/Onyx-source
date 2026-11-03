@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Conflict, Resolution, SyncInfo, SyncResult } from '@onyx/format'
 import type { Lang } from '@onyx/i18n'
-import { api, errorText } from './api'
+import { api, errorText, isCmdError } from './api'
 
 /** Estado de la sincronización del vault abierto (Git + GitHub). */
 export interface SyncController {
   info: SyncInfo | null
   busy: boolean
   error: string | null
+  /** El repositorio de GitHub ya no existe (o la cuenta ya no tiene acceso) */
+  gone: boolean
   /** Conflictos esperando decisión (abre el diálogo) */
   conflicts: Conflict[] | null
   /** Último resultado: committed | up_to_date | pushed | pulled | merged | conflicts */
@@ -40,6 +42,8 @@ export function useSync({ active, flush, lang }: Options): SyncController {
   const [error, setError] = useState<string | null>(null)
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null)
   const [last, setLast] = useState<SyncController['last']>(null)
+  /** Remoto que GitHub dijo que ya no existe (cambiarlo o quitarlo lo olvida) */
+  const [goneUrl, setGoneUrl] = useState<string | null>(null)
   const busyRef = useRef(false)
 
   const refresh = useCallback(async () => {
@@ -60,6 +64,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
     setLast({ outcome: result.outcome, at: Date.now() })
     setConflicts(result.outcome === 'conflicts' ? result.conflicts : null)
     setError(null)
+    setGoneUrl(null)
   }, [])
 
   const run = useCallback(
@@ -74,6 +79,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
         return result
       } catch (e) {
         setError(errorText(lang, e))
+        if (isCmdError(e, 'sync_remote_gone')) setGoneUrl((await api.syncInfo().catch(() => null))?.status.remote ?? null)
         return null
       } finally {
         busyRef.current = false
@@ -94,9 +100,11 @@ export function useSync({ active, flush, lang }: Options): SyncController {
     }
   }, [lang])
 
-  // autosync: al abrir y cada `interval` minutos
+  const remote = info?.status.remote ?? null
+  const gone = !!goneUrl && goneUrl === remote
+  // autosync: al abrir y cada `interval` minutos (no contra un repositorio borrado)
   const enabled = !!info?.status.enabled
-  const auto = enabled && !!info?.settings.autosync
+  const auto = enabled && !!info?.settings.autosync && !gone
   const minutes = Math.max(1, info?.settings.interval ?? 10)
   const merging = !!info?.status.merging
   useEffect(() => {
@@ -118,7 +126,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
   const closeConflicts = useCallback(() => setConflicts(null), [])
   // el mismo objeto mientras nada cambie (la barra lateral no se redibuja)
   return useMemo(
-    () => ({ info, busy, error, conflicts, last, refresh, setInfo, syncNow, resolve, abort, openConflicts, closeConflicts }),
-    [info, busy, error, conflicts, last, refresh, syncNow, resolve, abort, openConflicts, closeConflicts],
+    () => ({ info, busy, error: goneUrl && !gone ? null : error, gone, conflicts, last, refresh, setInfo, syncNow, resolve, abort, openConflicts, closeConflicts }),
+    [info, busy, error, gone, goneUrl, conflicts, last, refresh, syncNow, resolve, abort, openConflicts, closeConflicts],
   )
 }
