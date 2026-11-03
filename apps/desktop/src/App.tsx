@@ -2144,10 +2144,7 @@ export function App() {
           vaultRoot={vault.root}
           onChangeVault={chooseVault}
           sync={sync}
-          onOpenSync={() => {
-            setSettings(null)
-            setShowSync(true)
-          }}
+          vaultName={name}
           onImport={() => {
             setSettings(null)
             setShowImport(true)

@@ -303,6 +303,8 @@ export const api = {
 
   /** Archivos copiados en el explorador (Linux; ver `clipboard_files`). */
   clipboardFiles: () => invoke<string[]>('clipboard_files'),
+  /** Copia texto con el portapapeles del sistema (Linux; si no, falla). */
+  copyText: (text: string) => invoke<void>('copy_text', { text }),
   /**
    * Archivos arrastrados desde el explorador (en Linux los recibe el sistema
    * con su ruta, ver `tauri.linux.conf.json`). Posición en píxeles CSS.

@@ -1885,6 +1885,7 @@ pub fn run() {
             media::reveal_path,
             media::open_vault_file,
             media::clipboard_files,
+            media::copy_text,
             media::latest_release,
             export::export_save,
             export::export_pdf,

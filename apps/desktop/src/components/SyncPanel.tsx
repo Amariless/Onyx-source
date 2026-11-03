@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, Globe, Lock } from 'lucide-react'
-import type { DeviceCode, GhRepo, SyncResult } from '@onyx/format'
+import type { DeviceCode, GhRepo, SyncResult, SyncSettings } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
 import type { SyncController } from '../useSync'
+
+type Tr = (key: I18nKey, vars?: Record<string, string | number>) => string
 
 interface Props {
   sync: SyncController
@@ -11,31 +13,45 @@ interface Props {
   vaultName: string
   lang: Lang
   onClose: () => void
-  tr: (key: I18nKey, vars?: Record<string, string | number>) => string
+  tr: Tr
 }
 
 const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Onyx'
 
 /** `https://github.com/usuario/notas.git` → `usuario/notas` (o la URL tal cual). */
-function repoLabel(url: string): string {
+export function repoLabel(url: string): string {
   const m = /github\.com[/:]([^/]+\/[^/]+?)(\.git)?$/i.exec(url)
   return m ? m[1] : url
 }
 
+/** La página del repositorio en GitHub (o null si el remoto no es de GitHub). */
+export function repoPage(url: string): string | null {
+  return /github\.com/i.test(url) ? url.replace(/\.git$/, '') : null
+}
+
 /**
- * Sincronización con GitHub, como un GitHub Desktop pequeño: conectar la
- * cuenta (el navegador pide permiso, sin tokens), crear el repositorio privado
- * del proyecto y listo. Git se activa solo cuando hace falta; lo técnico
- * (token, otra URL, solo en este equipo) queda en «Opciones avanzadas».
+ * Copia texto al portapapeles. En Linux lo hace el sistema (WebKitGTK no deja
+ * escribir fuera del clic que lo pidió); en el resto, el webview.
  */
-export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
-  const { info } = sync
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await api.copyText(text)
+    return true
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+/** Lo que hacen el asistente y Ajustes › Sincronización (igual en los dos). */
+export function useSyncActions(sync: SyncController, lang: Lang, tr: Tr) {
   const [msg, setMsg] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
-  const status = info?.status
-  const account = info?.account ?? null
-  const remote = status?.remote ?? null
 
   const act = async (fn: () => Promise<void>) => {
     setWorking(true)
@@ -64,22 +80,71 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
           ? null
           : tr('sync.result.synced')
 
-  const syncNow = () =>
-    act(async () => {
+  return {
+    msg,
+    done,
+    working,
+    act,
+    ensureGit,
+    syncNow: () =>
+      act(async () => {
+        await ensureGit()
+        const r = await sync.syncNow()
+        if (r) setDone(resultText(r))
+      }),
+    pickRepo: (repo: GhRepo) =>
+      act(async () => {
+        await ensureGit()
+        const next = await api.syncSetRemote(repo.clone_url)
+        // con el repositorio elegido, sincroniza sola (se puede quitar)
+        sync.setInfo(next.settings.autosync ? next : await api.syncSaveSettings({ ...next.settings, autosync: true }))
+        const r = await sync.syncNow()
+        if (r) setDone(resultText(r))
+      }),
+    setRemote: (url: string) =>
+      act(async () => {
+        await ensureGit()
+        sync.setInfo(await api.syncSetRemote(url))
+      }),
+    saveSettings: (patch: Partial<SyncSettings>) =>
+      act(async () => sync.setInfo(await api.syncSaveSettings({ ...sync.info!.settings, ...patch }))),
+    logout: () =>
+      act(async () => {
+        await api.githubLogout()
+        await sync.refresh()
+      }),
+    onConnected: async () => {
+      await sync.refresh()
       await ensureGit()
-      const r = await sync.syncNow()
-      if (r) setDone(resultText(r))
-    })
+    },
+  }
+}
 
-  const useRepo = (repo: GhRepo) =>
-    act(async () => {
-      await ensureGit()
-      const next = await api.syncSetRemote(repo.clone_url)
-      // con el repositorio elegido, sincroniza sola (se puede quitar abajo)
-      sync.setInfo(next.settings.autosync ? next : await api.syncSaveSettings({ ...next.settings, autosync: true }))
-      const r = await sync.syncNow()
-      if (r) setDone(resultText(r))
-    })
+/** Error o resultado de la última acción, bajo los controles. */
+export function SyncFeedback({ msg, done, error }: { msg: string | null; done: string | null; error: string | null }) {
+  if (msg || error) return <p className="error-text">{msg ?? error}</p>
+  if (!done) return null
+  return (
+    <p className="sync-done" role="status">
+      <Check size={14} /> {done}
+    </p>
+  )
+}
+
+/**
+ * Sincronización con GitHub, como un GitHub Desktop pequeño: conectar la
+ * cuenta (el navegador pide permiso, sin tokens), crear el repositorio privado
+ * del proyecto y listo. Git se activa solo cuando hace falta; lo técnico
+ * (token, otra URL, solo en este equipo) queda en «Opciones avanzadas». Se
+ * abre desde el botón de la nube; Ajustes tiene los mismos controles.
+ */
+export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
+  const { info } = sync
+  const a = useSyncActions(sync, lang, tr)
+  const status = info?.status
+  const account = info?.account ?? null
+  const remote = status?.remote ?? null
+  const page = remote ? repoPage(remote) : null
 
   return (
     <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('sync.title')} onClick={onClose}>
@@ -97,29 +162,12 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
                 <span>
                   {tr('sync.connectedAs')} <b>{account.login}</b>
                 </span>
-                <button
-                  className="btn-ghost btn-small"
-                  disabled={working}
-                  onClick={() =>
-                    act(async () => {
-                      await api.githubLogout()
-                      await sync.refresh()
-                    })
-                  }
-                >
+                <button className="btn-ghost btn-small" disabled={a.working} onClick={() => void a.logout()}>
                   {tr('sync.logout')}
                 </button>
               </div>
             ) : (
-              <GithubLogin
-                deviceFlow={!!info?.device_flow}
-                onConnected={async () => {
-                  await sync.refresh()
-                  await ensureGit()
-                }}
-                lang={lang}
-                tr={tr}
-              />
+              <GithubLogin deviceFlow={!!info?.device_flow} onConnected={a.onConnected} lang={lang} tr={tr} />
             )}
           </div>
         </section>
@@ -132,18 +180,14 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
               <div className="sync-repo-row">
                 <Lock size={14} />
                 <b>{repoLabel(remote)}</b>
-                {/github\.com/i.test(remote) ? (
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => void api.openUrl(remote.replace(/\.git$/, ''))}
-                  >
+                {page ? (
+                  <button type="button" className="link-button" onClick={() => void api.openUrl(page)}>
                     {tr('sync.openRepo')} <ExternalLink size={13} />
                   </button>
                 ) : null}
               </div>
             ) : account ? (
-              <RepoSetup vaultName={vaultName} disabled={working} onPick={useRepo} lang={lang} tr={tr} />
+              <RepoSetup vaultName={vaultName} disabled={a.working} onPick={a.pickRepo} lang={lang} tr={tr} />
             ) : (
               <p className="settings-hint">{tr('sync.repoDesc')}</p>
             )}
@@ -155,31 +199,14 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
 
         {remote ? (
           <label className="settings-check sync-auto">
-            <input
-              type="checkbox"
-              checked={!!info?.settings.autosync}
-              onChange={(e) => act(async () => sync.setInfo(await api.syncSaveSettings({ ...info!.settings, autosync: e.target.checked })))}
-            />
+            <input type="checkbox" checked={!!info?.settings.autosync} onChange={(e) => void a.saveSettings({ autosync: e.target.checked })} />
             {tr('sync.autoDesc')}
           </label>
         ) : null}
 
         <details className="sync-advanced">
           <summary>{tr('sync.advanced')}</summary>
-          {remote ? (
-            <div className="settings-options">
-              {[5, 10, 30, 60].map((m) => (
-                <button
-                  key={m}
-                  className={`settings-chip ${info?.settings.interval === m ? 'is-active' : ''}`}
-                  disabled={!info?.settings.autosync}
-                  onClick={() => act(async () => sync.setInfo(await api.syncSaveSettings({ ...info!.settings, interval: m })))}
-                >
-                  {tr('sync.minutes', { n: m })}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          {remote ? <IntervalChips sync={sync} onPick={(m) => void a.saveSettings({ interval: m })} tr={tr} /> : null}
           {status?.enabled ? (
             <div className="sync-facts">
               <span>
@@ -188,36 +215,21 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
               <span>{tr('sync.changes', { n: status.changes })}</span>
             </div>
           ) : (
-            <button type="button" className="link-button" disabled={working} onClick={() => act(ensureGit)}>
+            <button type="button" className="link-button" disabled={a.working} onClick={() => void a.act(a.ensureGit)}>
               {tr('sync.localOnlyEnable')}
             </button>
           )}
-          {!account && info?.device_flow ? <TokenLogin onConnected={sync.refresh} lang={lang} tr={tr} /> : null}
-          <ManualRemote
-            current={remote}
-            disabled={working}
-            onSave={(url) =>
-              act(async () => {
-                await ensureGit()
-                sync.setInfo(await api.syncSetRemote(url))
-              })
-            }
-            tr={tr}
-          />
+          {!account && info?.device_flow ? <TokenLogin onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
+          <ManualRemote current={remote} disabled={a.working} onSave={(url) => void a.setRemote(url)} tr={tr} />
         </details>
 
-        {msg || sync.error ? <p className="error-text">{msg ?? sync.error}</p> : null}
-        {done && !msg && !sync.error ? (
-          <p className="sync-done" role="status">
-            <Check size={14} /> {done}
-          </p>
-        ) : null}
+        <SyncFeedback msg={a.msg} done={a.done} error={sync.error} />
         <div className="dialog-actions">
           <button className="btn-ghost" onClick={onClose}>
             {tr('sync.close')}
           </button>
           {remote || (status?.enabled && !account) ? (
-            <button className="btn-primary" disabled={sync.busy || working} onClick={() => void syncNow()}>
+            <button className="btn-primary" disabled={sync.busy || a.working} onClick={() => void a.syncNow()}>
               {sync.busy ? tr('sync.busy') : remote ? tr('sync.now') : tr('sync.commitNow')}
             </button>
           ) : null}
@@ -227,12 +239,41 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
   )
 }
 
+/** Cada cuánto sincroniza la automática. */
+export function IntervalChips({ sync, onPick, tr }: { sync: SyncController; onPick: (minutes: number) => void; tr: Tr }) {
+  const settings = sync.info?.settings
+  return (
+    <div className="settings-options">
+      {[5, 10, 30, 60].map((m) => (
+        <button
+          key={m}
+          type="button"
+          className={`settings-chip ${settings?.interval === m ? 'is-active' : ''}`}
+          disabled={!settings?.autosync}
+          onClick={() => onPick(m)}
+        >
+          {tr('sync.minutes', { n: m })}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** El logo de GitHub (Octicons «mark-github», MIT). */
+export function GithubMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+    </svg>
+  )
+}
+
 /**
  * Conectar la cuenta: Onyx abre GitHub en el navegador con un código ya
  * copiado; al aceptar allí, queda conectada (Device Flow, sin tokens). Si la
  * build no tiene app OAuth, se conecta con un token.
  */
-function GithubLogin({
+export function GithubLogin({
   deviceFlow,
   onConnected,
   lang,
@@ -241,26 +282,29 @@ function GithubLogin({
   deviceFlow: boolean
   onConnected: () => Promise<void>
   lang: Lang
-  tr: Props['tr']
+  tr: Tr
 }) {
   const [code, setCode] = useState<DeviceCode | null>(null)
-  const [copied, setCopied] = useState(false)
+  /** Veces que se copió (cambia la clave y repite el destello) o -1 si falló */
+  const [copies, setCopies] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   if (!deviceFlow) return <TokenLogin onConnected={onConnected} lang={lang} tr={tr} />
 
-  const copy = (c: DeviceCode) =>
-    navigator.clipboard
-      ?.writeText(c.user_code)
-      .then(() => setCopied(true))
-      .catch(() => setCopied(false))
+  const copy = async (c: DeviceCode) => {
+    const ok = await copyText(c.user_code)
+    setCopies((n) => (ok ? Math.max(0, n) + 1 : -1))
+  }
 
   const start = async () => {
     setMsg(null)
+    setStarting(true)
     try {
       const c = await api.githubDeviceStart()
+      setCopies(0)
       setCode(c)
       await copy(c)
       void api.openUrl(c.verification_uri).catch(() => {})
@@ -287,6 +331,8 @@ function GithubLogin({
       timer.current = window.setTimeout(() => void poll(), wait * 1000)
     } catch (e) {
       setMsg(errorText(lang, e))
+    } finally {
+      setStarting(false)
     }
   }
 
@@ -299,13 +345,16 @@ function GithubLogin({
     <div className="sync-login">
       {code ? (
         <div className="sync-code">
-          <p>{tr(copied ? 'sync.codeCopied' : 'sync.enterCode')}</p>
-          <div className="sync-code-row">
-            <span className="sync-code-value">{code.user_code}</span>
-            <button type="button" className="sb-icon-btn" title={tr('sync.copyCode')} aria-label={tr('sync.copyCode')} onClick={() => void copy(code)}>
-              {copied ? <Check size={15} /> : <Copy size={15} />}
+          <p>{tr('sync.enterCode')}</p>
+          <span key={copies} className={`sync-code-value ${copies > 0 ? 'is-copied' : ''}`}>
+            {code.user_code}
+          </span>
+          <div>
+            <button type="button" className={`sync-copy ${copies > 0 ? 'is-copied' : ''}`} onClick={() => void copy(code)}>
+              {copies > 0 ? <Check size={15} /> : <Copy size={15} />} {tr(copies > 0 ? 'sync.copied' : 'sync.copyCode')}
             </button>
           </div>
+          {copies < 0 ? <p className="error-text">{tr('sync.copyFailed')}</p> : null}
           <p className="settings-hint">{tr('sync.waiting')}</p>
           <div className="sync-inline">
             <button type="button" className="btn-ghost btn-small" onClick={() => void api.openUrl(code.verification_uri)}>
@@ -319,7 +368,8 @@ function GithubLogin({
       ) : (
         <>
           <p className="settings-hint">{tr('sync.loginDesc')}</p>
-          <button className="btn-primary" onClick={() => void start()}>
+          <button type="button" className="github-btn" disabled={starting} onClick={() => void start()}>
+            <GithubMark size={20} />
             {tr('sync.login')}
           </button>
         </>
@@ -330,7 +380,7 @@ function GithubLogin({
 }
 
 /** Conectar pegando un token personal de GitHub (opción avanzada). */
-function TokenLogin({ onConnected, lang, tr }: { onConnected: () => Promise<void>; lang: Lang; tr: Props['tr'] }) {
+export function TokenLogin({ onConnected, lang, tr }: { onConnected: () => Promise<void>; lang: Lang; tr: Tr }) {
   const [token, setToken] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -379,7 +429,7 @@ function TokenLogin({ onConnected, lang, tr }: { onConnected: () => Promise<void
  * Dónde se guardan las notas: un repositorio privado nuevo con el nombre del
  * proyecto (un clic) o uno que ya tengas.
  */
-function RepoSetup({
+export function RepoSetup({
   vaultName,
   disabled,
   onPick,
@@ -390,7 +440,7 @@ function RepoSetup({
   disabled: boolean
   onPick: (repo: GhRepo) => void
   lang: Lang
-  tr: Props['tr']
+  tr: Tr
 }) {
   const [existing, setExisting] = useState(false)
   const [repos, setRepos] = useState<GhRepo[] | null>(null)
@@ -453,7 +503,7 @@ function RepoSetup({
 }
 
 /** Cualquier remoto HTTPS (GitHub, GitLab, Gitea…) escrito a mano. */
-function ManualRemote({
+export function ManualRemote({
   current,
   disabled,
   onSave,
@@ -462,7 +512,7 @@ function ManualRemote({
   current: string | null
   disabled: boolean
   onSave: (url: string) => void
-  tr: Props['tr']
+  tr: Tr
 }) {
   const [open, setOpen] = useState(false)
   const [url, setUrl] = useState(current ?? '')

@@ -3911,14 +3911,72 @@ body[data-kanban-drag] {
 .sync-token {
   margin-top: 4px;
 }
-.sync-code-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
 .sync-code .sync-inline {
   justify-content: center;
+}
+.sync-code-value {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--onyx-radius-s);
+}
+/* destello al copiar: se ve que el código va al portapapeles */
+.sync-code-value.is-copied {
+  animation: sync-copied 0.9s var(--onyx-ease, ease-out);
+}
+@keyframes sync-copied {
+  0% {
+    background: var(--onyx-accent-soft);
+    transform: scale(1.06);
+  }
+  100% {
+    background: transparent;
+    transform: none;
+  }
+}
+.sync-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 14px;
+  border-radius: var(--onyx-radius-s);
+  border: 1px solid var(--onyx-border);
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.sync-copy:hover {
+  border-color: var(--onyx-text-faint);
+}
+.sync-copy.is-copied {
+  border-color: var(--onyx-green);
+  color: var(--onyx-green);
+}
+/* «Iniciar sesión con GitHub», con los colores de GitHub */
+.github-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #000;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.github-btn:hover:not(:disabled) {
+  background: #24292f;
+}
+.github-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 .sync-done {
   display: flex;

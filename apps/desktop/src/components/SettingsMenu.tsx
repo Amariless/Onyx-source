@@ -32,6 +32,7 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
+import { GithubLogin, IntervalChips, ManualRemote, RepoSetup, SyncFeedback, TokenLogin, repoLabel, repoPage, useSyncActions } from './SyncPanel'
 import type { SyncController } from '../useSync'
 
 export type SettingsSection = 'general' | 'appearance' | 'sidebar' | 'journal' | 'templates' | 'sync' | 'ai' | 'plugins' | 'callouts' | 'shortcuts' | 'about'
@@ -56,8 +57,8 @@ interface Props {
   vaultRoot: string
   onChangeVault: () => void
   sync: SyncController
-  /** Abre el panel de sincronización (Git/GitHub) */
-  onOpenSync: () => void
+  /** Nombre del proyecto (sugerido para el repositorio de GitHub) */
+  vaultName: string
   /** Importar desde Notion */
   onImport: () => void
   onExport: () => void
@@ -109,10 +110,112 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
   )
 }
 
+/**
+ * Ajustes › Sincronización: lo mismo que el asistente de la nube, como
+ * ajustes (cuenta, repositorio, automática), sin abrir otro diálogo.
+ */
+function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vaultName: string; lang: Lang; tr: Props['tr'] }) {
+  const a = useSyncActions(sync, lang, tr)
+  const [changeRepo, setChangeRepo] = useState(false)
+  const info = sync.info
+  const st = info?.status
+  const account = info?.account ?? null
+  const remote = st?.remote ?? null
+  const page = remote ? repoPage(remote) : null
+  const when = sync.last ? new Date(sync.last.at).toLocaleString(lang) : st?.last_commit ? new Date(st.last_commit).toLocaleString(lang) : null
+  return (
+    <>
+      <p className="field-hint set-desc">{tr('sync.explain')}</p>
+      <Row
+        label={st?.enabled ? (remote ? tr('sync.withRemote') : tr('sync.localOnly')) : tr('sync.off')}
+        hint={when ? tr('sync.lastSync', { when }) : undefined}
+      >
+        {remote || (st?.enabled && !account) ? (
+          <button type="button" className="btn-primary btn-small" disabled={sync.busy || a.working} onClick={() => void a.syncNow()}>
+            {sync.busy ? tr('sync.busy') : remote ? tr('sync.now') : tr('sync.commitNow')}
+          </button>
+        ) : null}
+      </Row>
+
+      <h3 className="set-subtitle">{tr('sync.account')}</h3>
+      {account ? (
+        <Row label={`${tr('sync.connectedAs')} ${account.login}`} hint={tr('sync.logoutHint')}>
+          <button type="button" className="btn-ghost btn-small" disabled={a.working} onClick={() => void a.logout()}>
+            {tr('sync.logout')}
+          </button>
+        </Row>
+      ) : (
+        <GithubLogin deviceFlow={!!info?.device_flow} onConnected={a.onConnected} lang={lang} tr={tr} />
+      )}
+
+      <h3 className="set-subtitle">{tr('sync.repo')}</h3>
+      {remote ? (
+        <Row label={repoLabel(remote)} hint={remote}>
+          {page ? (
+            <button type="button" className="btn-ghost btn-small" onClick={() => void api.openUrl(page)}>
+              {tr('sync.openRepo')}
+            </button>
+          ) : null}
+          {account ? (
+            <button type="button" className="btn-ghost btn-small" aria-expanded={changeRepo} onClick={() => setChangeRepo((v) => !v)}>
+              {tr('sync.changeRepo')}
+            </button>
+          ) : null}
+        </Row>
+      ) : !account ? (
+        <p className="field-hint">{tr('sync.noRemote')}</p>
+      ) : null}
+      {account && (!remote || changeRepo) ? (
+        <RepoSetup
+          vaultName={vaultName}
+          disabled={a.working}
+          onPick={(r) => {
+            setChangeRepo(false)
+            void a.pickRepo(r)
+          }}
+          lang={lang}
+          tr={tr}
+        />
+      ) : null}
+
+      {remote ? (
+        <>
+          <Toggle label={tr('sync.auto')} hint={tr('sync.autoDesc')} checked={!!info?.settings.autosync} onChange={(v) => void a.saveSettings({ autosync: v })} />
+          {info?.settings.autosync ? (
+            <Row label={tr('sync.interval')}>
+              <IntervalChips sync={sync} onPick={(m) => void a.saveSettings({ interval: m })} tr={tr} />
+            </Row>
+          ) : null}
+        </>
+      ) : null}
+
+      <SyncFeedback msg={a.msg} done={a.done} error={sync.error} />
+
+      <details className="sync-advanced">
+        <summary>{tr('sync.advanced')}</summary>
+        {st?.enabled ? (
+          <div className="sync-facts">
+            <span>
+              {tr('sync.branch')}: <b>{st.branch}</b>
+            </span>
+            <span>{tr('sync.changes', { n: st.changes })}</span>
+          </div>
+        ) : (
+          <button type="button" className="link-button" disabled={a.working} onClick={() => void a.act(a.ensureGit)}>
+            {tr('sync.localOnlyEnable')}
+          </button>
+        )}
+        {!account && info?.device_flow ? <TokenLogin onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
+        <ManualRemote current={remote} disabled={a.working} onSave={(url) => void a.setRemote(url)} tr={tr} />
+      </details>
+    </>
+  )
+}
+
 /** Ajustes de la app y del proyecto, por secciones (como los de Notion). */
 export function SettingsMenu(props: Props) {
   const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
-  const { callouts, onSaveCallouts, onOpenSync, onImport, onExport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
+  const { callouts, onSaveCallouts, vaultName, onImport, onExport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
   const [section, setSection] = useState<SettingsSection>(props.section ?? 'general')
   const aiOn = useAiEnabled()
   const [version, setVersion] = useState('')
@@ -313,19 +416,7 @@ export function SettingsMenu(props: Props) {
           </>
         )
       case 'sync':
-        return (
-          <>
-            <p className="field-hint set-desc">{tr('sync.explain')}</p>
-            <Row
-              label={st?.enabled ? (st.remote ? tr('sync.withRemote') : tr('sync.localOnly')) : tr('sync.off')}
-              hint={st?.remote ?? undefined}
-            >
-              <button type="button" className="btn-primary btn-small" onClick={onOpenSync}>
-                <Cloud size={14} /> {st?.enabled ? tr('sync.configure') : tr('sync.connectGithub')}
-              </button>
-            </Row>
-          </>
-        )
+        return <SyncSettings sync={sync} vaultName={vaultName} lang={lang} tr={tr} />
       case 'ai':
         return (
           <>

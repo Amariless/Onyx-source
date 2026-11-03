@@ -77,8 +77,11 @@ test('tablero kanban', async ({ page }) => {
 test('sincronización: conectar con GitHub sin tokens y resolver conflictos', async ({ page }) => {
   await page.goto('/dev/mock.html')
   await page.locator('.sb-bottom .sb-sync').click()
-  await page.getByRole('button', { name: 'Conectar con GitHub' }).click()
+  await page.getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
   await expect(page.getByText('ABCD-1234')).toBeVisible()
+  // el código va al portapapeles y se ve que se copió
+  await expect(page.getByRole('button', { name: '¡Copiado!' })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __onyxCopied?: string }).__onyxCopied)).toBe('ABCD-1234')
   // GitHub confirma en el navegador y el panel sigue solo, con Git ya activado
   await expect(page.getByText('Conectado como')).toBeVisible({ timeout: 8000 })
   await page.getByRole('button', { name: 'Usar un repositorio que ya tengo' }).click()
@@ -118,6 +121,24 @@ test('sincronización con token: crear el repositorio da aviso y deja la automá
   await expect(page.getByRole('status')).toHaveText(/Sincronizado con GitHub/)
   await expect(page.getByText('demo-onyx/vault-simulado')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /Sincronizar al abrir/ })).toBeChecked()
+})
+
+test('ajustes de sincronización: conectar, crear el repositorio y cerrar sesión sin salir de ajustes', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await expect(sidebarItem(page, 'Otra nota')).toBeVisible()
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  const settings = page.locator('.settings-body')
+  await page.locator('.settings-nav').getByRole('button', { name: 'Sincronización' }).click()
+  await settings.getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
+  await expect(settings.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible({ timeout: 8000 })
+  await settings.getByRole('button', { name: 'Crear repositorio privado' }).click()
+  await expect(settings.getByRole('status')).toHaveText(/Sincronizado con GitHub/)
+  await expect(settings.getByText('demo-onyx/vault-simulado', { exact: true })).toBeVisible()
+  await expect(settings.getByRole('checkbox', { name: /Automático/ })).toBeChecked()
+  await settings.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(settings.getByRole('button', { name: 'Iniciar sesión con GitHub' })).toBeVisible()
+  // el asistente no se abrió: todo pasó en ajustes
+  await expect(page.locator('.sync-panel')).toHaveCount(0)
 })
 
 test('plugins: bloque dibujado en su worker y comando en la paleta', async ({ page }) => {

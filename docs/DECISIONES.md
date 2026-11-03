@@ -612,6 +612,13 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
   `ONYX_GITHUB_CLIENT_ID`; sin él, la build cae al token. El nombre del
   repositorio se limpia (`Diseño & Código` → `Diseno-Codigo`) y si ya existe
   se prueba `-2`, `-3`…
+- El asistente solo se abre con el botón de la nube; *Ajustes ›
+  Sincronización* tiene los mismos controles en su sitio (estado, cuenta con
+  «Cerrar sesión», repositorio con «Abrir en GitHub»/«Cambiar», automática
+  y cada cuánto). Botón «Iniciar sesión con GitHub» con el logo (Octicons,
+  MIT). El código se copia con el portapapeles del sistema en Linux
+  (`copy_text`: WebKitGTK no deja escribir fuera del clic) y el botón dice
+  «¡Copiado!» solo si de verdad se copió.
 
 ## Reglas del repositorio
 

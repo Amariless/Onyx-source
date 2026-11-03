@@ -70,6 +70,38 @@ pub async fn clipboard_files(app: tauri::AppHandle) -> CmdResult<Vec<String>> {
     }
 }
 
+/// Copia texto al portapapeles del sistema. En Linux WebKitGTK solo deja
+/// escribir dentro del clic que lo pide, y el código de GitHub se copia
+/// después de pedirlo a la red; en el resto lo hace el webview (`unsupported`).
+#[tauri::command]
+pub async fn copy_text(app: tauri::AppHandle, text: String) -> CmdResult<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let clip = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            clip.set_text(&text);
+            // que siga ahí aunque Onyx se cierre
+            clip.store();
+            let _ = tx.send(());
+        })
+        .map_err(|e| anyhow!("{e}"))?;
+        blocking(move || {
+            rx.recv_timeout(Duration::from_secs(3))
+                .map_err(|e| anyhow!("portapapeles: {e}"))
+        })
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, text);
+        Err(super::CmdError {
+            code: "unsupported".into(),
+            message: "el webview copia por su cuenta".into(),
+        })
+    }
+}
+
 /// `file:///home/x/Im%C3%A1genes/a.png` o `/home/x/Imágenes/a.png` → ruta.
 fn file_path(src: &str) -> Option<PathBuf> {
     let s = src.trim();

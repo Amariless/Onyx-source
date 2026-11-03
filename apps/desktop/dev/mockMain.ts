@@ -794,6 +794,9 @@ mockIPC(
         case 'sync_abort':
           sync.merging = false
           return syncInfo()
+        case 'copy_text':
+          ;(window as unknown as { __onyxCopied: string }).__onyxCopied = a.text
+          return null
         case 'github_device_start':
           devicePolls = 0
           return { device_code: 'dev-123', user_code: 'ABCD-1234', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 1 }
