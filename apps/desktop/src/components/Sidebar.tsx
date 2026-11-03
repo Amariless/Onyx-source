@@ -50,7 +50,7 @@ import { PageGlyph, type PageIconData } from '../icons'
 import type { SyncController } from '../useSync'
 import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
-import { useOutsideClose } from './popover'
+import { closeOutside, currentOpener, useOutsideClose } from './popover'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
 
@@ -324,13 +324,14 @@ const SidebarView = memo(function SidebarView(props: Props) {
   // clic fuera cierra los menús contextuales y el calendario
   useEffect(() => {
     if (!menu && !sectionMenu) return
+    const opener = currentOpener()
     const close = () => {
       setMenu(null)
       setSectionMenu(null)
     }
     // en captura: la zona de arrastre de la ventana no deja pasar el evento
     const down = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.context-menu')) close()
+      if (!(e.target as HTMLElement).closest('.context-menu')) closeOutside(e, opener, close)
     }
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('pointerdown', down, true)

@@ -16,6 +16,7 @@ import {
 import { coerceProperty, emptyProperty, PROP_TYPES, propertyType, type PropType } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
 import { PropEditor } from './query/PropEditor'
+import { closeOutside, currentOpener } from './popover'
 
 export const TYPE_ICON: Record<PropType, LucideIcon> = {
   text: AlignLeft,
@@ -59,8 +60,9 @@ export function PropertiesPanel({ frontmatter, types, onChange, onSetType, addin
 
   useEffect(() => {
     if (!menu) return
+    const opener = currentOpener()
     const close = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenu(null)
+      if (!menuRef.current?.contains(e.target as Node)) closeOutside(e, opener, () => setMenu(null))
     }
     window.addEventListener('pointerdown', close, true)
     return () => window.removeEventListener('pointerdown', close, true)

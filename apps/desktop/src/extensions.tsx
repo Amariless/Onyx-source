@@ -17,6 +17,7 @@ import { assetUrl, vaultFileUrl } from './api'
 import { EmbeddedBase, QUERY_LANGS, QueryBlockView } from './components/query/QueryBlock'
 import { Transclusion } from './components/Transclusion'
 import { useEditorEnv } from './editorEnv'
+import { closeOutside, currentOpener } from './components/popover'
 import { DIAGRAM_LANGS, DiagramBlockView, InlineMathView, MathBlockView } from './specialBlocks'
 import { usePlugins } from './plugins/host'
 import { PageGlyph } from './icons'
@@ -654,8 +655,9 @@ function AsideView({ node, updateAttributes, selected }: NodeViewProps): JSX.Ele
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
+    const opener = currentOpener()
     const down = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as globalThis.Node)) setOpen(false)
+      if (!box.current?.contains(e.target as globalThis.Node)) closeOutside(e, opener, () => setOpen(false))
     }
     window.addEventListener('pointerdown', down, true)
     return () => window.removeEventListener('pointerdown', down, true)

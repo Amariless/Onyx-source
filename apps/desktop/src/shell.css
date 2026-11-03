@@ -3106,6 +3106,11 @@ button.settings-callout-icon:hover {
     opacity 0.14s ease,
     transform 0.14s var(--onyx-ease);
 }
+/* desplegado, por encima de los botones del margen (comentar, burbujas) */
+.page-outline:hover,
+.page-outline:focus-within {
+  z-index: 40;
+}
 .page-outline:hover .page-outline-panel,
 .page-outline:focus-within .page-outline-panel {
   opacity: 1;

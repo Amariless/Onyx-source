@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ImagePlus, Search } from 'lucide-react'
 import { ColorWheel } from './ColorWheel'
+import { closeOutside, currentOpener } from './popover'
 import type { I18nKey } from '@onyx/i18n'
 import {
   allIconNames,
@@ -113,10 +114,11 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
   }, [anchor, tab, wheel])
 
   useEffect(() => {
+    const opener = currentOpener()
     const close = (e: MouseEvent) => {
-      // el botón que lo abrió se encarga él mismo (otro clic lo cierra)
+      // los que llevan data-icon-toggle se encargan ellos (otro clic lo cierra)
       if (ref.current?.contains(e.target as Node) || (e.target as Element).closest?.('[data-icon-toggle]')) return
-      onClose()
+      closeOutside(e, opener, onClose)
     }
     const esc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

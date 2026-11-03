@@ -24,8 +24,32 @@ fi
 
 "${PNPM[@]}" -C apps/desktop tauri android build --apk --target aarch64
 
-mkdir -p dist
 APK="$(ls -t apps/desktop/src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk | head -n1)"
+
+# Comprobación: la biblioteca nativa no puede necesitar nada que Android no
+# tenga en la versión mínima (minSdk). Si falta un símbolo, Android la rechaza
+# y la app se cierra nada más abrirla (pasó con la libc++ de UnRAR).
+MIN_SDK="$(grep -oP 'minSdk = \K[0-9]+' apps/desktop/src-tauri/gen/android/app/build.gradle.kts)"
+LLVM="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+SYSLIB="$LLVM/sysroot/usr/lib/aarch64-linux-android/$MIN_SDK"
+CHECK="$(mktemp -d)"
+unzip -q -o "$APK" 'lib/arm64-v8a/*.so' -d "$CHECK"
+for lib in "$SYSLIB"/lib{c,m,dl,log,android,z}.so; do
+  "$LLVM/bin/llvm-nm" -D --defined-only "$lib" | awk '{print $3}'
+done | sed 's/@.*//' | sort -u >"$CHECK/system.txt"
+"$LLVM/bin/llvm-nm" -D --undefined-only "$CHECK"/lib/arm64-v8a/*.so | awk '$1 == "U" {print $2}' | sed 's/@.*//' | sort -u >"$CHECK/needed.txt"
+for so in "$CHECK"/lib/arm64-v8a/*.so; do
+  "$LLVM/bin/llvm-nm" -D --defined-only "$so" | awk '{print $3}'
+done | sed 's/@.*//' | sort -u >"$CHECK/bundled.txt"
+MISSING="$(comm -23 "$CHECK/needed.txt" "$CHECK/system.txt" | comm -23 - "$CHECK/bundled.txt")"
+rm -rf "$CHECK"
+if [ -n "$MISSING" ]; then
+  echo "El APK no arrancaría en Android $MIN_SDK+: faltan estos símbolos nativos:" >&2
+  echo "$MISSING" | head -20 >&2
+  exit 1
+fi
+
+mkdir -p dist
 cp "$APK" dist/Onyx.apk
 echo "APK: $ROOT/dist/Onyx.apk"
 

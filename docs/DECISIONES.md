@@ -583,6 +583,22 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
   en 3,3:1 (vale para controles, no para texto pequeño) y no se ha cambiado
   porque cambia el aspecto.
 
+## Correcciones tras la décima ronda (2026-11-03)
+
+- **Desplegables**: `popover.ts` recuerda el botón que abrió cada menú
+  (`currentOpener`); un clic en él cierra el menú y se come ese clic
+  (`closeOutside`), en vez de cerrarlo y volver a abrirlo. Lo usan
+  `useOutsideClose`, el selector de iconos, el menú de propiedades, el ⋯ de
+  la barra lateral y el de los destacados.
+- El índice de la derecha, desplegado, queda por encima de los botones del
+  margen (comentar).
+- **Android**: libc++ estática (la app se cerraba al abrir) y comprobación de
+  símbolos en `build-android.sh`; iconos regenerados con margen (ver
+  `MOVIL.md`). El APK publicado de la 0.2.0 no arranca.
+- **Caché de compilación**: `[profile.dev]` sin información de depuración de
+  las dependencias y `scripts/limpiar-cache.sh` (tope de 12 GB, lo ejecuta
+  `build-local.sh`).
+
 ## Reglas del repositorio
 
 - El IPC va tipado: los tipos compartidos se exportan con ts-rs

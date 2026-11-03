@@ -101,6 +101,21 @@ export function TableControls({ editor, wrapRef, tr }: Props) {
     }
   }, [editor, wrapRef])
 
+  // el menú ⋯ se cierra con un clic fuera o Esc (su botón ya lo alterna)
+  useEffect(() => {
+    if (!more) return
+    const down = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('.table-controls-more')) setMore(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('keydown', esc, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('keydown', esc, true)
+    }
+  }, [more])
+
   if (!at) return null
 
   const keep = (e: React.MouseEvent) => e.preventDefault()

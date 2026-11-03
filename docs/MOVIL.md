@@ -50,3 +50,11 @@ con la misma.
 - Android 8.0 (API 26) como mínimo: UnRAR (importar `.rar`) usa `lutimes`,
   que llega en esa versión. Su `-lpthread` se satisface con una biblioteca
   vacía que crea `src-tauri/build.rs` (en Android pthread está en la libc).
+- UnRAR es C++ y `unrar_sys` no enlaza su biblioteca estándar: `build.rs`
+  enlaza `libc++` estática. Sin eso, la 0.2.0 se cerraba al abrirla (Android
+  rechazaba la biblioteca nativa por símbolos sin resolver).
+  `build-android.sh` comprueba ahora que la biblioteca no necesita nada que
+  Android no tenga en la versión mínima, y no deja el APK si falta algo.
+- Iconos: `python3 scripts/android-icons.py` (con Pillow) los genera desde
+  `src-tauri/icons/icon.png`, con la gema dentro de la zona que Android no
+  recorta. `tauri icon` la dejaba tocando los bordes.

@@ -430,3 +430,13 @@ test('atajos en ajustes y errores de la interfaz al registro', async ({ page }) 
     .poll(() => page.evaluate(() => JSON.stringify((window as unknown as { __onyxLog?: unknown[] }).__onyxLog ?? [])))
     .toContain('fallo de prueba')
 })
+
+test('pulsar otra vez el botón de un desplegable lo cierra (icono de la página y de la barra lateral)', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  for (const button of [page.locator('button.page-icon').first(), page.locator('.tree-row', { hasText: 'Otra nota' }).locator('.tree-glyph-btn')]) {
+    await button.click()
+    await expect(page.locator('.icon-picker')).toBeVisible()
+    await button.click()
+    await expect(page.locator('.icon-picker')).toHaveCount(0)
+  }
+})
