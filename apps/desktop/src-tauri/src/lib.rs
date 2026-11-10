@@ -1753,6 +1753,14 @@ fn spell_languages(lang: Option<&str>) -> Vec<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux: la ventana se presenta como `com.onyx.notes` (el nombre de su
+    // lanzador .desktop) y no como el binario (`onyx-desktop`): así docks y
+    // barras de tareas la asocian a su icono anclado (si no, ese icono se
+    // queda «cargando» para siempre y la ventana sale aparte, sin icono).
+    // Va antes de iniciar GTK, que fija con él el app_id de Wayland y la
+    // clase de X11.
+    #[cfg(target_os = "linux")]
+    gtk::glib::set_prgname(Some("com.onyx.notes"));
     let builder = tauri::Builder::default().plugin(logs::plugin());
     // Escritorio: una sola ventana de Onyx (abrirlo otra vez trae la que hay:
     // dos procesos escribiendo el mismo proyecto acabarían pisándose), su

@@ -48,10 +48,14 @@
     "copyright": "© 2026 Onyx",
     "linux": {
       "deb": {
+        "desktopTemplate": "onyx.desktop",
         "depends": [
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0"
         ]
+      },
+      "rpm": {
+        "desktopTemplate": "onyx.desktop"
       },
       "appimage": {
         "bundleMediaFramework": false

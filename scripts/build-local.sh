@@ -51,7 +51,7 @@ Comment=Notas local-first: bloques tipo Notion, vault Markdown tipo Obsidian
 Exec=env APPIMAGELAUNCHER_DISABLE=1 "$INSTALLED" %U
 Icon=$DEST/icon.png
 Categories=Office;TextEditor;
-StartupWMClass=onyx-desktop
+StartupWMClass=com.onyx.notes
 Terminal=false
 DESKTOP
 
