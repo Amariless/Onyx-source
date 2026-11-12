@@ -333,7 +333,7 @@ const sampleConflicts = () => [
 ;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
 
 // proyecto abierto (null = pantalla de proyectos)
-const vaultOpen: { root: string | null } = { root: '/vault-simulado' }
+const vaultOpen: { root: string | null } = { root: new URLSearchParams(location.search).get('welcome') === '1' ? null : '/vault-simulado' }
 /** Orden de la lista de proyectos (vacío = el de siempre) */
 const vaultOrder: string[] = []
 

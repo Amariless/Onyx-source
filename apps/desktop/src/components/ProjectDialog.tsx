@@ -8,8 +8,8 @@ import { GithubLogin } from './SyncPanel'
 
 interface Props {
   mode: 'new' | 'clone'
-  /** Crea `parent/name` ('' = carpeta por defecto); con `importFrom`, lo llena con ese export de Notion */
-  onCreate: (parent: string, name: string, importFrom?: string | null) => Promise<boolean>
+  /** Crea `parent/name` ('' = carpeta por defecto); con `importFrom`, lo llena con ese export de Notion; con `guide`, añade «Primeros pasos» */
+  onCreate: (parent: string, name: string, importFrom?: string | null, guide?: boolean) => Promise<boolean>
   /** Abre como proyecto la carpeta de un vault de Obsidian */
   onUseFolder?: () => void
   /** Clona `url` dentro de `parent` (con la cuenta de GitHub conectada si la hay) */
@@ -33,6 +33,7 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
   const [parent, setParent] = useState('')
   const [fallback, setFallback] = useState('')
   const [busy, setBusy] = useState(false)
+  const [guide, setGuide] = useState(true)
   useEffect(() => {
     api
       .defaultVaultsDir()
@@ -51,7 +52,7 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
   const submit = async () => {
     if (!ready || busy) return
     setBusy(true)
-    const ok = mode === 'new' ? await onCreate(parent, name.trim(), start === 'notion' ? source : null) : await onClone(url.trim(), parent)
+    const ok = mode === 'new' ? await onCreate(parent, name.trim(), start === 'notion' ? source : null, start === 'empty' && guide) : await onClone(url.trim(), parent)
     setBusy(false)
     if (ok) onClose()
   }
@@ -130,6 +131,12 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
                     <span className="field-label">{tr('project.name')}</span>
                     <input aria-label={tr('project.name')} autoFocus value={name} placeholder={tr('project.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
                   </div>
+                  {start === 'empty' ? (
+                    <label className="field-check">
+                      <input type="checkbox" checked={guide} onChange={(e) => setGuide(e.target.checked)} />
+                      <span>{tr('project.guide')}</span>
+                    </label>
+                  ) : null}
                 </>
               )}
             </>

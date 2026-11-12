@@ -5446,3 +5446,18 @@ button.settings-callout-icon:hover {
 :root.has-edit-bar .editor-content {
   padding-bottom: 46px;
 }
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 14px;
+  font-size: 13px;
+  color: var(--onyx-text-dim);
+  cursor: pointer;
+}
+.field-check input {
+  accent-color: var(--onyx-accent);
+  width: 15px;
+  height: 15px;
+}

@@ -79,6 +79,7 @@ import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
 import { editorActions, pendingFind } from './editorActions'
+import { firstStepsNote } from './firstSteps'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
 import { LinksMenu } from './components/LinksMenu'
@@ -611,8 +612,18 @@ export function App() {
 
   /** Proyecto nuevo; con `importFrom`, se llena con ese export de Notion (en su raíz). */
   const createVault = useCallback(
-    async (parent: string, name: string, importFrom?: string | null) => {
+    async (parent: string, name: string, importFrom?: string | null, guide?: boolean) => {
       const ok = await switchVault(() => api.createVault(parent, name), 'error.vaultOpen')
+      if (ok && guide) {
+        try {
+          const { title, body } = firstStepsNote(lang, isMobile())
+          const path = await api.createNote(title, title, '', body)
+          await refreshNotes()
+          await selectNote(path)
+        } catch (e) {
+          showError(e)
+        }
+      }
       if (ok && importFrom) {
         try {
           const r = await api.importNotion(importFrom, '')
@@ -624,7 +635,7 @@ export function App() {
       }
       return ok
     },
-    [switchVault, refreshNotes, flash, tr, showError],
+    [switchVault, refreshNotes, selectNote, flash, tr, showError, lang],
   )
 
   /** Otro equipo: clona el proyecto de GitHub (u otro remoto). */

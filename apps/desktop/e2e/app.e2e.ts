@@ -586,3 +586,15 @@ test.describe('móvil', () => {
     await expect(bar).toBeHidden()
   })
 })
+
+test('un proyecto nuevo empieza con «Primeros pasos» (se puede desmarcar)', async ({ page }) => {
+  await page.goto('/dev/mock.html?welcome=1')
+  await page.getByRole('button', { name: /Nuevo proyecto/ }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Nuevo proyecto' })
+  await expect(dialog.getByRole('checkbox', { name: /Primeros pasos/ })).toBeChecked()
+  await dialog.getByRole('textbox', { name: 'Nombre' }).fill('Pruebas')
+  await dialog.getByRole('button', { name: 'Crear proyecto' }).click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Primeros pasos')
+  await expect(page.locator('.ProseMirror [data-callout="tip"]')).toBeVisible()
+  await expect(page.locator('.ProseMirror')).toContainText('Escribe [[ para enlazar otra página')
+})

@@ -13,7 +13,7 @@ interface Props {
   projects: VaultEntry[]
   onOpen: (root: string) => void
   onChoose: () => void
-  onCreate: (parent: string, name: string, importFrom?: string | null) => Promise<boolean>
+  onCreate: (parent: string, name: string, importFrom?: string | null, guide?: boolean) => Promise<boolean>
   /** Clona un proyecto remoto (con la cuenta de GitHub si está conectada) */
   onClone: (url: string, parent: string) => Promise<boolean>
   /** Ajustes de la app (sin proyecto: idioma, apariencia, cuenta de GitHub…) */

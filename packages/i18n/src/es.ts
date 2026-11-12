@@ -627,6 +627,7 @@ export const es = {
   'project.clone': 'Clonar desde GitHub…',
   'project.forget': 'Quitar de la lista (no borra nada)',
   'project.missing': 'La carpeta ya no existe',
+  'project.guide': 'Añadir una página de «Primeros pasos»',
   'project.name': 'Nombre del proyecto',
   'project.description': 'Descripción del proyecto',
   'project.descPlaceholder': 'Añade una descripción…',
