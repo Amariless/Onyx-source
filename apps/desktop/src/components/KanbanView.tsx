@@ -19,6 +19,7 @@ import {
   type LaneBox,
 } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
+import { isMobile } from '../platform'
 
 /** Cuadrícula del lienzo: las columnas se ajustan a ella. */
 const GRID = 24
@@ -558,7 +559,7 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
           </button>
         </div>
       ) : null}
-      <p className="kanban-hint">{tr('kanban.canvasHint')}</p>
+      <p className="kanban-hint">{tr(isMobile() ? 'kanban.canvasHintTouch' : 'kanban.canvasHint')}</p>
 
       {cardDrag
         ? createPortal(

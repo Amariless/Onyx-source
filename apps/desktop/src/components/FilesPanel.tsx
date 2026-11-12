@@ -22,6 +22,7 @@ import { api, errorText, vaultFileUrl } from '../api'
 import { AudioPlayer } from './AudioPlayer'
 import { PageGlyph, type PageIconData } from '../icons'
 import type { ConfirmRequest } from './ConfirmDialog'
+import { isMobile } from '../platform'
 
 type Kind = 'all' | 'images' | 'audio' | 'video' | 'docs' | 'otros'
 type Mode = 'page' | 'all' | 'tree'
@@ -279,7 +280,7 @@ export function FilesPanel(props: Props) {
         {error ? <p className="error-text">{error}</p> : null}
         {assets === null ? <p className="files-empty">…</p> : null}
         {assets !== null && mode === 'page' ? (
-          onPage.length ? onPage.map((a) => fileRow(a)) : <p className="files-empty">{tr('files.noneHere')}</p>
+          onPage.length ? onPage.map((a) => fileRow(a)) : <p className="files-empty">{tr(isMobile() ? 'files.noneHereTouch' : 'files.noneHere')}</p>
         ) : null}
         {assets !== null && mode === 'all' ? (
           filtered.length ? filtered.map((a) => fileRow(a)) : <p className="files-empty">{tr('assets.empty')}</p>

@@ -42,6 +42,8 @@ import { CommentRail } from './CommentRail'
 import { FILE_DRAG_TYPE } from './FilesPanel'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
 import { FindBar } from './FindBar'
+import { MobileEditBar } from './MobileEditBar'
+import { isMobile } from '../platform'
 import { TableControls } from './TableControls'
 import { findAnchor } from '../blockLinks'
 import { deleteBlocks, type BlockRef } from '../blocks'
@@ -1223,6 +1225,7 @@ export function NoteEditor(props: Props) {
         )}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
         {editor && ready && !kanban ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
+        {editor && ready && !kanban && isMobile() ? <MobileEditBar editor={editor} tr={tr} /> : null}
         {editor && find && !kanban ? (
           <FindBar editor={editor} replace={find.replace} initial={find.initial} seq={find.seq} onClose={closeFindBar} tr={tr} />
         ) : null}

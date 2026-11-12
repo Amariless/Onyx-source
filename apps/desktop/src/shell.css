@@ -3303,7 +3303,8 @@ button.settings-callout-icon:hover {
 /* menú "/": categorías */
 .slash-menu {
   max-height: 340px;
-  min-width: 300px;
+  min-width: min(300px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
   background: var(--onyx-popover);
   border: none;
   border-radius: 10px;
@@ -5391,4 +5392,57 @@ button.settings-callout-icon:hover {
 }
 .move-row.is-current .palette-detail {
   color: var(--onyx-accent);
+}
+
+/* ── Barra de edición del móvil (encima del teclado) ─────────── */
+
+.mobile-edit-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 4px;
+  background: var(--onyx-surface);
+  border-top: 1px solid var(--onyx-divider);
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.06);
+}
+.mobile-edit-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile-edit-scroll::-webkit-scrollbar {
+  display: none;
+}
+.mobile-edit-bar button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 38px;
+  border-radius: var(--onyx-radius-s);
+  color: var(--onyx-text-dim);
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-edit-bar button.is-active {
+  color: var(--onyx-accent);
+  background: var(--onyx-accent-soft);
+}
+.mobile-edit-bar button:disabled {
+  opacity: 0.35;
+}
+.mobile-edit-done {
+  margin-left: 2px;
+  border-left: 1px solid var(--onyx-divider) !important;
+  border-radius: 0 !important;
+}
+:root.has-edit-bar .editor-content {
+  padding-bottom: 46px;
 }

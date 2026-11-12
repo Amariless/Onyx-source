@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
   Code,
@@ -527,6 +527,14 @@ export function SlashMenuView(props: {
   useEffect(() => {
     ref.current?.querySelector('.slash-item.is-active')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
+  // sin salirse de la ventana por la derecha (en el móvil movería la página de lado)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.left = `${x}px`
+    const over = el.getBoundingClientRect().right - (window.innerWidth - 8)
+    if (over > 0) el.style.left = `${Math.max(8 - (el.offsetParent?.getBoundingClientRect().left ?? 0), x - over)}px`
+  }, [x, entries.length])
   if (entries.length === 0) return null
   return (
     <div className="slash-menu" style={bottom === undefined ? { left: x, top: y } : { left: x, bottom }} role="listbox" ref={ref}>

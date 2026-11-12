@@ -4,6 +4,7 @@ import { noteName, type IconChoice, type NoteSummary } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { PageGlyph, type PageIconData } from '../icons'
 import { ProjectTile } from './ProjectSwitcher'
+import { isMobile } from '../platform'
 
 interface Props {
   projectName: string
@@ -154,7 +155,7 @@ export function HomeView(props: Props) {
               ))}
             </div>
           ) : (
-            <p className="home-hint">{tr('home.favoritesHint')}</p>
+            <p className="home-hint">{tr(isMobile() ? 'home.favoritesHintTouch' : 'home.favoritesHint')}</p>
           )}
         </section>
 

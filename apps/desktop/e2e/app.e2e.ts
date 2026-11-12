@@ -561,3 +561,28 @@ test('el menú de la página cuenta palabras y minutos de lectura', async ({ pag
   await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
   await expect(page.locator('.page-menu-stats')).toHaveText(/^\d+ palabras · \d+ caracteres · 1 min de lectura$/)
 })
+
+test.describe('móvil', () => {
+  test.use({ viewport: { width: 375, height: 812 }, userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', hasTouch: true })
+
+  test('la barra de edición aparece al escribir y no quita el foco', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    const bar = page.getByRole('toolbar', { name: 'Edición' })
+    await expect(bar).toBeHidden()
+    await page.locator('.ProseMirror p', { hasText: 'Una frase clave' }).click()
+    await expect(bar).toBeVisible()
+    await bar.getByRole('button', { name: 'Título (1, 2, 3)' }).click()
+    await expect(page.locator('.ProseMirror h1', { hasText: 'Una frase clave' })).toBeVisible()
+    await expect(page.locator('.ProseMirror')).toBeFocused()
+    await bar.getByRole('button', { name: 'Insertar bloque (/)' }).click()
+    await expect(page.locator('.slash-menu')).toBeVisible()
+    const menu = await page.locator('.slash-menu').boundingBox()
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(375)
+    await bar.getByRole('button', { name: 'Ocultar el teclado' }).click()
+    await expect(bar).toBeHidden()
+  })
+})
