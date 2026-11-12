@@ -541,3 +541,23 @@ test('«Mover a…» busca el destino por nombre y mueve la página dentro', asy
   await expect.poll(() => fileList(page)).toContain('Proyecto Onyx/Otra nota.md')
   expect(await fileList(page)).not.toContain('Otra nota.md')
 })
+
+test('un resultado del contenido abre la nota con la coincidencia buscada', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await expect(sidebarItem(page, 'Otra nota')).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page.getByPlaceholder(/Buscar/).fill('frase clave')
+  const hit = page.locator('.search-row', { hasText: 'Otra nota' })
+  await expect(hit).toBeVisible()
+  await hit.click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await expect(page.locator('.find-bar input').first()).toHaveValue('frase clave')
+  await expect(page.locator('.find-count')).toHaveText('1 de 1')
+  await expect(page.locator('.ProseMirror .find-match.is-current')).toBeVisible()
+})
+
+test('el menú de la página cuenta palabras y minutos de lectura', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+  await expect(page.locator('.page-menu-stats')).toHaveText(/^\d+ palabras · \d+ caracteres · 1 min de lectura$/)
+})

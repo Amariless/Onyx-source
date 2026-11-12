@@ -611,7 +611,7 @@ mockIPC(
           const q = String(a.query).toLowerCase()
           return notes()
             .filter((p) => files.get(p)!.toLowerCase().includes(q) || p.toLowerCase().includes(q))
-            .map((p) => ({ path: p, title: title(p), snippet: `${a.query}…` }))
+            .map((p) => ({ path: p, title: title(p), snippet: `\uE000${a.query}\uE001…` }))
         }
         case 'backlinks': {
           const out: { path: string; title: string; lines: { line: number; context: string }[] }[] = []

@@ -660,6 +660,8 @@ export const en: Record<keyof typeof es, string> = {
   'menu.linkCopied': 'Link copied: paste it into another page.',
   'page.menu': 'More options',
   'page.duplicate': 'Duplicate',
+  'page.stats': '{words} words · {chars} characters · {min} min read',
+  'page.statsSelection': 'Selection: {words} words · {chars} characters',
   'page.copyOf': '{name} (copy)',
   'page.duplicated': 'Page duplicated',
   'move.menu': 'Move to…',

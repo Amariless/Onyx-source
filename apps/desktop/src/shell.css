@@ -4156,6 +4156,9 @@ button.settings-callout-icon:hover {
   color: var(--onyx-text-faint);
   line-height: 1.4;
 }
+.page-menu-stats {
+  color: var(--onyx-text-dim);
+}
 .page-menu-path {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -39,6 +39,8 @@ export function FindBar({ editor, replace, initial, seq, onClose, tr }: Props) {
 
   useEffect(() => {
     setFind(editor.view, query, withCase)
+    // la primera búsqueda llega antes de escuchar las transacciones
+    redraw((n) => n + 1)
   }, [editor, query, withCase])
 
   // el contador y la actual siguen al documento (escribir, deshacer)

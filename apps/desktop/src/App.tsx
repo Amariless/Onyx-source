@@ -78,7 +78,7 @@ import { UpdateBanner } from './components/UpdateBanner'
 import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
-import { editorActions } from './editorActions'
+import { editorActions, pendingFind } from './editorActions'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
 import { LinksMenu } from './components/LinksMenu'
@@ -2133,6 +2133,7 @@ export function App() {
           onClose={() => setPageMenu(null)}
           footer={
             <>
+              {isNote ? <PageStats tr={tr} lang={lang} /> : null}
               {editedAt ? <span>{tr('status.edited', { when: new Date(editedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
               <span className="page-menu-path" title={selected}>
                 {selected}
@@ -2289,7 +2290,11 @@ export function App() {
           recent={recent}
           icons={icons}
           indexing={indexing}
-          onOpen={(p) => void selectNote(p)}
+          onOpen={(p, find) => {
+            if (find && p === selected) editorActions.find(find)
+            else if (find) Object.assign(pendingFind, { path: p, text: find })
+            void selectNote(p)
+          }}
           onCreate={(title) => void newNote(title)}
           onClose={() => setShowSearch(false)}
           tr={tr}
@@ -2368,6 +2373,15 @@ export function App() {
       ) : null}
     </div>
   )
+}
+
+/** Palabras, caracteres y minutos de lectura (de la selección, si la hay). */
+function PageStats({ tr, lang }: { tr: (key: I18nKey, vars?: Record<string, string | number>) => string; lang: Lang }) {
+  const [stats] = useState(() => editorActions.stats())
+  if (!stats) return null
+  const fmt = new Intl.NumberFormat(lang)
+  const vars = { words: fmt.format(stats.words), chars: fmt.format(stats.chars), min: Math.max(1, Math.round(stats.words / 220)) }
+  return <span className="page-menu-stats">{tr(stats.selection ? 'page.statsSelection' : 'page.stats', vars)}</span>
 }
 
 /** Menú «…» de la página (barra superior); `'sep'` separa grupos. */

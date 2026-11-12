@@ -25,7 +25,7 @@ import { editorExtensions } from '../editorExtensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
-import { clickBelowEnd, editorActions } from '../editorActions'
+import { clickBelowEnd, editorActions, pendingFind, textStats } from '../editorActions'
 import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
 import { codeEditingLabels, unfence } from '../codeEditing'
 import type { CalloutType } from '../callouts'
@@ -696,6 +696,11 @@ export function NoteEditor(props: Props) {
         setReady(true)
         const folds = loadFolds(path)
         if (folds.length) setFoldedIndexes(editor.view, folds)
+        if (pendingFind.path === path && pendingFind.text) {
+          const text = pendingFind.text
+          pendingFind.path = null
+          editorActions.find(text)
+        }
       })
       .catch((e) => console.error('onyx: error leyendo nota', e))
   }, [editor, loadFromDisk, onStatus])
@@ -1005,6 +1010,9 @@ export function NoteEditor(props: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [editor, kanban])
   useEffect(() => setFindBar(null), [path])
+  editorActions.find = (text) => {
+    if (!kanban) setFindBar((f) => ({ replace: false, initial: text, seq: (f?.seq ?? 0) + 1 }))
+  }
 
   const hasProps = Object.keys(frontmatter).some((k) => !HIDDEN_PROPS.has(k))
   const pageIcon = useMemo<PageIconData | null>(() => {
@@ -1057,6 +1065,13 @@ export function NoteEditor(props: Props) {
   }, [])
   editorActions.openCover = openCover
   editorActions.addProperty = () => setAddingProp(true)
+  editorActions.stats = () => {
+    const ed = editorRef.current
+    if (!ed) return null
+    const { from, to, empty } = ed.state.selection
+    const text = empty ? ed.state.doc.textBetween(0, ed.state.doc.content.size, '\n', ' ') : ed.state.doc.textBetween(from, to, '\n', ' ')
+    return { ...textStats(text), selection: !empty }
+  }
 
   editorActions.openTag = onOpenTag
   editorActions.insertFile = (vaultPath, at) => {

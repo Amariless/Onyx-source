@@ -15,6 +15,19 @@ export const editorActions = {
   addProperty: () => {},
   /** Cambia el icono de una página (clic en el icono de un enlace a ella) */
   pickPageIcon: (_path: string, _anchor: DOMRect) => {},
+  /** Abre la barra de buscar de la nota abierta con `text` (salta a la primera) */
+  find: (_text: string) => {},
+  /** Palabras y caracteres de la nota abierta (o de la selección, si hay) */
+  stats: (() => null) as () => { words: number; chars: number; selection: boolean } | null,
+}
+
+/** Búsqueda que la nota `path` abre en cuanto carga (resultado de buscar en el contenido). */
+export const pendingFind: { path: string | null; text: string } = { path: null, text: '' }
+
+/** Cuenta palabras y caracteres (sin espacios) de un texto. */
+export function textStats(text: string) {
+  const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu)?.length ?? 0
+  return { words, chars: text.replace(/\s/g, '').length }
 }
 
 /** Clic en un `#tag` → vista de la etiqueta. */

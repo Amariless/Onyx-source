@@ -12,7 +12,8 @@ interface Props {
   icons: ReadonlyMap<string, PageIconData>
   /** El índice de búsqueda aún se está construyendo */
   indexing: boolean
-  onOpen: (path: string) => void
+  /** `find`: lo que coincidió en el contenido (la nota salta ahí) */
+  onOpen: (path: string, find?: string) => void
   onCreate: (title: string) => void
   onClose: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
@@ -25,6 +26,8 @@ interface Row {
   detail?: string
   snippet?: string
   positions?: number[]
+  /** Lo que coincidió en el contenido */
+  find?: string
 }
 
 const dirLabel = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
@@ -48,7 +51,7 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
     const timer = window.setTimeout(async () => {
       try {
         const hits = await api.searchNotes(q, 30)
-        setContent(hits.map((h) => ({ key: `c:${h.path}`, path: h.path, title: h.title, detail: dirLabel(h.path), snippet: h.snippet })))
+        setContent(hits.map((h) => ({ key: `c:${h.path}`, path: h.path, title: h.title, detail: dirLabel(h.path), snippet: h.snippet, find: matchOf(h.snippet) })))
       } catch {
         setContent([])
       }
@@ -88,7 +91,7 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
   const choose = (row: Row | undefined) => {
     if (!row) return
     onClose()
-    if (row.path) onOpen(row.path)
+    if (row.path) onOpen(row.path, row.find)
     else onCreate(row.title)
   }
 
@@ -163,6 +166,11 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
       </div>
     </div>
   )
+}
+
+/** Lo primero marcado en el fragmento (entre U+E000 y U+E001). */
+function matchOf(snippet: string): string | undefined {
+  return /\uE000([^\uE001]+)\uE001/.exec(snippet)?.[1]?.trim() || undefined
 }
 
 function Highlighted({ text, positions }: { text: string; positions: number[] }) {
