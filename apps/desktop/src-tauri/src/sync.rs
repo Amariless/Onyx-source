@@ -436,7 +436,8 @@ pub async fn clone_vault(app: AppHandle, url: String, parent: String) -> CmdResu
         } else {
             PathBuf::from(&parent)
         };
-        let dest = parent.join(&name);
+        // ya hay una carpeta con ese nombre: «nombre 2» (git no clona encima)
+        let dest = super::free_folder(&parent, &name, true, None);
         onyx_sync::clone(&url, &dest, &auth(&app))?;
         open_session(&app, &app.state::<AppState>(), &dest.to_string_lossy())
     })

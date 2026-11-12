@@ -630,6 +630,7 @@ export const en: Record<keyof typeof es, string> = {
   'project.forget': 'Remove from the list (deletes nothing)',
   'project.missing': 'The folder no longer exists',
   'project.guide': 'Add a “Getting started” page',
+  'project.nameTaken': 'A folder named “{name}” already exists: this project is called “{folder}”',
   'project.name': 'Project name',
   'project.description': 'Project description',
   'project.descPlaceholder': 'Add a description…',

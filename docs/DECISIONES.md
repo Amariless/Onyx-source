@@ -646,3 +646,14 @@ Análisis completo y lo que falta en [`HACIA-1.0.md`](HACIA-1.0.md).
   simulado en memoria con el corpus de notas). `pnpm e2e` la recorre con
   Playwright.
 - Todo se desarrolla móvil-ready: sin dependencias solo-escritorio.
+
+## Carpetas de proyecto con nombres repetidos (2026-11-11)
+
+Crear, clonar o renombrar un proyecto hacia una carpeta que ya existe no
+falla ni se mezcla: se usa «Nombre 2», «Nombre 3»… (`free_folder` en
+`src-tauri/src/lib.rs`) y la app avisa de cómo quedó. Al renombrar, el
+proyecto pasa a llamarse como su carpeta, para que nombre y carpeta no se
+separen. Si el nombre guardado y la carpeta ya no coinciden (proyectos
+renombrados antes de que el nombre moviera la carpeta), confirmar el título
+en el inicio la renombra.
+

@@ -628,6 +628,7 @@ export const es = {
   'project.forget': 'Quitar de la lista (no borra nada)',
   'project.missing': 'La carpeta ya no existe',
   'project.guide': 'Añadir una página de «Primeros pasos»',
+  'project.nameTaken': 'Ya había una carpeta «{name}»: este proyecto se llama «{folder}»',
   'project.name': 'Nombre del proyecto',
   'project.description': 'Descripción del proyecto',
   'project.descPlaceholder': 'Añade una descripción…',

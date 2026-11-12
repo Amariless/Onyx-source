@@ -820,6 +820,32 @@ async fn delete_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>
     Ok(list_vaults(app))
 }
 
+/// Carpeta libre para un proyecto en `parent`: `name`, o `name 2`, `name 3`…
+/// si ya hay algo con ese nombre (nunca se mezclan dos proyectos ni se pisa
+/// una carpeta). Con `empty_ok`, una carpeta vacía cuenta como libre; `own`
+/// es la del propio proyecto al renombrarlo (cambiar solo mayúsculas vale).
+pub(crate) fn free_folder(parent: &std::path::Path, name: &str, empty_ok: bool, own: Option<&std::path::Path>) -> PathBuf {
+    let taken = |p: &std::path::Path| {
+        if let Some(own) = own {
+            if p == own || fs::canonicalize(p).ok().is_some_and(|c| fs::canonicalize(own).ok() == Some(c)) {
+                return false;
+            }
+        }
+        if !p.exists() {
+            return false;
+        }
+        !(empty_ok && fs::read_dir(p).is_ok_and(|mut d| d.next().is_none()))
+    };
+    let first = parent.join(name);
+    if !taken(&first) {
+        return first;
+    }
+    (2..)
+        .map(|n| parent.join(format!("{name} {n}")))
+        .find(|p| !taken(p))
+        .expect("siempre hay un número libre")
+}
+
 /// Carpeta donde se crean los proyectos nuevos si no se elige otra: en el
 /// escritorio `Documentos/Onyx`; en el móvil, el almacenamiento de la app.
 fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
@@ -850,10 +876,8 @@ async fn create_vault(app: AppHandle, parent: String, name: String) -> CmdResult
         } else {
             PathBuf::from(parent)
         };
-        let dest = parent.join(&name);
-        if dest.exists() && fs::read_dir(&dest)?.next().is_some() {
-            return Err(VaultError::AlreadyExists(dest.to_string_lossy().to_string()).into());
-        }
+        // ya hay una carpeta con ese nombre: «Nombre 2» (nunca se mezclan)
+        let dest = free_folder(&parent, &name, true, None);
         fs::create_dir_all(&dest)?;
         open_session(&app, &app.state::<AppState>(), &dest.to_string_lossy())
     })
@@ -878,17 +902,11 @@ async fn rename_vault(app: AppHandle, root: String, name: String) -> CmdResult<V
     let parent = old
         .parent()
         .ok_or_else(|| anyhow!("la carpeta del proyecto no tiene carpeta padre"))?;
-    let dest = parent.join(&folder);
+    // ya hay otra carpeta con ese nombre: «Nombre 2» (la otra no se toca);
+    // la misma con otras mayúsculas (sistemas que no las distinguen) sí vale
+    let dest = free_folder(parent, &folder, false, Some(&old));
     if dest == old {
         return Ok(VaultInfo { root });
-    }
-    // misma carpeta con otras mayúsculas (sistemas que no las distinguen) sí vale
-    let same_dir = fs::canonicalize(&dest).ok() == fs::canonicalize(&old).ok();
-    if dest.exists() && !same_dir {
-        return Err(anyhow::Error::from(VaultError::AlreadyExists(
-            dest.to_string_lossy().to_string(),
-        ))
-        .into());
     }
     if !load_app_settings(&app).recent.iter().any(|r| r == &root) {
         return Err(anyhow!("ese proyecto no está en la lista").into());
@@ -1953,6 +1971,24 @@ mod tests {
         let e = anyhow::Error::new(VaultError::AlreadyExists("x".into())).context("al renombrar");
         assert_eq!(CmdError::from(e).code, "exists");
         assert_eq!(CmdError::from(anyhow!("otra cosa")).code, "io");
+    }
+
+    #[test]
+    fn carpeta_libre_para_nombres_repetidos() {
+        let dir = std::env::temp_dir().join(format!("onyx-free-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Notas")).unwrap();
+        // vacía: vale al crear, no al renombrar
+        assert_eq!(free_folder(&dir, "Notas", true, None), dir.join("Notas"));
+        assert_eq!(free_folder(&dir, "Notas", false, None), dir.join("Notas 2"));
+        fs::write(dir.join("Notas/a.md"), "a").unwrap();
+        fs::create_dir_all(dir.join("Notas 2")).unwrap();
+        fs::write(dir.join("Notas 2/b.md"), "b").unwrap();
+        assert_eq!(free_folder(&dir, "Notas", true, None), dir.join("Notas 3"));
+        // la propia carpeta no cuenta como ocupada
+        assert_eq!(free_folder(&dir, "Notas", false, Some(&dir.join("Notas"))), dir.join("Notas"));
+        assert_eq!(free_folder(&dir, "Libre", false, None), dir.join("Libre"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

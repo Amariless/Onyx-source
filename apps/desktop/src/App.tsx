@@ -617,7 +617,13 @@ export function App() {
   /** Proyecto nuevo; con `importFrom`, se llena con ese export de Notion (en su raíz). */
   const createVault = useCallback(
     async (parent: string, name: string, importFrom?: string | null, guide?: boolean) => {
-      const ok = await switchVault(() => api.createVault(parent, name), 'error.vaultOpen')
+      let folder = name
+      const ok = await switchVault(async () => {
+        const info = await api.createVault(parent, name)
+        folder = projectName(info.root)
+        return info
+      }, 'error.vaultOpen')
+      if (ok && folder !== name.trim() && /^.+ \d+$/.test(folder)) flash(tr('project.nameTaken', { name: name.trim(), folder }))
       if (ok && guide) {
         try {
           const { title, body } = firstStepsNote(lang, isMobile())
@@ -1015,12 +1021,26 @@ export function App() {
    */
   const renameProject = useCallback(
     async (name: string) => {
-      await saveProject({ name })
+      const wanted = name.trim()
       const root = vault?.root
-      if (!root || root.split(/[\\/]/).pop() === name.trim()) return
-      await switchVault(() => api.renameVault(root, name), 'error.vaultOpen')
+      if (!root || projectName(root) === wanted) {
+        await saveProject({ name: wanted })
+        return
+      }
+      // primero la carpeta; si ya había otra con ese nombre queda «Nombre 2»
+      // y el proyecto pasa a llamarse igual que su carpeta
+      let folder = wanted
+      const ok = await switchVault(async () => {
+        const info = await api.renameVault(root, wanted)
+        folder = projectName(info.root)
+        return info
+      }, 'error.vaultOpen')
+      if (!ok) return
+      const taken = folder.startsWith(`${wanted} `) && /^\d+$/.test(folder.slice(wanted.length + 1))
+      await saveProject({ name: taken ? folder : wanted })
+      if (taken) flash(tr('project.nameTaken', { name: wanted, folder }))
     },
-    [saveProject, vault, switchVault],
+    [saveProject, vault, switchVault, flash, tr],
   )
 
   /** Secciones de la barra lateral (y el nombre y el lugar de «Páginas»). */
@@ -1885,6 +1905,7 @@ export function App() {
       return (
         <HomeView
           projectName={name}
+          projectFolder={projectName(vault.root)}
           projectIcon={config.project.icon}
           onRenameProject={(n) => void renameProject(n)}
           projectDescription={config.project.description}

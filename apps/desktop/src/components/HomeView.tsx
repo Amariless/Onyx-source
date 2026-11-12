@@ -8,6 +8,8 @@ import { isMobile } from '../platform'
 
 interface Props {
   projectName: string
+  /** Nombre de la carpeta del proyecto (si no coincide, confirmar el título la renombra) */
+  projectFolder?: string
   projectIcon: IconChoice | null
   /** Cambia el nombre visible del proyecto (no el de su carpeta) */
   onRenameProject: (name: string) => void
@@ -36,7 +38,7 @@ const dirLabel = (path: string) => (path.includes('/') ? path.slice(0, path.last
  * las recientes (abiertas o editadas hace poco, una sola lista).
  */
 export function HomeView(props: Props) {
-  const { projectName, projectIcon, onRenameProject, onPickProjectIcon, projectDescription, onDescribeProject, notes, recent, favorites, icons, lang } = props
+  const { projectName, projectFolder, projectIcon, onRenameProject, onPickProjectIcon, projectDescription, onDescribeProject, notes, recent, favorites, icons, lang } = props
   const { onOpen, onNew, onSearch, onJournal, tr } = props
   const [name, setName] = useState(projectName)
   useEffect(() => setName(projectName), [projectName])
@@ -70,7 +72,7 @@ export function HomeView(props: Props) {
   )
   const commit = () => {
     const value = name.trim()
-    if (value && value !== projectName) onRenameProject(value)
+    if (value && (value !== projectName || (projectFolder !== undefined && value !== projectFolder))) onRenameProject(value)
     else setName(projectName)
   }
 

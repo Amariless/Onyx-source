@@ -626,3 +626,27 @@ test('bloquear una página la deja en solo lectura y se desbloquea desde su avis
   await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
   await expect(page.locator('.page-locked')).toBeHidden()
 })
+
+test('renombrar el proyecto renombra su carpeta; si ya hay otra, queda «Nombre 2»', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  const title = page.locator('.home-title')
+  await expect(title).toHaveValue('vault-simulado')
+  await title.fill('Programacion')
+  await title.press('Enter')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxRenamedVault?: { name: string } }).__onyxRenamedVault?.name)).toBe('Programacion')
+  await expect(title).toHaveValue('Programacion')
+
+  await title.fill('Ocupado')
+  await title.press('Enter')
+  await expect(page.getByText('Ya había una carpeta «Ocupado»: este proyecto se llama «Ocupado 2»')).toBeVisible()
+  await expect(title).toHaveValue('Ocupado 2')
+})
+
+test('si el nombre del proyecto no coincide con su carpeta, confirmarlo la renombra', async ({ page }) => {
+  await page.goto('/dev/mock.html?project=Programacion')
+  const title = page.locator('.home-title')
+  await expect(title).toHaveValue('Programacion')
+  await title.click()
+  await title.press('Enter')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxRenamedVault?: { name: string } }).__onyxRenamedVault?.name)).toBe('Programacion')
+})
