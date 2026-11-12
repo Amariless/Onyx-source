@@ -11,6 +11,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    sourcemap: true,
+    // los mapas (unos 25 MB) irían dentro del ejecutable: solo si se piden
+    // (ONYX_SOURCEMAP=1) para depurar una build
+    sourcemap: process.env.ONYX_SOURCEMAP === '1',
   },
 })

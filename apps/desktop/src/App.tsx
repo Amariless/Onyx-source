@@ -3,6 +3,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowUpLeft,
   Copy,
+  CopyPlus,
+  FolderInput,
   FileDown,
   FileText,
   FolderOpen,
@@ -56,38 +58,29 @@ import {
   type TaskInfo,
 } from '@onyx/format'
 import { api, errorText, isCmdError, setVaultRoot, vaultFileUrl, type ReleaseInfo, type VaultEntry, type VaultInfo } from './api'
-import { PdfView } from './components/PdfView'
 import { BasePage } from './components/BasePage'
 import { Calendar } from './components/Calendar'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
 import { ConfirmDialog, type ConfirmRequest } from './components/ConfirmDialog'
 import { FilesPanel } from './components/FilesPanel'
-import { HistoryDialog } from './components/HistoryDialog'
 import { HomeView } from './components/HomeView'
 import { IconPicker, prepareIconFile } from './components/IconPicker'
 import type { JournalSave } from './components/JournalSettings'
 import { CURSOR_MARK, NoteEditor, type EditorStatus, type InsertTemplate } from './components/NoteEditor'
 import { ProjectDialog } from './components/ProjectDialog'
 import { SearchDialog } from './components/SearchDialog'
-import { SettingsMenu, type SettingsSection } from './components/SettingsMenu'
+import type { SettingsSection } from './components/SettingsMenu'
 import { countPages, Sidebar, type IconTarget, type MainView, type NewKind } from './components/Sidebar'
 import { SyncPanel } from './components/SyncPanel'
-import { ConflictDialog } from './components/ConflictDialog'
 import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
-import { GraphView } from './components/GraphView'
-import { ImportDialog } from './components/ImportDialog'
-import { ExportDialog } from './components/ExportDialog'
 import { UpdateBanner } from './components/UpdateBanner'
 import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
-import { AiDialog } from './components/AiDialog'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
 import { editorActions } from './editorActions'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
-import { TasksView } from './components/TasksView'
-import { TrashDialog } from './components/TrashDialog'
 import { LinksMenu } from './components/LinksMenu'
 import { useOutsideClose } from './components/popover'
 import { useZoom } from './zoom'
@@ -96,6 +89,20 @@ import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
+import { lazyView } from './lazyView'
+import { MoveToDialog } from './components/MoveToDialog'
+
+// vistas y diálogos que no hacen falta al abrir: se descargan al usarlos
+const PdfView = lazyView(() => import('./components/PdfView').then((m) => m.PdfView))
+const HistoryDialog = lazyView(() => import('./components/HistoryDialog').then((m) => m.HistoryDialog))
+const SettingsMenu = lazyView(() => import('./components/SettingsMenu').then((m) => m.SettingsMenu))
+const ConflictDialog = lazyView(() => import('./components/ConflictDialog').then((m) => m.ConflictDialog))
+const GraphView = lazyView(() => import('./components/GraphView').then((m) => m.GraphView))
+const ImportDialog = lazyView(() => import('./components/ImportDialog').then((m) => m.ImportDialog))
+const ExportDialog = lazyView(() => import('./components/ExportDialog').then((m) => m.ExportDialog))
+const AiDialog = lazyView(() => import('./components/AiDialog').then((m) => m.AiDialog))
+const TasksView = lazyView(() => import('./components/TasksView').then((m) => m.TasksView))
+const TrashDialog = lazyView(() => import('./components/TrashDialog').then((m) => m.TrashDialog))
 
 const win = getCurrentWindow()
 
@@ -170,6 +177,8 @@ export function App() {
   const [indexing, setIndexing] = useState(false)
   const [settings, setSettings] = useState<SettingsSection | null>(null)
   const [historyFor, setHistoryFor] = useState<string | null>(null)
+  /** Páginas que se van a mover con «Mover a…» */
+  const [moveFor, setMoveFor] = useState<string[] | null>(null)
   const [palette, setPalette] = useState<Palette | null>(null)
   const [showSearch, setShowSearch] = useState(false)
   const [renaming, setRenaming] = useState<{ path: string; value: string; error?: string } | null>(null)
@@ -916,6 +925,25 @@ export function App() {
       }
     },
     [refreshConfig, showError],
+  )
+
+  /** Copia de una página junto a ella («Nota (copia)»), con sus propiedades, y la abre. */
+  const duplicatePage = useCallback(
+    async (path: string) => {
+      try {
+        if (selectedRef.current === path) await flush()
+        const raw = await api.readText(path)
+        const title = noteName(path)
+        const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+        const copy = await api.createNote(tr('page.copyOf', { name: title }), title, dir, raw)
+        await refreshNotes()
+        await selectNote(copy)
+        flash(tr('page.duplicated', { name: noteName(copy) }))
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [flush, refreshNotes, selectNote, flash, showError, tr],
   )
 
   /** Mueve varias páginas a la vez (una tras otra: cada una reescribe enlaces). */
@@ -1969,6 +1997,8 @@ export function App() {
           onHistory={(path) => setHistoryFor(path)}
           onExport={(node) => setExportReq({ roots: [node], name: node.name })}
           onMovePage={(path, toDir) => void movePage(path, toDir)}
+          onMoveTo={setMoveFor}
+          onDuplicate={(path) => void duplicatePage(path)}
           onMovePages={(paths, toDir) => void movePages(paths, toDir)}
           onReorder={(dir, names, move) => void reorderPages(dir, names, move)}
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
@@ -2121,6 +2151,9 @@ export function App() {
               ? { icon: <StarOff size={15} />, label: tr('favorites.remove'), run: () => toggleFavorite(selected) }
               : { icon: <Star size={15} />, label: tr('favorites.add'), run: () => toggleFavorite(selected) },
             'sep',
+            ...(isNote ? [{ icon: <CopyPlus size={15} />, label: tr('page.duplicate'), run: () => void duplicatePage(selected) }] : []),
+            { icon: <FolderInput size={15} />, label: tr('move.menu'), run: () => setMoveFor([selected]) },
+            'sep',
             { icon: <Copy size={15} />, label: tr('menu.copyLink'), run: () => copyLink(selected) },
             { icon: <History size={15} />, label: tr('menu.history'), run: () => setHistoryFor(selected) },
             ...(selectedNode ? [{ icon: <FileDown size={15} />, label: tr('export.menu'), run: () => setExportReq({ roots: [selectedNode], name: selectedNode.name }) }] : []),
@@ -2132,6 +2165,10 @@ export function App() {
               : []),
           ]}
         />
+      ) : null}
+
+      {moveFor ? (
+        <MoveToDialog paths={moveFor} tree={tree} icons={icons} onMove={(dir) => void movePages(moveFor, dir)} onClose={() => setMoveFor(null)} tr={tr} />
       ) : null}
 
       {linksMenu && selected && isNote ? (

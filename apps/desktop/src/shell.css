@@ -5368,3 +5368,24 @@ button.settings-callout-icon:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── «Mover a…» ─────────────────────────────────────────────── */
+
+.move-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--onyx-text-dim);
+}
+.move-row .palette-detail {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.move-row.is-current {
+  opacity: 0.55;
+  cursor: default;
+}
+.move-row.is-current .palette-detail {
+  color: var(--onyx-accent);
+}

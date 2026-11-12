@@ -7,7 +7,8 @@ import {
   ChevronRight,
   ChevronsLeft,
   Copy,
-  CornerLeftUp,
+  CopyPlus,
+  FolderInput,
   X,
   FilePlus2,
   FileText,
@@ -89,6 +90,10 @@ interface Props {
   /** «Exportar…» de una página */
   onExport: (node: PageNode) => void
   onMovePage: (path: string, toDir: string) => void
+  /** «Mover a…»: elegir el destino en un diálogo */
+  onMoveTo: (paths: string[]) => void
+  /** Copia de la página junto a ella */
+  onDuplicate: (path: string) => void
   onMovePages: (paths: string[], toDir: string) => void
   /** Nuevo orden de las páginas de una carpeta; `move`: páginas que llegan de otra carpeta */
   onReorder: (dir: string, names: string[], move?: string[]) => void
@@ -218,7 +223,7 @@ const SidebarView = memo(function SidebarView(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
   const { onReorder, onDeleteMany, onMovePages } = props
-  const { onHistory, onExport, onMovePage, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
+  const { onHistory, onExport, onMovePage, onMoveTo, onDuplicate, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
   const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
@@ -1097,15 +1102,15 @@ const SidebarView = memo(function SidebarView(props: Props) {
       {menu && menuNode && picked.size > 1 && picked.has(nodeId(menuNode)) ? createPortal(
         <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 160) }} role="menu">
           <div className="menu-label">{tr('tree.picked', { n: picked.size })}</div>
-          {pickedNodes().some((n) => n.path?.includes('/')) ? (
+          {pickedNodes().some((n) => n.path) ? (
             <button
               role="menuitem"
               onClick={() => {
-                onMovePages(pickedNodes().flatMap((n) => (n.path?.includes('/') ? [n.path] : [])), '')
+                onMoveTo(pickedNodes().flatMap((n) => (n.path ? [n.path] : [])))
                 setPicked(new Set())
               }}
             >
-              <CornerLeftUp size={15} /> {tr('tree.toRoot')}
+              <FolderInput size={15} /> {tr('move.menu')}
             </button>
           ) : null}
           <button role="menuitem" onClick={() => setPicked(new Set())}>
@@ -1165,11 +1170,14 @@ const SidebarView = memo(function SidebarView(props: Props) {
               <button role="menuitem" onClick={() => onExport(menuNode)}>
                 <FileDown size={15} /> {tr('export.menu')}
               </button>
-              {menuNode.path.includes('/') ? (
-                <button role="menuitem" onClick={() => onMovePage(menuNode.path!, '')}>
-                  <CornerLeftUp size={15} /> {tr('tree.toRoot')}
+              {/\.md$/i.test(menuNode.path) ? (
+                <button role="menuitem" onClick={() => onDuplicate(menuNode.path!)}>
+                  <CopyPlus size={15} /> {tr('page.duplicate')}
                 </button>
               ) : null}
+              <button role="menuitem" onClick={() => onMoveTo([menuNode.path!])}>
+                <FolderInput size={15} /> {tr('move.menu')}
+              </button>
             </>
           ) : null}
           <div className="context-sep" />

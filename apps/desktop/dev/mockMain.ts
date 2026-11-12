@@ -29,6 +29,19 @@ const bulk = Number(new URLSearchParams(location.search).get('bulk') ?? 0)
 for (let i = 0; i < bulk; i++) {
   files.set(`Masa ${i % 40}/Nota ${i}.md`, `# Nota ${i}\n\nCon [[Nota ${(i + 1) % bulk}]] y #masa${i % 9}.\n`)
 }
+// ?long=3000: una nota muy larga (bloques variados), para medir el editor
+const long = Number(new URLSearchParams(location.search).get('long') ?? 0)
+if (long) {
+  const kinds = [
+    (i: number) => `## Sección ${i}`,
+    (i: number) => `Párrafo ${i} con **negrita**, *cursiva*, \`código\` y un [[Otra nota|enlace]] a otra página. ${'Texto de relleno. '.repeat(6)}`,
+    (i: number) => `- Elemento ${i}\n- Otro elemento con #etiqueta${i % 7}`,
+    (i: number) => `- [ ] Tarea ${i} 📅 2026-11-${String((i % 28) + 1).padStart(2, '0')}`,
+    (i: number) => `> Cita ${i}: ${'algo que alguien dijo. '.repeat(3)}`,
+    (i: number) => '```js\nconst x' + i + ' = ' + i + '\nconsole.log(x' + i + ')\n```',
+  ]
+  files.set('Larga.md', Array.from({ length: long }, (_, i) => kinds[i % kinds.length](i)).join('\n\n') + '\n')
+}
 files.set(
   'Proyecto Onyx.md',
   [

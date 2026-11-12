@@ -512,3 +512,32 @@ test('pulsar otra vez el botón de un desplegable lo cierra (icono de la página
     await expect(page.locator('.icon-picker')).toHaveCount(0)
   }
 })
+
+const fileList = (page: Page) => page.evaluate(() => [...(window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.keys()])
+
+test('duplicar una página crea «(copia)» con el mismo contenido y la abre', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'Otra nota').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Duplicar' }).click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota (copia)')
+  const [copy, orig] = await page.evaluate(() => {
+    const files = (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles
+    return [files.get('Otra nota (copia).md'), files.get('Otra nota.md')]
+  })
+  expect(copy).toBeTruthy()
+  expect(copy).toBe(orig)
+  await expect(sidebarItem(page, 'Otra nota \\(copia\\)')).toBeVisible()
+})
+
+test('«Mover a…» busca el destino por nombre y mueve la página dentro', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'Otra nota').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Mover a…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Mover a' })
+  await expect(dialog.getByRole('option', { name: /Primer nivel/ })).toHaveAttribute('aria-disabled', 'true')
+  await dialog.getByRole('textbox').fill('Proyecto Onyx')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect.poll(() => fileList(page)).toContain('Proyecto Onyx/Otra nota.md')
+  expect(await fileList(page)).not.toContain('Otra nota.md')
+})
