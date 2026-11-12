@@ -67,6 +67,42 @@ Pendiente a propósito: el botón principal del tema oscuro (blanco sobre
 violeta) tiene un contraste de 3,3:1, suficiente para controles pero no para
 texto pequeño. Pasarlo a texto oscuro cambia el aspecto; queda a tu elección.
 
+## Auditoría de producto (2026-11-11)
+
+Repaso de todo lo que hay, pensando en un producto terminado: qué falta,
+qué sobra y qué cuesta más de lo que debería.
+
+### Hecho en esta ronda
+
+| | Qué hay ahora |
+| --- | --- |
+| **Duplicar** | Menú … de la página y clic derecho en la barra lateral: «Nombre (copia)», con el mismo contenido, y se abre. |
+| **Mover a…** | Elegir el destino buscando por nombre (o «Primer nivel»), también con varias páginas elegidas. En el móvil era la única forma cómoda: arrastrar en el árbol no lo es. |
+| **Buscar en el contenido** | Abrir un resultado abre la barra de buscar de la nota con lo que coincidió, ya resaltado. Antes se abría la nota arriba del todo. |
+| **Palabras y lectura** | El pie del menú … cuenta palabras, caracteres y minutos de lectura; con texto seleccionado, los de la selección. |
+| **Barra de edición del móvil** | Encima del teclado: deshacer, rehacer, «/», títulos, negrita, cursiva, tachado, tareas, listas, sangría y ocultar el teclado. No quita el foco (el teclado no parpadea). |
+| **Textos del móvil** | Sin «clic derecho» ni «arrastra» donde no se puede: favoritos, archivos, tablero. |
+| **Primeros pasos** | Un proyecto vacío empieza con una página para marcar que enseña lo que no se ve (menú /, [[enlaces]], búsqueda, historial, sincronización). Se puede desmarcar al crearlo. |
+| **Ancho por página** | Menú … → *Ancho completo* / *Texto pequeño*. Se guarda como `cssclasses` en el frontmatter (como Obsidian), así lo respetan Obsidian y los fragmentos CSS. |
+| **Carga** | Diálogos y vistas pesadas (grafo, PDF, historial, ajustes, IA, importar, exportar, tareas, papelera, conflictos) se cargan al abrirlos. Sin sourcemaps en la build (eran ~25 MB dentro del binario). |
+| **Errores corregidos** | La barra de buscar decía «Sin resultados» en su primera búsqueda aunque los hubiera. El menú «/» se salía por la derecha y en el móvil movía la página de lado. |
+
+### Siguiente, por orden de valor
+
+1. **Notas muy largas.** Con 3.000 bloques cada tecla cuesta ~32 ms (5 ms
+   son de ProseMirror, el resto es maquetar; listas y bloques de código, lo
+   que más). `content-visibility: auto` lo elimina, pero recorta lo que
+   sobresale de cada bloque (botones de plegar, menús); habría que ponerlo
+   solo en los bloques lejos de la vista (decoraciones + IntersectionObserver).
+   Notas de ese tamaño son raras: no bloquea la 1.0.
+2. **Menciones con `@`** (páginas y fechas).
+3. **Pestañas** o, más sencillo, abrir una página al lado (vista dividida).
+4. **Bloquear una página** (solo lectura) para las de consulta.
+5. **highlight.js bajo demanda** (484 KB del paquete principal). El
+   resaltado es síncrono dentro del editor: cargarlo después obliga a
+   repintar los bloques de código al llegar. Desde el disco local la
+   ganancia es pequeña.
+
 ## Después de la 1.0
 
 - Menciones con `@` (páginas y fechas, como en Notion).
