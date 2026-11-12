@@ -17,6 +17,10 @@ export const editorActions = {
   pickPageIcon: (_path: string, _anchor: DOMRect) => {},
   /** Abre la barra de buscar de la nota abierta con `text` (salta a la primera) */
   find: (_text: string) => {},
+  /** Clases de la página (`cssclasses` del frontmatter, como en Obsidian) */
+  cssClasses: (() => []) as () => string[],
+  /** Pone o quita clases de la página (las de `off` se quitan siempre) */
+  setCssClass: (_cls: string, _on: boolean, _off: string[] = []) => {},
   /** Palabras y caracteres de la nota abierta (o de la selección, si hay) */
   stats: (() => null) as () => { words: number; chars: number; selection: boolean } | null,
 }

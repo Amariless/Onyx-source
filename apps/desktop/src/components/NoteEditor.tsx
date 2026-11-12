@@ -1017,6 +1017,12 @@ export function NoteEditor(props: Props) {
   }
 
   const hasProps = Object.keys(frontmatter).some((k) => !HIDDEN_PROPS.has(k))
+  // `cssclasses` (Obsidian): ancho completo, texto pequeño o lo que defina un fragmento CSS
+  const cssClasses = useMemo(() => {
+    const v = frontmatter.cssclasses ?? frontmatter.cssclass
+    const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []
+    return list.map(String).filter((c) => /^[\w-]+$/.test(c))
+  }, [frontmatter])
   const pageIcon = useMemo<PageIconData | null>(() => {
     const icon = frontmatter.icon
     if (typeof icon !== 'string' || !icon.trim()) return null
@@ -1067,6 +1073,16 @@ export function NoteEditor(props: Props) {
   }, [])
   editorActions.openCover = openCover
   editorActions.addProperty = () => setAddingProp(true)
+  editorActions.cssClasses = () => cssClasses
+  editorActions.setCssClass = (cls, on, off = []) => {
+    const next = cssClasses.filter((c) => c !== cls && !off.includes(c))
+    if (on) next.push(cls)
+    const fm = { ...frontmatter }
+    delete fm.cssclass
+    if (next.length) fm.cssclasses = next
+    else delete fm.cssclasses
+    changeProps(fm)
+  }
   editorActions.stats = () => {
     const ed = editorRef.current
     if (!ed) return null
@@ -1133,7 +1149,7 @@ export function NoteEditor(props: Props) {
 
   return (
     <EditorEnvContext.Provider value={env}>
-      <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''}`} ref={wrapRef}>
+      <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''} ${cssClasses.join(' ')}`} ref={wrapRef}>
         <div
           className="editor-content"
           // el hueco que queda bajo una página corta también lleva a su final

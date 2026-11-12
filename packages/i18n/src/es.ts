@@ -670,6 +670,8 @@ export const es = {
   'menu.linkCopied': 'Enlace copiado: pégalo en otra página.',
   'page.menu': 'Más opciones',
   'page.duplicate': 'Duplicar',
+  'page.fullWidth': 'Ancho completo',
+  'page.smallText': 'Texto pequeño',
   'page.stats': '{words} palabras · {chars} caracteres · {min} min de lectura',
   'page.statsSelection': 'Selección: {words} palabras · {chars} caracteres',
   'page.copyOf': '{name} (copia)',

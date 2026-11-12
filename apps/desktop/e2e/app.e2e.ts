@@ -598,3 +598,17 @@ test('un proyecto nuevo empieza con «Primeros pasos» (se puede desmarcar)', as
   await expect(page.locator('.ProseMirror [data-callout="tip"]')).toBeVisible()
   await expect(page.locator('.ProseMirror')).toContainText('Escribe [[ para enlazar otra página')
 })
+
+test('ancho completo por página: se guarda como cssclasses y ensancha solo esa página', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  const narrow = (await page.locator('.ProseMirror').boundingBox())!.width
+  await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+  await page.getByRole('menuitemcheckbox', { name: 'Ancho completo' }).click()
+  await expect(page.locator('.editor-wrap.wide')).toBeVisible()
+  expect((await page.locator('.ProseMirror').boundingBox())!.width).toBeGreaterThan(narrow)
+  await expect.poll(async () => (await writes(page)).length).toBeGreaterThan(0)
+  const raw = await page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md'))
+  expect(raw).toMatch(/^---\ncssclasses:\n {2}- wide\n---\n/)
+  await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Ancho completo' })).toHaveAttribute('aria-checked', 'true')
+})

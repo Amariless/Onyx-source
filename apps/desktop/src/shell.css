@@ -5461,3 +5461,16 @@ button.settings-callout-icon:hover {
   width: 15px;
   height: 15px;
 }
+
+/* Clases de la página (`cssclasses`, como en Obsidian) */
+.editor-wrap.wide,
+.editor-wrap.wide-page {
+  --onyx-page-width: 100%;
+}
+.editor-wrap.small-text .onyx-page {
+  font-size: calc(var(--onyx-font-size) * 0.87);
+}
+.menu-check {
+  margin-left: auto;
+  color: var(--onyx-accent);
+}

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
+  ALargeSmall,
   ArrowUpLeft,
+  Check,
   Copy,
   CopyPlus,
   FolderInput,
@@ -15,6 +17,7 @@ import {
   Link2,
   ListChecks,
   MoreHorizontal,
+  MoveHorizontal,
   Paperclip,
   Pencil,
   Smile,
@@ -2162,6 +2165,18 @@ export function App() {
             config.favorites.includes(selected)
               ? { icon: <StarOff size={15} />, label: tr('favorites.remove'), run: () => toggleFavorite(selected) }
               : { icon: <Star size={15} />, label: tr('favorites.add'), run: () => toggleFavorite(selected) },
+            ...(isNote
+              ? (() => {
+                  const cls = editorActions.cssClasses()
+                  const wide = cls.includes('wide') || cls.includes('wide-page')
+                  const small = cls.includes('small-text')
+                  return [
+                    'sep' as const,
+                    { icon: <MoveHorizontal size={15} />, label: tr('page.fullWidth'), checked: wide, run: () => editorActions.setCssClass('wide', !wide, ['wide-page']) },
+                    { icon: <ALargeSmall size={15} />, label: tr('page.smallText'), checked: small, run: () => editorActions.setCssClass('small-text', !small) },
+                  ]
+                })()
+              : []),
             'sep',
             ...(isNote ? [{ icon: <CopyPlus size={15} />, label: tr('page.duplicate'), run: () => void duplicatePage(selected) }] : []),
             { icon: <FolderInput size={15} />, label: tr('move.menu'), run: () => setMoveFor([selected]) },
@@ -2396,7 +2411,7 @@ function PageStats({ tr, lang }: { tr: (key: I18nKey, vars?: Record<string, stri
 }
 
 /** Menú «…» de la página (barra superior); `'sep'` separa grupos. */
-type PageMenuItem = { icon: React.ReactNode; label: string; kbd?: string; danger?: boolean; run: () => void } | 'sep'
+type PageMenuItem = { icon: React.ReactNode; label: string; kbd?: string; danger?: boolean; checked?: boolean; run: () => void } | 'sep'
 
 function PageMenu({ anchor, items, footer, onClose }: { anchor: DOMRect; items: readonly PageMenuItem[]; footer?: React.ReactNode; onClose: () => void }) {
   const ref = useOutsideClose<HTMLDivElement>(onClose)
@@ -2413,7 +2428,8 @@ function PageMenu({ anchor, items, footer, onClose }: { anchor: DOMRect; items: 
         ) : (
           <button
             key={i}
-            role="menuitem"
+            role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={it.checked}
             className={it.danger ? 'is-danger' : ''}
             onClick={() => {
               onClose()
@@ -2422,6 +2438,7 @@ function PageMenu({ anchor, items, footer, onClose }: { anchor: DOMRect; items: 
           >
             {it.icon} {it.label}
             {it.kbd ? <kbd>{it.kbd}</kbd> : null}
+            {it.checked ? <Check size={14} className="menu-check" /> : null}
           </button>
         ),
       )}
