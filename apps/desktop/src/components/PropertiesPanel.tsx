@@ -33,7 +33,7 @@ export const TYPE_ICON: Record<PropType, LucideIcon> = {
  * Claves que Onyx gestiona por su cuenta y no se muestran como propiedades
  * (el icono se ve junto al título, la portada encima y el tablero, como tablero).
  */
-export const HIDDEN_PROPS = new Set(['kanban-plugin', 'icon', 'iconColor', 'banner', 'banner_y', 'cssclasses', 'cssclass'])
+export const HIDDEN_PROPS = new Set(['kanban-plugin', 'icon', 'iconColor', 'banner', 'banner_y', 'cssclasses', 'cssclass', 'locked'])
 
 interface Props {
   frontmatter: Record<string, unknown>

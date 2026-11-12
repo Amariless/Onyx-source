@@ -21,6 +21,9 @@ export const editorActions = {
   cssClasses: (() => []) as () => string[],
   /** Pone o quita clases de la página (las de `off` se quitan siempre) */
   setCssClass: (_cls: string, _on: boolean, _off: string[] = []) => {},
+  /** ¿Está bloqueada la página abierta? (`locked: true`: solo lectura) */
+  locked: () => false,
+  setLocked: (_on: boolean) => {},
   /** Palabras y caracteres de la nota abierta (o de la selección, si hay) */
   stats: (() => null) as () => { words: number; chars: number; selection: boolean } | null,
 }

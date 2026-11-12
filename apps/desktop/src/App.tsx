@@ -16,6 +16,7 @@ import {
   House,
   Link2,
   ListChecks,
+  Lock,
   MoreHorizontal,
   MoveHorizontal,
   Paperclip,
@@ -2170,8 +2171,10 @@ export function App() {
                   const cls = editorActions.cssClasses()
                   const wide = cls.includes('wide') || cls.includes('wide-page')
                   const small = cls.includes('small-text')
+                  const locked = editorActions.locked()
                   return [
                     'sep' as const,
+                    { icon: <Lock size={15} />, label: tr('page.lock'), checked: locked, run: () => editorActions.setLocked(!locked) },
                     { icon: <MoveHorizontal size={15} />, label: tr('page.fullWidth'), checked: wide, run: () => editorActions.setCssClass('wide', !wide, ['wide-page']) },
                     { icon: <ALargeSmall size={15} />, label: tr('page.smallText'), checked: small, run: () => editorActions.setCssClass('small-text', !small) },
                   ]

@@ -5474,3 +5474,19 @@ button.settings-callout-icon:hover {
   margin-left: auto;
   color: var(--onyx-accent);
 }
+
+/* Página bloqueada (solo lectura) */
+.page-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--onyx-text-dim);
+  background: var(--onyx-surface-2);
+}
+.page-locked:hover {
+  color: var(--onyx-text);
+}

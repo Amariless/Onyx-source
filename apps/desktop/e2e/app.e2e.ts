@@ -612,3 +612,17 @@ test('ancho completo por página: se guarda como cssclasses y ensancha solo esa 
   await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
   await expect(page.getByRole('menuitemcheckbox', { name: 'Ancho completo' })).toHaveAttribute('aria-checked', 'true')
 })
+
+test('bloquear una página la deja en solo lectura y se desbloquea desde su aviso', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+  await page.getByRole('menuitemcheckbox', { name: 'Bloquear página' }).click()
+  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'false')
+  await expect(page.locator('.note-title-input')).toHaveAttribute('readonly', '')
+  await expect.poll(async () => (await writes(page)).length).toBeGreaterThan(0)
+  const raw = await page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md'))
+  expect(raw).toMatch(/^---\nlocked: true\n---\n/)
+  await page.locator('.page-locked').click()
+  await expect(page.locator('.ProseMirror')).toHaveAttribute('contenteditable', 'true')
+  await expect(page.locator('.page-locked')).toBeHidden()
+})

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorEvents } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import { FileText, ImagePlus, LayoutGrid, TextQuote } from 'lucide-react'
+import { FileText, ImagePlus, LayoutGrid, Lock, TextQuote } from 'lucide-react'
 import {
   baseName,
   fileKind,
@@ -247,6 +247,8 @@ export function NoteEditor(props: Props) {
   const [composeAt, setComposeAt] = useState<number | null>(null)
   const composeDone = useCallback(() => setComposeAt(null), [])
   /** Barra de buscar en la nota (Ctrl+F; Ctrl+H con reemplazar) */
+  /** La carga falló: solo lectura pase lo que pase (ni bloquear/desbloquear la reactiva) */
+  const unsafeLoad = useRef(false)
   const [find, setFindBar] = useState<{ replace: boolean; initial: string; seq: number } | null>(null)
   const closeFindBar = useCallback(() => setFindBar(null), [])
 
@@ -684,6 +686,7 @@ export function NoteEditor(props: Props) {
     if (roundTrip !== note.body) {
       console.warn('onyx: el editor no representa fielmente algún bloque de', path)
       if (editor.isEmpty && doc.content.length > 0) {
+        unsafeLoad.current = true
         editor.setEditable(false)
       }
     }
@@ -1023,6 +1026,12 @@ export function NoteEditor(props: Props) {
     const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,]+/) : []
     return list.map(String).filter((c) => /^[\w-]+$/.test(c))
   }, [frontmatter])
+  // página bloqueada (`locked: true`): se lee, no se edita
+  const locked = frontmatter.locked === true
+  useEffect(() => {
+    if (!editor || !ready || unsafeLoad.current) return
+    editor.setEditable(!locked)
+  }, [editor, ready, locked])
   const pageIcon = useMemo<PageIconData | null>(() => {
     const icon = frontmatter.icon
     if (typeof icon !== 'string' || !icon.trim()) return null
@@ -1081,6 +1090,13 @@ export function NoteEditor(props: Props) {
     delete fm.cssclass
     if (next.length) fm.cssclasses = next
     else delete fm.cssclasses
+    changeProps(fm)
+  }
+  editorActions.locked = () => locked
+  editorActions.setLocked = (on) => {
+    const fm = { ...frontmatter }
+    if (on) fm.locked = true
+    else delete fm.locked
     changeProps(fm)
   }
   editorActions.stats = () => {
@@ -1149,7 +1165,7 @@ export function NoteEditor(props: Props) {
 
   return (
     <EditorEnvContext.Provider value={env}>
-      <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''} ${cssClasses.join(' ')}`} ref={wrapRef}>
+      <div className={`editor-wrap ${ready ? 'is-ready' : ''} ${kanban ? 'is-kanban' : ''} ${locked ? 'is-locked' : ''} ${cssClasses.join(' ')}`} ref={wrapRef}>
         <div
           className="editor-content"
           // el hueco que queda bajo una página corta también lleva a su final
@@ -1167,8 +1183,13 @@ export function NoteEditor(props: Props) {
             />
           ) : null}
           <div ref={headerRef} className={`page-header ${cover && !kanban ? 'has-cover' : ''}`}>
+            {locked ? (
+              <button type="button" className="page-locked" title={tr('page.unlockHint')} onClick={() => editorActions.setLocked(false)}>
+                <Lock size={13} /> {tr('page.lockedBadge')}
+              </button>
+            ) : null}
             <div className="page-hover-actions">
-              {!cover && !isKanban(frontmatter) ? (
+              {!cover && !locked && !isKanban(frontmatter) ? (
                 <button type="button" data-popover-toggle onClick={() => (coverAnchor ? setCoverAnchor(null) : openCover())}>
                   <ImagePlus size={15} /> {tr('cover.add')}
                 </button>
@@ -1193,6 +1214,7 @@ export function NoteEditor(props: Props) {
               <input
                 ref={titleRef}
                 className="note-title-input"
+                readOnly={locked}
                 type="text"
                 placeholder={tr('note.untitled')}
                 value={titleInput}
@@ -1226,9 +1248,9 @@ export function NoteEditor(props: Props) {
             <EditorContent editor={editor} />
             {editor && ready && !kanban ? <CommentRail editor={editor} compose={composeAt} onComposeDone={composeDone} tr={tr} /> : null}
           </div>
-          {editor && !kanban ? <FormatMenu editor={editor} tr={tr} /> : null}
+          {editor && !kanban && !locked ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>
-        {kanban ? null : (
+        {kanban || locked ? null : (
           <BlockHandle
             editor={editor}
             wrapRef={wrapRef}
@@ -1240,7 +1262,7 @@ export function NoteEditor(props: Props) {
           />
         )}
         {editor && ready && !kanban ? <PageOutline editor={editor} tr={tr} /> : null}
-        {editor && ready && !kanban ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
+        {editor && ready && !kanban && !locked ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
         {editor && ready && !kanban && isMobile() ? <MobileEditBar editor={editor} tr={tr} /> : null}
         {editor && find && !kanban ? (
           <FindBar editor={editor} replace={find.replace} initial={find.initial} seq={find.seq} onClose={closeFindBar} tr={tr} />
