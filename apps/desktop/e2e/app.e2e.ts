@@ -696,3 +696,57 @@ test('con el diario activado, @mañana enlaza a su nota y al abrirla se crea en 
   await link.click()
   await expect.poll(async () => (await fileList(page)).filter((f) => f.startsWith('Diario/')).length).toBe(before + 1)
 })
+
+test('pestañas: Ctrl+clic en un enlace abre otra, se cambia, se cierra y Ctrl+T/Ctrl+W', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  const tabs = page.getByRole('tablist', { name: 'Pestañas' })
+  await expect(tabs).toBeHidden()
+  const link = page.locator('.ProseMirror .wikilink', { hasText: 'obsidian-completa' })
+  const box = (await link.boundingBox())!
+  await link.click({ modifiers: ['Control'], position: { x: box.width - 12, y: box.height / 2 } })
+  await expect(page.locator('.note-title-input')).toHaveValue('obsidian-completa')
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'obsidian-completa'])
+  await expect(tabs.getByRole('tab', { name: 'obsidian-completa' })).toHaveAttribute('aria-selected', 'true')
+
+  // volver a la primera conserva su página
+  await tabs.getByRole('tab', { name: 'Otra nota' }).click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+
+  // clic central en la barra lateral: otra pestaña
+  await sidebarItem(page, 'Panel').click({ button: 'middle' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel', 'obsidian-completa'])
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+
+  // Ctrl+Tab pasa a la siguiente; Ctrl+W cierra la activa
+  await page.keyboard.press('Control+Tab')
+  await expect(page.locator('.note-title-input')).toHaveValue('obsidian-completa')
+  await page.keyboard.press('Control+w')
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel'])
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+
+  // Ctrl+T: pestaña nueva en Inicio
+  await page.keyboard.press('Control+t')
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel', 'Inicio'])
+  await expect(page.locator('.home-title')).toBeVisible()
+
+  // cerrar con la X hasta quedar una: la barra desaparece
+  await tabs.getByRole('button', { name: 'Cerrar «Inicio»' }).click()
+  await tabs.getByRole('button', { name: 'Cerrar «Otra nota»' }).click()
+  await expect(tabs).toBeHidden()
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+})
+
+test('renombrar una página abierta en otra pestaña sigue a la página', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await sidebarItem(page, 'Panel').click({ button: 'middle' })
+  const tabs = page.getByRole('tablist', { name: 'Pestañas' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel'])
+  await sidebarItem(page, 'Otra nota').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Renombrar/ }).click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('Nota renombrada')
+  await page.keyboard.press('Enter')
+  await expect(tabs.getByRole('tab')).toHaveText(['Nota renombrada', 'Panel'])
+  await tabs.getByRole('tab', { name: 'Nota renombrada' }).click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Nota renombrada')
+})

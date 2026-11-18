@@ -69,7 +69,7 @@ interface Props {
   registerFlush?: (fn: () => Promise<void>) => void
   /** Cambia el título (= nombre de archivo). Devuelve false si no se pudo. */
   onRenameTitle: (title: string) => Promise<boolean>
-  onOpenLink: (target: string) => void
+  onOpenLink: (target: string, newTab?: boolean) => void
   /** Tras renombrar un adjunto: notas cuyas referencias se reescribieron. */
   onAssetRenamed: (updated: string[]) => void
   onOpenNote: (path: string) => void
@@ -484,7 +484,7 @@ export function NoteEditor(props: Props) {
         }
         const rel = resolveFrom(path, decoded.split('#')[0])
         if (!rel) return false
-        openLinkRef.current(rel)
+        openLinkRef.current(rel, event.ctrlKey || event.metaKey)
         return true
       },
       handlePaste: (view, event) => {

@@ -35,6 +35,13 @@ export const es = {
   'mobile.outdent': 'Quitar sangría',
   'mobile.hideKeyboard': 'Ocultar el teclado',
 
+  'tabs.label': 'Pestañas',
+  'tabs.new': 'Pestaña nueva',
+  'tabs.close': 'Cerrar «{name}»',
+  'tabs.closeCurrent': 'Cerrar la pestaña',
+  'tabs.openNew': 'Abrir en una pestaña nueva',
+  'keys.tabs': 'Pestaña nueva, cerrar, siguiente y anterior',
+
   'editor.placeholder': 'Escribe algo…',
 
   'status.saving': 'Guardando…',

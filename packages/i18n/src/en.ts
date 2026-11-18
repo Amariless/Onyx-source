@@ -37,6 +37,13 @@ export const en: Record<keyof typeof es, string> = {
   'mobile.outdent': 'Outdent',
   'mobile.hideKeyboard': 'Hide keyboard',
 
+  'tabs.label': 'Tabs',
+  'tabs.new': 'New tab',
+  'tabs.close': 'Close “{name}”',
+  'tabs.closeCurrent': 'Close tab',
+  'tabs.openNew': 'Open in new tab',
+  'keys.tabs': 'New tab, close, next and previous',
+
   'editor.placeholder': 'Start writing…',
 
   'status.saving': 'Saving…',

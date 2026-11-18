@@ -1129,7 +1129,16 @@ function WikilinkView({ node, selected }: NodeViewProps): JSX.Element {
       title={resolved ? undefined : env.tr('link.create', { name: file })}
       onClick={(e: React.MouseEvent) => {
         e.preventDefault()
-        env.openLink(target)
+        env.openLink(target, e.ctrlKey || e.metaKey)
+      }}
+      // clic central: en una pestaña nueva
+      onMouseDown={(e: React.MouseEvent) => {
+        if (e.button === 1) e.preventDefault()
+      }}
+      onAuxClick={(e: React.MouseEvent) => {
+        if (e.button !== 1) return
+        e.preventDefault()
+        env.openLink(target, true)
       }}
     >
       {resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? (

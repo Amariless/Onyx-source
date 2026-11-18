@@ -16,8 +16,8 @@ export interface EditorEnv {
   fileSet: ReadonlySet<string>
   lang: Lang
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
-  /** Abre (o crea) la nota de un `[[wikilink]]`. */
-  openLink: (target: string) => void
+  /** Abre (o crea) la nota de un `[[wikilink]]` (con `newTab`, en una pestaña nueva). */
+  openLink: (target: string, newTab?: boolean) => void
   /** Datos y acciones de las consultas incrustadas (bases, Dataview, Tasks) */
   query: QueryActions
   /** Tipos de callout propios (configuración y fragmentos CSS de Obsidian) */

@@ -98,6 +98,7 @@ import { configCallouts, parseSnippetCallouts, type CalloutType } from './callou
 import type { QueryActions } from './queryData'
 import { lazyView } from './lazyView'
 import { MoveToDialog } from './components/MoveToDialog'
+import { TabBar } from './components/TabBar'
 
 // vistas y diálogos que no hacen falta al abrir: se descargan al usarlos
 const PdfView = lazyView(() => import('./components/PdfView').then((m) => m.PdfView))
@@ -117,6 +118,14 @@ type Palette = 'commands' | 'templates-insert' | 'templates-new'
 
 /** Dónde está el usuario (para Atrás/Adelante). */
 interface Loc {
+  id: number
+  view: MainView
+  path: string | null
+  tag: string | null
+}
+
+/** Una pestaña: dónde está (como un sitio del historial, sin id de historial). */
+interface Tab {
   id: number
   view: MainView
   path: string | null
@@ -164,6 +173,8 @@ export function App() {
   const [projects, setProjects] = useState<VaultEntry[]>([])
   const [notes, setNotes] = useState<NoteSummary[]>([])
   const [files, setFiles] = useState<string[]>([])
+  const filesRef = useRef(files)
+  filesRef.current = files
   const [tags, setTags] = useState<TagCount[]>([])
   const [icons, setIcons] = useState<Map<string, PageIconData>>(new Map())
   const [config, setConfig] = useState<ResolvedConfig>(() => resolveVaultConfig(null, lang))
@@ -452,6 +463,19 @@ export function App() {
     [recentKey],
   )
 
+  // Pestañas: cada una recuerda dónde está; la activa sigue a la vista actual.
+  // El historial (Atrás/Adelante) es uno solo para todas.
+  const [tabs, setTabs] = useState<Tab[]>(() => [{ id: 1, view: 'home', path: null, tag: null }])
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
+  const [activeTab, setActiveTabState] = useState(1)
+  const activeTabRef = useRef(1)
+  const tabSeq = useRef(1)
+  const setActiveTab = useCallback((id: number) => {
+    activeTabRef.current = id
+    setActiveTabState(id)
+  }, [])
+
   // El historial vive también en el del webview (`history.pushState`): así
   // Atrás/Adelante del ratón y Alt+flechas, que el webview ya entiende, mueven
   // el de la app (llega un `popstate`). Cada sitio lleva un id.
@@ -506,6 +530,10 @@ export function App() {
   )
   /** Historial nuevo (otro proyecto): empieza en Inicio. */
   const resetNav = useCallback(() => {
+    // otro proyecto: una sola pestaña, en Inicio
+    tabSeq.current += 1
+    setTabs([{ id: tabSeq.current, view: 'home', path: null, tag: null }])
+    setActiveTab(tabSeq.current)
     const next = { stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }
     navRef.current = next
     setNav(next)
@@ -514,7 +542,7 @@ export function App() {
     } catch {
       // sin historial del webview
     }
-  }, [])
+  }, [setActiveTab])
   /** Va al sitio `id` del historial (lo pide el `popstate`). */
   const jumpTo = useCallback(
     async (id: number) => {
@@ -584,6 +612,71 @@ export function App() {
       await go(path ? { view: 'note', path, tag: null } : { view: 'home', path: null, tag: null })
     },
     [go, view],
+  )
+
+  // ── pestañas ──────────────────────────────────────────────────────────
+
+  // la pestaña activa sigue a lo que se ve
+  useEffect(() => {
+    setTabs((ts) =>
+      ts.map((t) =>
+        t.id !== activeTabRef.current || (t.view === view && t.path === selected && t.tag === activeTag) ? t : { ...t, view, path: selected, tag: activeTag },
+      ),
+    )
+  }, [view, selected, activeTag])
+
+  /** Pestaña nueva junto a la activa (con lo mismo; luego se navega en ella). */
+  const addTab = useCallback(() => {
+    const id = ++tabSeq.current
+    setTabs((ts) => {
+      const i = ts.findIndex((t) => t.id === activeTabRef.current)
+      const cur = ts[i]
+      const tab: Tab = { id, view: cur?.view ?? 'home', path: cur?.path ?? null, tag: cur?.tag ?? null }
+      return [...ts.slice(0, i + 1), tab, ...ts.slice(i + 1)]
+    })
+    setActiveTab(id)
+  }, [setActiveTab])
+
+  const showTab = useCallback(
+    (t: Tab) => {
+      // la página ya no existe (borrada fuera): Inicio
+      const gone = t.view === 'note' && t.path && !filesRef.current.includes(t.path)
+      void go(gone ? { view: 'home', path: null, tag: null } : { view: t.view, path: t.path, tag: t.tag })
+    },
+    [go],
+  )
+  const switchTab = useCallback(
+    (id: number) => {
+      const t = tabsRef.current.find((x) => x.id === id)
+      if (!t || id === activeTabRef.current) return
+      setActiveTab(id)
+      showTab(t)
+    },
+    [setActiveTab, showTab],
+  )
+  const closeTab = useCallback(
+    (id: number) => {
+      const ts = tabsRef.current
+      const i = ts.findIndex((t) => t.id === id)
+      if (i < 0 || ts.length === 1) return
+      const rest = ts.filter((t) => t.id !== id)
+      setTabs(rest)
+      if (id === activeTabRef.current) {
+        const next = rest[Math.min(i, rest.length - 1)]
+        setActiveTab(next.id)
+        showTab(next)
+      }
+    },
+    [setActiveTab, showTab],
+  )
+  /** Abre `path` en una pestaña nueva (Ctrl+clic, clic central, menú). */
+  const openInTab = useCallback(
+    (path: string) => {
+      if (isMobile()) return void selectNote(path)
+      addTab()
+      void go({ view: 'note', path, tag: null })
+    },
+    [addTab, go, selectNote],
   )
 
   // ── proyectos ─────────────────────────────────────────────────────────
@@ -681,7 +774,7 @@ export function App() {
   /** Sitio de la nota al que lleva un enlace (`#^id`, `#Título`): el editor va ahí al abrirse */
   const [anchor, setAnchor] = useState<{ path: string; sub: string; seq: number } | null>(null)
   const openLink = useCallback(
-    async (target: string) => {
+    async (target: string, newTab = false) => {
       const [rawFile, sub] = splitWikiTarget(target)
       const file = rawFile.trim()
       const from = selectedRef.current ?? ''
@@ -693,7 +786,8 @@ export function App() {
       const found = resolveWiki(from, file, files)
       if (found) {
         if (/\.(md|base|pdf)$/i.test(found)) {
-          await selectNote(found)
+          if (newTab && found !== from) openInTab(found)
+          else await selectNote(found)
           if (sub.trim() && /\.md$/i.test(found)) setAnchor((a) => ({ path: found, sub, seq: (a?.seq ?? 0) + 1 }))
         } else {
           // un .docx, .zip…: con su programa
@@ -712,7 +806,7 @@ export function App() {
       }
       await newNote(file.split('/').pop() ?? file)
     },
-    [files, selectNote, newNote, showError, config, lang],
+    [files, selectNote, newNote, showError, config, lang, openInTab],
   )
   openLinkRef.current = openLink
 
@@ -774,6 +868,7 @@ export function App() {
         void api.writeVaultConfig('onyx', { sections: config.sections.map((s) => ({ ...s, items: s.items.map((i) => fix(i) ?? i) })) }).then(refreshConfig)
       }
       setNav((n) => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) }))
+      setTabs((ts) => ts.map((t) => ({ ...t, path: fix(t.path) })))
       setRecent((prev) => {
         const next = prev.map((p) => fix(p) ?? p)
         if (recentKey) writeJson(recentKey, next)
@@ -1636,7 +1731,20 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey
       if (!mod || e.altKey) return
       const key = e.key.toLowerCase()
-      if (key === 'p' && !e.shiftKey) setPalette('commands')
+      if (key === 't' && !e.shiftKey && !isMobile()) {
+        addTab()
+        void go({ view: 'home', path: null, tag: null })
+      } else if (key === 'w' && !e.shiftKey && tabsRef.current.length > 1) closeTab(activeTabRef.current)
+      else if (key === 'tab' && tabsRef.current.length > 1) {
+        const ts = tabsRef.current
+        const i = ts.findIndex((t) => t.id === activeTabRef.current)
+        switchTab(ts[(i + (e.shiftKey ? -1 : 1) + ts.length) % ts.length].id)
+      } else if (/^[1-9]$/.test(key) && !e.shiftKey && tabsRef.current.length > 1) {
+        const ts = tabsRef.current
+        const t = key === '9' ? ts[ts.length - 1] : ts[Number(key) - 1]
+        if (!t) return
+        switchTab(t.id)
+      } else if (key === 'p' && !e.shiftKey) setPalette('commands')
       else if ((key === 'k' || key === 'o') && !e.shiftKey) setShowSearch(true)
       else if (key === 'n' && !e.shiftKey) void createPage()
       else if (key === 'f' && e.shiftKey) setShowSearch(true)
@@ -1650,7 +1758,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [createPage, openDaily, openView, config.sidebar.journal, view])
+  }, [createPage, openDaily, openView, config.sidebar.journal, view, addTab, go, closeTab, switchTab])
 
   // páginas que enlazan a la abierta (contador del botón «Enlaces»)
   // (el desplegable solo se cierra al cambiar de página: guardar al abrirlo
@@ -1685,6 +1793,20 @@ export function App() {
     { id: 'files', label: tr('cmd.files'), run: () => setFilesOpen(true) },
     { id: 'graph', label: tr('cmd.graph'), shortcut: 'Ctrl+G', run: () => openView('graph') },
     { id: 'sidebar', label: tr('cmd.toggleSidebar'), shortcut: 'Ctrl+\\', run: () => setCollapsed((c) => !c) },
+    ...(!isMobile()
+      ? [
+          {
+            id: 'newTab',
+            label: tr('tabs.new'),
+            shortcut: 'Ctrl+T',
+            run: () => {
+              addTab()
+              void go({ view: 'home', path: null, tag: null })
+            },
+          },
+          ...(tabs.length > 1 ? [{ id: 'closeTab', label: tr('tabs.closeCurrent'), shortcut: 'Ctrl+W', run: () => closeTab(activeTabRef.current) }] : []),
+        ]
+      : []),
     { id: 'newFromTemplate', label: tr('cmd.newFromTemplate'), run: later(() => setPalette('templates-new')) },
     { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
     { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
@@ -1844,6 +1966,16 @@ export function App() {
   )
 
   /** Ruta de la página abierta: sus páginas padre (las que existen) y ella. */
+  /** Nombre e icono de una pestaña. */
+  const tabLook = (t: Tab): { label: string; icon: React.ReactNode; title?: string } => {
+    if (t.view === 'note' && t.path) return { label: noteName(t.path), icon: pageGlyph(t.path), title: t.path }
+    if (t.view === 'tasks') return { label: tr('nav.tasks'), icon: <ListChecks size={14} /> }
+    if (t.view === 'graph') return { label: tr('nav.graph'), icon: <Waypoints size={14} /> }
+    if (t.view === 'tag') return { label: `#${t.tag ?? ''}`, icon: <Hash size={14} /> }
+    if (t.view === 'folder' && t.path) return { label: t.path.split('/').pop() ?? t.path, icon: <FolderOpen size={14} /> }
+    return { label: tr('nav.home'), icon: <House size={14} /> }
+  }
+
   const crumbs = (): Crumb[] => {
     if (view === 'home') return [{ key: 'home', label: tr('nav.home'), icon: <House size={15} /> }]
     if (view === 'tasks') return [{ key: 'tasks', label: tr('nav.tasks'), icon: <ListChecks size={15} /> }]
@@ -1987,7 +2119,7 @@ export function App() {
         registerFlush={registerFlush}
         registerInsert={registerInsert}
         onRenameTitle={(title) => renameNote(selected, title)}
-        onOpenLink={(target) => void openLink(target)}
+        onOpenLink={(target, newTab) => void openLink(target, newTab)}
         onAssetRenamed={onAssetRenamed}
         onOpenNote={(p) => void selectNote(p)}
         onOpenTag={(tag) => openTag(tag)}
@@ -2075,6 +2207,7 @@ export function App() {
           onMovePage={(path, toDir) => void movePage(path, toDir)}
           onMoveTo={setMoveFor}
           onDuplicate={(path) => void duplicatePage(path)}
+          onOpenInTab={isMobile() ? undefined : openInTab}
           onMovePages={(paths, toDir) => void movePages(paths, toDir)}
           onReorder={(dir, names, move) => void reorderPages(dir, names, move)}
           onPickIcon={(target, anchor) => setIconPick({ target, anchor })}
@@ -2135,6 +2268,19 @@ export function App() {
           actions={topActions}
           tr={tr}
         />
+        {tabs.length > 1 && !isMobile() ? (
+          <TabBar
+            tabs={tabs.map((t) => ({ id: t.id, ...tabLook(t) }))}
+            active={activeTab}
+            onSelect={switchTab}
+            onClose={closeTab}
+            onNew={() => {
+              addTab()
+              void go({ view: 'home', path: null, tag: null })
+            }}
+            tr={tr}
+          />
+        ) : null}
         <div className="main-body">
           <div className="main-view">{main()}</div>
           {filesOpen ? (

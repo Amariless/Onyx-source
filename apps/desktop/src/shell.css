@@ -5490,3 +5490,103 @@ button.settings-callout-icon:hover {
 .page-locked:hover {
   color: var(--onyx-text);
 }
+
+/* ── Pestañas (solo con dos o más) ──────────────────────────────── */
+
+.tab-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--onyx-divider);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab-bar::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 200px;
+  min-width: 90px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--onyx-radius-s) var(--onyx-radius-s) 0 0;
+  font-size: 13px;
+  color: var(--onyx-text-dim);
+  cursor: default;
+  user-select: none;
+  position: relative;
+}
+.tab:hover {
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text);
+}
+.tab.is-active {
+  background: var(--onyx-surface);
+  color: var(--onyx-text);
+}
+.tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--onyx-accent);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: -2px;
+}
+.tab-icon {
+  display: inline-flex;
+  flex: none;
+}
+.tab-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--onyx-text-dim);
+  opacity: 0;
+}
+.tab:hover .tab-close,
+.tab.is-active .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
+}
+.tab-close:hover {
+  background: var(--onyx-border);
+  color: var(--onyx-text);
+}
+.tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0 0 1px 2px;
+  border-radius: var(--onyx-radius-s);
+  color: var(--onyx-text-dim);
+}
+.tab-new:hover {
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text);
+}

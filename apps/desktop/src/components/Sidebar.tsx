@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  AppWindow,
   Calendar as CalendarIcon,
   CalendarDays,
   ChevronDown,
@@ -94,6 +95,8 @@ interface Props {
   onMoveTo: (paths: string[]) => void
   /** Copia de la página junto a ella */
   onDuplicate: (path: string) => void
+  /** Abre la página en una pestaña nueva (en el móvil no hay pestañas) */
+  onOpenInTab?: (path: string) => void
   onMovePages: (paths: string[], toDir: string) => void
   /** Nuevo orden de las páginas de una carpeta; `move`: páginas que llegan de otra carpeta */
   onReorder: (dir: string, names: string[], move?: string[]) => void
@@ -223,7 +226,7 @@ const SidebarView = memo(function SidebarView(props: Props) {
   const { projectName, projectIcon, project, tree, icons, folderIcons, selected, view } = props
   const { onSelect, onOpenFolder, onNew, onNewKind, onDelete, onRenamePage, onRenameFolder, renameRequest, onRenameRequestDone } = props
   const { onReorder, onDeleteMany, onMovePages } = props
-  const { onHistory, onExport, onMovePage, onMoveTo, onDuplicate, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
+  const { onHistory, onExport, onMovePage, onMoveTo, onDuplicate, onOpenInTab, onPickIcon, onCopyLink, favorites, onToggleFavorite, sections, pagesName, pagesAt } = props
   const { onSaveSections, onDropToSection, onTrash, vaultRoot, sidebar, onSearch, onHome, onJournal } = props
   const { onTasks, onGraph, calendar, tags, activeTag, onTag, sync, onSync, onSettings, onCollapse, tr } = props
   const treeKey = `onyx.tree:${vaultRoot}`
@@ -523,6 +526,13 @@ const SidebarView = memo(function SidebarView(props: Props) {
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement).closest('.tree-actions, .tree-glyph-btn, .tree-chevron-btn')) return
             startRename(node)
+          }}
+          // clic central: en una pestaña nueva
+          onMouseDown={(e) => {
+            if (e.button === 1 && node.path && onOpenInTab) e.preventDefault()
+          }}
+          onAuxClick={(e) => {
+            if (e.button === 1 && node.path && onOpenInTab) onOpenInTab(node.path)
           }}
           onDragStart={(e) => {
             if (!node.path) return
@@ -1132,6 +1142,14 @@ const SidebarView = memo(function SidebarView(props: Props) {
         document.body,
       ) : menu && menuNode ? createPortal(
         <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 380) }} role="menu">
+          {menuNode.path && onOpenInTab ? (
+            <>
+              <button role="menuitem" onClick={() => onOpenInTab(menuNode.path!)}>
+                <AppWindow size={15} /> {tr('tabs.openNew')}
+              </button>
+              <div className="context-sep" />
+            </>
+          ) : null}
           <button role="menuitem" onClick={() => onNew(dropFolder(menuNode, tree))}>
             <Plus size={15} /> {tr('tree.addChild')}
           </button>

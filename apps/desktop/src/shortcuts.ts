@@ -22,6 +22,7 @@ export const SHORTCUTS: { group: I18nKey; items: Shortcut[] }[] = [
       { keys: ['Ctrl+J'], label: 'keys.ai' },
       { keys: ['Ctrl+\\'], label: 'keys.sidebar' },
       { keys: ['Alt+←', 'Alt+→'], label: 'keys.backForward' },
+      { keys: ['Ctrl+T', 'Ctrl+W', 'Ctrl+Tab', 'Ctrl+Shift+Tab'], label: 'keys.tabs' },
       { keys: ['F2'], label: 'keys.rename' },
       { keys: ['Ctrl+Shift+M'], label: 'keys.moveTo' },
       { keys: ['Ctrl++', 'Ctrl+-', 'Ctrl+0'], label: 'keys.zoom' },
