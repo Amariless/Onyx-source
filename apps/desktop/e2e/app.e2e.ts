@@ -688,6 +688,7 @@ test('con el diario activado, @mañana enlaza a su nota y al abrirla se crea en 
   await page.locator('.ProseMirror p').last().click()
   await page.keyboard.press('End')
   await page.keyboard.type(' @mañana')
+  await expect(page.locator('.suggest-menu').getByRole('option').first()).toContainText('Mañana')
   await page.keyboard.press('Enter')
   const link = page.locator('.ProseMirror .wikilink').last()
   await expect(link).toContainText(/\d/)
