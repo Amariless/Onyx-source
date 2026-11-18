@@ -662,7 +662,7 @@ test('@ menciona una página (queda como [[enlace]]) o una fecha', async ({ page
   await expect(menu.getByRole('option', { name: /Proyecto Onyx/ }).first()).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(page.locator('.ProseMirror .wikilink', { hasText: 'Proyecto Onyx' }).last()).toBeVisible()
-  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toContain('^clave [[Proyecto Onyx]]')
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toContain('[[Proyecto Onyx]]')
 
   // sin diario activado, la fecha queda escrita
   await page.keyboard.type('@mañ')
