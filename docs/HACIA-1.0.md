@@ -87,16 +87,17 @@ qué sobra y qué cuesta más de lo que debería.
 | **Carga** | Diálogos y vistas pesadas (grafo, PDF, historial, ajustes, IA, importar, exportar, tareas, papelera, conflictos) se cargan al abrirlos. Sin sourcemaps en la build (eran ~25 MB dentro del binario). |
 | **Bloquear una página** | Menú … → *Bloquear página*: solo lectura (texto, título, asas de bloque, tablas). Se guarda como `locked: true` en el frontmatter (sigue a la página al moverla o sincronizarla); el aviso «Bloqueada» la desbloquea. |
 | **Menciones con @** | `@` ofrece fechas (hoy, mañana, ayer, «vie» → el próximo viernes, `24/12`, `2026-12-24`) y páginas. Una página queda como `[[enlace]]`; una fecha, con el diario activado, enlaza a la nota de ese día (al abrirla se crea con su plantilla) y, sin diario, queda escrita. No salta con correos (`ana@correo`). En el móvil, botón @ en la barra de edición. |
+| **Paleta y atajos** | En la paleta (Ctrl+P): Mover a…, Duplicar, Bloquear/Desbloquear y Ancho completo. *Mover a…* también con Ctrl+Shift+M; `@` y Ctrl+Shift+M en *Ajustes › Atajos*. |
 | **Errores corregidos** | La barra de buscar decía «Sin resultados» en su primera búsqueda aunque los hubiera. El menú «/» se salía por la derecha y en el móvil movía la página de lado. |
 
 ### Siguiente, por orden de valor
 
-1. **Notas muy largas.** Con 3.000 bloques cada tecla cuesta ~32 ms (5 ms
-   son de ProseMirror, el resto es maquetar; listas y bloques de código, lo
-   que más). `content-visibility: auto` lo elimina, pero recorta lo que
-   sobresale de cada bloque (botones de plegar, menús); habría que ponerlo
-   solo en los bloques lejos de la vista (decoraciones + IntersectionObserver).
-   Notas de ese tamaño son raras: no bloquea la 1.0.
+1. **Notas muy largas.** Medido (2026-11-18): con ~400 bloques cada tecla
+   cuesta 13,5 ms (cabe en un fotograma); crece en línea recta, ~60 ms con
+   3.000. El coste está repartido: ~14 ms redibujar el documento, ~16 ms
+   otros cálculos y ~30 ms maquetar y estilos. `content-visibility` en los
+   bloques lejanos solo quita ~14 ms a 3.000 bloques; lo de verdad sería
+   virtualizar el editor, que no compensa para notas tan raras.
 2. **Pestañas** o, más sencillo, abrir una página al lado (vista dividida).
 3. **highlight.js bajo demanda** (484 KB del paquete principal). El
    resaltado es síncrono dentro del editor: cargarlo después obliga a

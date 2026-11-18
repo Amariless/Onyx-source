@@ -1640,6 +1640,7 @@ export function App() {
       else if ((key === 'k' || key === 'o') && !e.shiftKey) setShowSearch(true)
       else if (key === 'n' && !e.shiftKey) void createPage()
       else if (key === 'f' && e.shiftKey) setShowSearch(true)
+      else if (key === 'm' && e.shiftKey && selectedRef.current && view === 'note') setMoveFor([selectedRef.current])
       else if (key === 'd' && e.shiftKey && config.sidebar.journal) void openDaily()
       else if (key === 'g' && !e.shiftKey) openView('graph')
       else if (key === 'j' && !e.shiftKey && aiEnabled()) setShowAi(true)
@@ -1649,7 +1650,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [createPage, openDaily, openView, config.sidebar.journal])
+  }, [createPage, openDaily, openView, config.sidebar.journal, view])
 
   // páginas que enlazan a la abierta (contador del botón «Enlaces»)
   // (el desplegable solo se cierra al cambiar de página: guardar al abrirlo
@@ -1715,6 +1716,25 @@ export function App() {
           },
           { id: 'history', label: tr('cmd.history'), run: () => setHistoryFor(selected) },
           { id: 'rename', label: tr('cmd.rename'), shortcut: 'F2', run: () => renameCurrent() },
+          { id: 'moveTo', label: tr('move.menu'), shortcut: 'Ctrl+Shift+M', run: later(() => setMoveFor([selected])) },
+          ...(/\.md$/i.test(selected)
+            ? [
+                { id: 'duplicate', label: tr('page.duplicate'), run: () => void duplicatePage(selected) },
+                {
+                  id: 'lock',
+                  label: tr(editorActions.locked() ? 'cmd.unlock' : 'page.lock'),
+                  run: () => editorActions.setLocked(!editorActions.locked()),
+                },
+                {
+                  id: 'fullWidth',
+                  label: tr('page.fullWidth'),
+                  run: () => {
+                    const cls = editorActions.cssClasses()
+                    editorActions.setCssClass('wide', !(cls.includes('wide') || cls.includes('wide-page')), ['wide-page'])
+                  },
+                },
+              ]
+            : []),
           ...(selectedNode ? [{ id: 'delete', label: tr('cmd.delete'), run: () => requestDelete(selectedNode) }] : []),
         ]
       : []),
