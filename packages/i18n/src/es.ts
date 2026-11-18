@@ -40,7 +40,7 @@ export const es = {
   'tabs.close': 'Cerrar «{name}»',
   'tabs.closeCurrent': 'Cerrar la pestaña',
   'tabs.openNew': 'Abrir en una pestaña nueva',
-  'keys.tabs': 'Pestaña nueva, cerrar, siguiente y anterior',
+  'keys.tabs': 'Pestaña nueva, cerrar, reabrir la cerrada, siguiente y anterior',
 
   'editor.placeholder': 'Escribe algo…',
 
@@ -715,6 +715,9 @@ export const es = {
   'sync.off': 'Sin sincronizar',
   'sync.withRemote': 'Sincronizado con un repositorio',
   'sync.explain': 'Guarda el historial del proyecto con Git y lo sube a un repositorio privado de GitHub, para tener tus notas en otros equipos y en el móvil.',
+  'settings.startup': 'Al abrir un proyecto',
+  'settings.startupLast': 'Lo último abierto',
+  'settings.startupHome': 'Inicio',
   'settings.general': 'General',
   'settings.sidebar': 'Barra lateral',
   'settings.templates': 'Plantillas',

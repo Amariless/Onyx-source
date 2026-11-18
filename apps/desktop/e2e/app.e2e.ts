@@ -724,6 +724,11 @@ test('pestañas: Ctrl+clic en un enlace abre otra, se cambia, se cierra y Ctrl+T
   await page.keyboard.press('Control+w')
   await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel'])
   await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+  // Ctrl+Mayús+T la devuelve a su sitio
+  await page.keyboard.press('Control+Shift+t')
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel', 'obsidian-completa'])
+  await expect(page.locator('.note-title-input')).toHaveValue('obsidian-completa')
+  await page.keyboard.press('Control+w')
 
   // Ctrl+T: pestaña nueva en Inicio
   await page.keyboard.press('Control+t')
@@ -765,4 +770,17 @@ test('las pestañas vuelven al reabrir el proyecto y se ordenan arrastrando', as
   await expect(tabs.getByRole('tab')).toHaveText(['Panel', 'Otra nota'])
   await expect(tabs.getByRole('tab', { name: 'Panel' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+})
+
+test('al reabrir vuelve a la última página, salvo con «Al abrir un proyecto: Inicio»', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.reload()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await expect(page.getByRole('tablist', { name: 'Pestañas' })).toBeHidden()
+
+  await page.locator('.sidebar').getByRole('button', { name: /Ajustes/ }).first().click()
+  await page.getByRole('button', { name: 'Inicio', exact: true }).last().click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(page.locator('.home-title')).toBeVisible()
 })

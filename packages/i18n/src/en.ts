@@ -42,7 +42,7 @@ export const en: Record<keyof typeof es, string> = {
   'tabs.close': 'Close “{name}”',
   'tabs.closeCurrent': 'Close tab',
   'tabs.openNew': 'Open in new tab',
-  'keys.tabs': 'New tab, close, next and previous',
+  'keys.tabs': 'New tab, close, reopen closed, next and previous',
 
   'editor.placeholder': 'Start writing…',
 
@@ -717,6 +717,9 @@ export const en: Record<keyof typeof es, string> = {
   'sync.off': 'Not synced',
   'sync.withRemote': 'Synced with a repository',
   'sync.explain': 'Keeps the project history with Git and pushes it to a private GitHub repository, so your notes are on your other computers and your phone.',
+  'settings.startup': 'When opening a project',
+  'settings.startupLast': 'Last opened',
+  'settings.startupHome': 'Home',
   'settings.general': 'General',
   'settings.sidebar': 'Sidebar',
   'settings.templates': 'Templates',

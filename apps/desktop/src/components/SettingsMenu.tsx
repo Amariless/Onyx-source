@@ -311,6 +311,7 @@ export function SettingsMenu(props: Props) {
                 </button>
               </div>
             </Row>
+            <StartupRow tr={tr} />
             {vaultRoot ? (
               <>
                 <Row label={tr('settings.vault')} hint={vaultRoot}>
@@ -674,5 +675,36 @@ export function SettingsMenu(props: Props) {
         {licenses ? <LicensesDialog onClose={() => setLicenses(false)} tr={tr} /> : null}
       </div>
     </div>
+  )
+}
+
+/** Qué se ve al abrir un proyecto: lo que estaba abierto (pestañas incluidas) o Inicio. */
+function StartupRow({ tr }: { tr: (key: I18nKey, vars?: Record<string, string | number>) => string }) {
+  const [mode, setMode] = useState<'last' | 'home'>(() => {
+    try {
+      return localStorage.getItem('onyx.startup') === '"home"' ? 'home' : 'last'
+    } catch {
+      return 'last'
+    }
+  })
+  const pick = (m: 'last' | 'home') => {
+    setMode(m)
+    try {
+      localStorage.setItem('onyx.startup', JSON.stringify(m))
+    } catch {
+      // sin almacenamiento: solo esta sesión
+    }
+  }
+  return (
+    <Row label={tr('settings.startup')}>
+      <div className="seg seg-inline">
+        <button type="button" className={mode === 'last' ? 'is-active' : ''} onClick={() => pick('last')}>
+          {tr('settings.startupLast')}
+        </button>
+        <button type="button" className={mode === 'home' ? 'is-active' : ''} onClick={() => pick('home')}>
+          {tr('settings.startupHome')}
+        </button>
+      </div>
+    </Row>
   )
 }

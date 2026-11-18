@@ -537,6 +537,7 @@ export function App() {
   /** Historial nuevo (otro proyecto): empieza en Inicio. */
   const resetNav = useCallback(() => {
     // otro proyecto: una sola pestaña, en Inicio
+    closedTabs.current = []
     tabSeq.current += 1
     setTabs([{ id: tabSeq.current, view: 'home', path: null, tag: null }])
     setActiveTab(tabSeq.current)
@@ -666,6 +667,7 @@ export function App() {
       const i = ts.findIndex((t) => t.id === id)
       if (i < 0 || ts.length === 1) return
       const rest = ts.filter((t) => t.id !== id)
+      closedTabs.current = [...closedTabs.current.slice(-19), { tab: ts[i], at: i }]
       setTabs(rest)
       if (id === activeTabRef.current) {
         const next = rest[Math.min(i, rest.length - 1)]
@@ -680,14 +682,17 @@ export function App() {
   const restoreTabs = useCallback(
     (root: string, known: string[]) => {
       tabsRoot.current = root
-      if (isMobile()) return
+      // Ajustes › General › «Al abrir un proyecto»: lo último que había abierto, o Inicio
+      if (readJson<'last' | 'home'>('onyx.startup', 'last') === 'home') return
       const saved = readJson<{ tabs?: Omit<Tab, 'id'>[]; active?: number } | null>(`onyx.tabs:${root}`, null)
       const exists = new Set(known)
-      const list = (saved?.tabs ?? []).filter((t) => t && (t.view !== 'note' || (t.path && exists.has(t.path))))
-      if (list.length < 2) return
+      let list = (saved?.tabs ?? []).filter((t) => t && (t.view !== 'note' || (t.path && exists.has(t.path))))
+      // en el móvil no hay pestañas: solo la que estaba delante
+      if (isMobile() && list.length) list = [list[Math.min(Math.max(saved?.active ?? 0, 0), list.length - 1)]]
+      if (!list.length) return
       const restored = list.map((t) => ({ id: ++tabSeq.current, view: t.view, path: t.path ?? null, tag: t.tag ?? null }))
       setTabs(restored)
-      const act = restored[Math.min(Math.max(saved?.active ?? 0, 0), restored.length - 1)]
+      const act = restored[isMobile() ? 0 : Math.min(Math.max(saved?.active ?? 0, 0), restored.length - 1)]
       setActiveTab(act.id)
       void go({ view: act.view, path: act.path, tag: act.tag })
     },
@@ -702,6 +707,17 @@ export function App() {
       active: Math.max(0, tabs.findIndex((t) => t.id === activeTab)),
     })
   }, [tabs, activeTab, vault])
+
+  /** Ctrl+Mayús+T: vuelve la última pestaña cerrada, en su sitio. */
+  const closedTabs = useRef<{ tab: Tab; at: number }[]>([])
+  const reopenTab = useCallback(() => {
+    const last = closedTabs.current.pop()
+    if (!last) return
+    const tab = { ...last.tab, id: ++tabSeq.current }
+    setTabs((ts) => [...ts.slice(0, last.at), tab, ...ts.slice(last.at)])
+    setActiveTab(tab.id)
+    showTab(tab)
+  }, [setActiveTab, showTab])
 
   /** Abre `path` en una pestaña nueva (Ctrl+clic, clic central, menú). */
   const openInTab = useCallback(
@@ -1766,7 +1782,8 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey
       if (!mod || e.altKey) return
       const key = e.key.toLowerCase()
-      if (key === 't' && !e.shiftKey && !isMobile()) {
+      if (key === 't' && e.shiftKey && !isMobile()) reopenTab()
+      else if (key === 't' && !e.shiftKey && !isMobile()) {
         addTab()
         void go({ view: 'home', path: null, tag: null })
       } else if (key === 'w' && !e.shiftKey && tabsRef.current.length > 1) closeTab(activeTabRef.current)
@@ -1793,7 +1810,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [createPage, openDaily, openView, config.sidebar.journal, view, addTab, go, closeTab, switchTab])
+  }, [createPage, openDaily, openView, config.sidebar.journal, view, addTab, go, closeTab, switchTab, reopenTab])
 
   // páginas que enlazan a la abierta (contador del botón «Enlaces»)
   // (el desplegable solo se cierra al cambiar de página: guardar al abrirlo
