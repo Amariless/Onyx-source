@@ -77,7 +77,7 @@ qué sobra y qué cuesta más de lo que debería.
 | | Qué hay ahora |
 | --- | --- |
 | **Duplicar** | Menú … de la página y clic derecho en la barra lateral: «Nombre (copia)», con el mismo contenido, y se abre. |
-| **Mover a…** | Elegir el destino buscando por nombre (o «Primer nivel»), también con varias páginas elegidas. En el móvil era la única forma cómoda: arrastrar en el árbol no lo es. |
+| **Mover a…** | Elegir el destino buscando por nombre (o «Primer nivel»), también con varias páginas elegidas. Avisa dónde quedó, con «Deshacer». En el móvil era la única forma cómoda: arrastrar en el árbol no lo es. |
 | **Buscar en el contenido** | Abrir un resultado abre la barra de buscar de la nota con lo que coincidió, ya resaltado. Antes se abría la nota arriba del todo. |
 | **Palabras y lectura** | El pie del menú … cuenta palabras, caracteres y minutos de lectura; con texto seleccionado, los de la selección. |
 | **Barra de edición del móvil** | Encima del teclado: deshacer, rehacer, «/», títulos, negrita, cursiva, tachado, tareas, listas, sangría y ocultar el teclado. No quita el foco (el teclado no parpadea). |
