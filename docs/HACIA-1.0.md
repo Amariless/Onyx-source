@@ -88,7 +88,7 @@ qué sobra y qué cuesta más de lo que debería.
 | **Bloquear una página** | Menú … → *Bloquear página*: solo lectura (texto, título, asas de bloque, tablas). Se guarda como `locked: true` en el frontmatter (sigue a la página al moverla o sincronizarla); el aviso «Bloqueada» la desbloquea. |
 | **Menciones con @** | `@` ofrece fechas (hoy, mañana, ayer, «vie» → el próximo viernes, `24/12`, `2026-12-24`) y páginas. Una página queda como `[[enlace]]`; una fecha, con el diario activado, enlaza a la nota de ese día (al abrirla se crea con su plantilla) y, sin diario, queda escrita. No salta con correos (`ana@correo`). En el móvil, botón @ en la barra de edición. |
 | **Paleta y atajos** | En la paleta (Ctrl+P): Mover a…, Duplicar, Bloquear/Desbloquear y Ancho completo. *Mover a…* también con Ctrl+Shift+M; `@` y Ctrl+Shift+M en *Ajustes › Atajos*. |
-| **Pestañas** | Ctrl+clic o clic central en un enlace o en la barra lateral (o su menú → *Abrir en una pestaña nueva*) abre otra pestaña. Ctrl+T nueva, Ctrl+W cerrar, Ctrl+Tab y Ctrl+1…9 para cambiar. La barra solo aparece con dos o más, y no existe en el móvil. Renombrar o mover una página actualiza sus pestañas. El historial (Atrás/Adelante) es uno para todas. |
+| **Pestañas** | Ctrl+clic o clic central en un enlace o en la barra lateral (o su menú → *Abrir en una pestaña nueva*) abre otra pestaña. Ctrl+T nueva, Ctrl+W cerrar, Ctrl+Tab y Ctrl+1…9 para cambiar. La barra solo aparece con dos o más, y no existe en el móvil. Renombrar o mover una página actualiza sus pestañas. Se ordenan arrastrando y cada proyecto las recuerda al reabrirlo. El historial (Atrás/Adelante) es uno para todas. |
 | **Errores corregidos** | La barra de buscar decía «Sin resultados» en su primera búsqueda aunque los hubiera. El menú «/» se salía por la derecha y en el móvil movía la página de lado. |
 
 ### Siguiente, por orden de valor
@@ -99,8 +99,7 @@ qué sobra y qué cuesta más de lo que debería.
    otros cálculos y ~30 ms maquetar y estilos. `content-visibility` en los
    bloques lejanos solo quita ~14 ms a 3.000 bloques; lo de verdad sería
    virtualizar el editor, que no compensa para notas tan raras.
-2. **Pestañas, segunda parte**: recordarlas al reabrir el proyecto,
-   arrastrarlas para ordenarlas y un historial por pestaña.
+2. **Historial por pestaña** (hoy Atrás/Adelante es uno para todas).
 3. **highlight.js bajo demanda** (484 KB del paquete principal). El
    resaltado es síncrono dentro del editor: cargarlo después obliga a
    repintar los bloques de código al llegar. Desde el disco local la

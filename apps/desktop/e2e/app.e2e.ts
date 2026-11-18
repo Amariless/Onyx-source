@@ -750,3 +750,18 @@ test('renombrar una página abierta en otra pestaña sigue a la página', async 
   await tabs.getByRole('tab', { name: 'Nota renombrada' }).click()
   await expect(page.locator('.note-title-input')).toHaveValue('Nota renombrada')
 })
+
+test('las pestañas vuelven al reabrir el proyecto y se ordenan arrastrando', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await sidebarItem(page, 'Panel').click({ button: 'middle' })
+  const tabs = page.getByRole('tablist', { name: 'Pestañas' })
+  await expect(tabs.getByRole('tab')).toHaveText(['Otra nota', 'Panel'])
+
+  await tabs.getByRole('tab', { name: 'Panel' }).dragTo(tabs.getByRole('tab', { name: 'Otra nota' }))
+  await expect(tabs.getByRole('tab')).toHaveText(['Panel', 'Otra nota'])
+
+  await page.reload()
+  await expect(tabs.getByRole('tab')).toHaveText(['Panel', 'Otra nota'])
+  await expect(tabs.getByRole('tab', { name: 'Panel' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+})

@@ -5590,3 +5590,9 @@ button.settings-callout-icon:hover {
   background: var(--onyx-surface-2);
   color: var(--onyx-text);
 }
+.tab.is-dragging {
+  opacity: 0.5;
+}
+.tab.is-drop {
+  box-shadow: inset 2px 0 0 var(--onyx-accent);
+}

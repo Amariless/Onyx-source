@@ -276,6 +276,7 @@ export function App() {
     setTags(tg)
     setIcons(new Map(ic.map((i) => [i.path, { icon: i.icon, color: i.color }])))
     setDataSeq((s) => s + 1)
+    return f
   }, [])
 
   const refreshProjects = useCallback(async () => {
@@ -335,7 +336,10 @@ export function App() {
         }
         setVault(info)
         void refreshProjects()
-        if (info) await Promise.all([refreshNotes(), refreshConfig()])
+        if (info) {
+          const [known] = await Promise.all([refreshNotes(), refreshConfig()])
+          restoreTabsRef.current(info.root, known)
+        }
       } catch (e) {
         showError(e)
         setVault(null)
@@ -471,6 +475,8 @@ export function App() {
   const [activeTab, setActiveTabState] = useState(1)
   const activeTabRef = useRef(1)
   const tabSeq = useRef(1)
+  /** Vuelve a abrir las pestañas que tenía el proyecto (se define más abajo) */
+  const restoreTabsRef = useRef<(root: string, known: string[]) => void>(() => {})
   const setActiveTab = useCallback((id: number) => {
     activeTabRef.current = id
     setActiveTabState(id)
@@ -669,6 +675,34 @@ export function App() {
     },
     [setActiveTab, showTab],
   )
+  // cada proyecto recuerda sus pestañas (si eran dos o más, vuelven al abrirlo)
+  const tabsRoot = useRef<string | null>(null)
+  const restoreTabs = useCallback(
+    (root: string, known: string[]) => {
+      tabsRoot.current = root
+      if (isMobile()) return
+      const saved = readJson<{ tabs?: Omit<Tab, 'id'>[]; active?: number } | null>(`onyx.tabs:${root}`, null)
+      const exists = new Set(known)
+      const list = (saved?.tabs ?? []).filter((t) => t && (t.view !== 'note' || (t.path && exists.has(t.path))))
+      if (list.length < 2) return
+      const restored = list.map((t) => ({ id: ++tabSeq.current, view: t.view, path: t.path ?? null, tag: t.tag ?? null }))
+      setTabs(restored)
+      const act = restored[Math.min(Math.max(saved?.active ?? 0, 0), restored.length - 1)]
+      setActiveTab(act.id)
+      void go({ view: act.view, path: act.path, tag: act.tag })
+    },
+    [go, setActiveTab],
+  )
+  restoreTabsRef.current = restoreTabs
+  useEffect(() => {
+    const root = tabsRoot.current
+    if (!root || root !== vault?.root) return
+    writeJson(`onyx.tabs:${root}`, {
+      tabs: tabs.map(({ view, path, tag }) => ({ view, path, tag })),
+      active: Math.max(0, tabs.findIndex((t) => t.id === activeTab)),
+    })
+  }, [tabs, activeTab, vault])
+
   /** Abre `path` en una pestaña nueva (Ctrl+clic, clic central, menú). */
   const openInTab = useCallback(
     (path: string) => {
@@ -694,7 +728,8 @@ export function App() {
         setFilesOpen(false)
         setVault(info)
         setIndexing(true)
-        await Promise.all([refreshNotes(), refreshConfig(), refreshProjects()])
+        const [known] = await Promise.all([refreshNotes(), refreshConfig(), refreshProjects()])
+        restoreTabsRef.current(info.root, known)
         checkIndex()
         setError(null)
         return true
@@ -2274,6 +2309,15 @@ export function App() {
             active={activeTab}
             onSelect={switchTab}
             onClose={closeTab}
+            onMove={(id, to) =>
+              setTabs((ts) => {
+                const from = ts.findIndex((t) => t.id === id)
+                if (from < 0) return ts
+                const next = ts.filter((t) => t.id !== id)
+                next.splice(to, 0, ts[from])
+                return next
+              })
+            }
             onNew={() => {
               addTab()
               void go({ view: 'home', path: null, tag: null })
