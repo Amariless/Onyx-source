@@ -691,6 +691,8 @@ export const en: Record<keyof typeof es, string> = {
   'page.statsSelection': 'Selection: {words} words · {chars} characters',
   'page.copyOf': '{name} (copy)',
   'page.duplicated': 'Page duplicated',
+  'move.done': '“{name}” moved to {where}',
+  'move.doneMany': '{n} pages moved to {where}',
   'move.menu': 'Move to…',
   'move.title': 'Move to',
   'move.root': 'Top level',

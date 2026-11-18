@@ -540,6 +540,11 @@ test('«Mover a…» busca el destino por nombre y mueve la página dentro', asy
   await expect(dialog).toBeHidden()
   await expect.poll(() => fileList(page)).toContain('Proyecto Onyx/Otra nota.md')
   expect(await fileList(page)).not.toContain('Otra nota.md')
+  // el aviso dice dónde quedó y «Deshacer» la devuelve
+  await expect(page.getByText('«Otra nota» se movió a Proyecto Onyx')).toBeVisible()
+  await page.getByRole('button', { name: 'Deshacer' }).click()
+  await expect.poll(() => fileList(page)).toContain('Otra nota.md')
+  expect(await fileList(page)).not.toContain('Proyecto Onyx/Otra nota.md')
 })
 
 test('un resultado del contenido abre la nota con la coincidencia buscada', async ({ page }) => {

@@ -689,6 +689,8 @@ export const es = {
   'page.statsSelection': 'Selección: {words} palabras · {chars} caracteres',
   'page.copyOf': '{name} (copia)',
   'page.duplicated': 'Página duplicada',
+  'move.done': '«{name}» se movió a {where}',
+  'move.doneMany': '{n} páginas se movieron a {where}',
   'move.menu': 'Mover a…',
   'move.title': 'Mover a',
   'move.root': 'Primer nivel',

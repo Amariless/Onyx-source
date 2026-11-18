@@ -1065,9 +1065,11 @@ export function App() {
         const out = await api.movePage(path, toDir)
         followMove(out)
         await refreshNotes()
+        return out.moved.find((m) => m.from === path)?.to ?? path
       } catch (e) {
         if (isCmdError(e, 'exists')) flash(tr('error.exists'))
         else showError(e)
+        return null
       }
     },
     [flush, followMove, refreshNotes, showError, flash, tr],
@@ -1132,6 +1134,28 @@ export function App() {
       for (const p of paths) await movePage(p, toDir)
     },
     [movePage],
+  )
+
+  /** «Mover a…»: mueve y avisa dónde, con «Deshacer» (vuelven a su carpeta). */
+  const moveWithUndo = useCallback(
+    async (paths: string[], toDir: string) => {
+      const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+      const done: { to: string; from: string }[] = []
+      for (const p of paths) {
+        const to = await movePage(p, toDir)
+        if (to && to !== p) done.push({ to, from: dirOf(p) })
+      }
+      if (!done.length) return
+      const where = toDir ? (noteName(`${toDir}.md`) ?? toDir) : tr('move.root')
+      flash(done.length === 1 ? tr('move.done', { name: noteName(done[0].to), where }) : tr('move.doneMany', { n: done.length, where }), {
+        label: tr('trash.undo'),
+        run: () =>
+          void (async () => {
+            for (const d of done) await movePage(d.to, d.from)
+          })(),
+      })
+    },
+    [movePage, flash, tr],
   )
 
   /** Orden propio de las páginas de una carpeta (arrastrando en la barra lateral). */
@@ -2466,7 +2490,7 @@ export function App() {
       ) : null}
 
       {moveFor ? (
-        <MoveToDialog paths={moveFor} tree={tree} icons={icons} onMove={(dir) => void movePages(moveFor, dir)} onClose={() => setMoveFor(null)} tr={tr} />
+        <MoveToDialog paths={moveFor} tree={tree} icons={icons} onMove={(dir) => void moveWithUndo(moveFor, dir)} onClose={() => setMoveFor(null)} tr={tr} />
       ) : null}
 
       {linksMenu && selected && isNote ? (
