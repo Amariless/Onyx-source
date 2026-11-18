@@ -34,6 +34,7 @@ import {
   buildPageTree,
   childFolderOf,
   dailyNotePath,
+  formatDate,
   dateOfDailyNote,
   dirOf,
   expandTemplate,
@@ -83,6 +84,7 @@ import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
 import { editorActions, pendingFind } from './editorActions'
+import { linkSource } from './linkSuggest'
 import { firstStepsNote } from './firstSteps'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
@@ -373,6 +375,8 @@ export function App() {
   // plugins del vault: se cargan al abrirlo (cada uno en su worker)
   const plugins = usePlugins()
   const openLinkRef = useRef<(target: string) => unknown>(() => {})
+  /** `openDaily` se define más abajo; los enlaces a una fecha la usan */
+  const openDailyRef = useRef<(date?: Date) => Promise<void>>(async () => {})
   pluginHost.env = {
     activePath: () => selectedRef.current,
     openLink: (target) => void openLinkRef.current(target),
@@ -697,9 +701,18 @@ export function App() {
         }
         return
       }
+      // una fecha (`@mañana`) cuya nota del diario aún no existe: se crea con su plantilla
+      const cfg = config
+      if (cfg.sidebar.journal && (!cfg.daily.folder || file.startsWith(`${cfg.daily.folder}/`))) {
+        const day = dateOfDailyNote(`${file}.md`, cfg.daily, lang)
+        if (day) {
+          await openDailyRef.current(day)
+          return
+        }
+      }
       await newNote(file.split('/').pop() ?? file)
     },
-    [files, selectNote, newNote, showError],
+    [files, selectNote, newNote, showError, config, lang],
   )
   openLinkRef.current = openLink
 
@@ -1204,6 +1217,13 @@ export function App() {
     },
     [config, lang, notes, files, selectNote, newNote, renderTemplate, refreshConfig, showError],
   )
+
+  openDailyRef.current = openDaily
+
+  // menú `@`: fechas con el idioma de la app y, con el diario, enlazadas a su nota
+  linkSource.lang = lang === 'en' ? 'en' : 'es'
+  linkSource.dateText = (d) => formatDate(d, lang === 'en' ? 'MMM D, YYYY' : 'D MMM YYYY', lang)
+  linkSource.dailyTarget = config.sidebar.journal ? (d) => dailyNotePath(d, config.daily, lang).replace(/\.md$/i, '') : () => null
 
   const dailyPaths = useMemo(() => new Set(notes.map((n) => n.path.toLowerCase())), [notes])
   const currentDay = useMemo(

@@ -28,7 +28,7 @@ import { CodeEditing } from './codeEditing'
 import { Bookmarks } from './bookmarks'
 import { ClickActions, ClickBelowEnd } from './editorActions'
 import { TasksFormat } from './taskExt'
-import { LinkSuggest } from './linkSuggest'
+import { LinkSuggest, MentionSuggest } from './linkSuggest'
 import { OnyxBlockNode } from './onyxBlock'
 import { FindReplace } from './findReplace'
 
@@ -71,6 +71,7 @@ export function editorExtensions(lang: Lang): Extensions {
     ClickActions,
     ClickBelowEnd,
     LinkSuggest,
+    MentionSuggest,
     FindReplace,
     Placeholder.configure({ placeholder: t(lang, 'editor.placeholder') }),
   ]

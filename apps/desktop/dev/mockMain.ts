@@ -334,6 +334,7 @@ const sampleConflicts = () => [
 
 // proyecto abierto (null = pantalla de proyectos)
 const vaultOpen: { root: string | null } = { root: new URLSearchParams(location.search).get('welcome') === '1' ? null : '/vault-simulado' }
+if (new URLSearchParams(location.search).get('journal') === '1') files.set('_onyx/config.json', JSON.stringify({ journal: { enabled: true } }))
 if (new URLSearchParams(location.search).get('project')) files.set('_onyx/config.json', JSON.stringify({ project: { name: new URLSearchParams(location.search).get('project') } }))
 /** Orden de la lista de proyectos (vacío = el de siempre) */
 const vaultOrder: string[] = []

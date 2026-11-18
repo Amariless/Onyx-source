@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
-import { Bold, Heading, IndentDecrease, IndentIncrease, Italic, KeyboardOff, List, ListTodo, Redo2, Slash, Strikethrough, Undo2 } from 'lucide-react'
+import { AtSign, Bold, Heading, IndentDecrease, IndentIncrease, Italic, KeyboardOff, List, ListTodo, Redo2, Slash, Strikethrough, Undo2 } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 
 interface Props {
@@ -77,6 +77,15 @@ export function MobileEditBar({ editor, tr }: Props) {
         const { $from } = editor.state.selection
         const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset, undefined, '￼')
         editor.chain().focus().insertContent(before && !/\s/.test(before) ? ' /' : '/').run()
+      },
+    },
+    {
+      icon: <AtSign size={19} />,
+      label: tr('mobile.mention'),
+      run: () => {
+        const { $from } = editor.state.selection
+        const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset, undefined, '￼')
+        editor.chain().focus().insertContent(before && !/\s/.test(before) ? ' @' : '@').run()
       },
     },
     {

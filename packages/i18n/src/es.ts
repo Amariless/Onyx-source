@@ -28,6 +28,7 @@ export const es = {
   'mobile.undo': 'Deshacer',
   'mobile.redo': 'Rehacer',
   'mobile.insert': 'Insertar bloque (/)',
+  'mobile.mention': 'Mencionar una página o fecha (@)',
   'mobile.heading': 'Título (1, 2, 3)',
   'mobile.task': 'Tarea',
   'mobile.indent': 'Sangrar',

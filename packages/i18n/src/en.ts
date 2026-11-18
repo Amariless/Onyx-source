@@ -30,6 +30,7 @@ export const en: Record<keyof typeof es, string> = {
   'mobile.undo': 'Undo',
   'mobile.redo': 'Redo',
   'mobile.insert': 'Insert block (/)',
+  'mobile.mention': 'Mention a page or date (@)',
   'mobile.heading': 'Heading (1, 2, 3)',
   'mobile.task': 'Task',
   'mobile.indent': 'Indent',

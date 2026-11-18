@@ -86,6 +86,7 @@ qué sobra y qué cuesta más de lo que debería.
 | **Ancho por página** | Menú … → *Ancho completo* / *Texto pequeño*. Se guarda como `cssclasses` en el frontmatter (como Obsidian), así lo respetan Obsidian y los fragmentos CSS. |
 | **Carga** | Diálogos y vistas pesadas (grafo, PDF, historial, ajustes, IA, importar, exportar, tareas, papelera, conflictos) se cargan al abrirlos. Sin sourcemaps en la build (eran ~25 MB dentro del binario). |
 | **Bloquear una página** | Menú … → *Bloquear página*: solo lectura (texto, título, asas de bloque, tablas). Se guarda como `locked: true` en el frontmatter (sigue a la página al moverla o sincronizarla); el aviso «Bloqueada» la desbloquea. |
+| **Menciones con @** | `@` ofrece fechas (hoy, mañana, ayer, «vie» → el próximo viernes, `24/12`, `2026-12-24`) y páginas. Una página queda como `[[enlace]]`; una fecha, con el diario activado, enlaza a la nota de ese día (al abrirla se crea con su plantilla) y, sin diario, queda escrita. No salta con correos (`ana@correo`). En el móvil, botón @ en la barra de edición. |
 | **Errores corregidos** | La barra de buscar decía «Sin resultados» en su primera búsqueda aunque los hubiera. El menú «/» se salía por la derecha y en el móvil movía la página de lado. |
 
 ### Siguiente, por orden de valor
@@ -96,16 +97,14 @@ qué sobra y qué cuesta más de lo que debería.
    sobresale de cada bloque (botones de plegar, menús); habría que ponerlo
    solo en los bloques lejos de la vista (decoraciones + IntersectionObserver).
    Notas de ese tamaño son raras: no bloquea la 1.0.
-2. **Menciones con `@`** (páginas y fechas).
-3. **Pestañas** o, más sencillo, abrir una página al lado (vista dividida).
-4. **highlight.js bajo demanda** (484 KB del paquete principal). El
+2. **Pestañas** o, más sencillo, abrir una página al lado (vista dividida).
+3. **highlight.js bajo demanda** (484 KB del paquete principal). El
    resaltado es síncrono dentro del editor: cargarlo después obliga a
    repintar los bloques de código al llegar. Desde el disco local la
    ganancia es pequeña.
 
 ## Después de la 1.0
 
-- Menciones con `@` (páginas y fechas, como en Notion).
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
 - Fusión por bloques en la sincronización (hoy por líneas, que ya funciona
   bien con el diff mínimo).

@@ -1,12 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { FileText, Film, Image as ImageIcon, Music, Paperclip, Plus } from 'lucide-react'
+import { CalendarDays, FileText, Film, Image as ImageIcon, Music, Paperclip, Plus } from 'lucide-react'
 import { Extension, type Editor, type Range } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
 import { ReactRenderer } from '@tiptap/react'
-import Suggestion, { type SuggestionProps } from '@tiptap/suggestion'
+import Suggestion, { type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion'
 import { computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { baseName, fileKind, noteName } from '@onyx/format'
 import { fuzzyFilter } from './fuzzy'
+import { dateHits } from './mentionDates'
 
 /**
  * Autocompletado de `[[`: lista las notas del vault (búsqueda difusa) y, tras
@@ -20,10 +21,17 @@ export const linkSource = {
   notePath: '',
   createLabel: (name: string) => `+ ${name}`,
   emptyLabel: '…',
+  lang: 'es' as 'es' | 'en',
+  /** Enlace a la nota del diario de ese día (sin `.md`), o null sin diario */
+  dailyTarget: (_date: Date): string | null => null,
+  /** La fecha como texto («18 nov 2026») */
+  dateText: (date: Date) => date.toLocaleDateString(),
 }
 
 interface Item {
-  kind: 'note' | 'file' | 'create'
+  kind: 'note' | 'file' | 'create' | 'date'
+  /** Para `date`: el día */
+  date?: Date
   /** Lo que se escribe dentro de [[…]] */
   target: string
   label: string
@@ -49,6 +57,16 @@ function itemsFor(query: string, embed: boolean): Item[] {
     items.push({ kind: 'create', target: q, label: linkSource.createLabel(q), detail: '' })
   }
   return items
+}
+
+/** `@`: primero las fechas que encajan, luego las páginas (y crear una). */
+function mentionItems(query: string): Item[] {
+  const dates: Item[] = dateHits(query, linkSource.lang).map((h) => {
+    const text = linkSource.dateText(h.date)
+    return { kind: 'date', date: h.date, target: text, label: h.label || text, detail: h.label ? text : '' }
+  })
+  // una mención no adjunta archivos, y no se ofrece crear con una consulta vacía
+  return [...dates, ...itemsFor(query, false).slice(0, dates.length ? 6 : 8)]
 }
 
 interface ListHandle {
@@ -101,7 +119,15 @@ const SuggestList = forwardRef<ListHandle, SuggestionProps<Item>>(function Sugge
           onClick={() => pick(i)}
         >
           <span className="suggest-icon">
-            {item.kind === 'note' ? <FileText size={15} /> : item.kind === 'create' ? <Plus size={15} /> : <FileIcon path={item.target} />}
+            {item.kind === 'note' ? (
+              <FileText size={15} />
+            ) : item.kind === 'create' ? (
+              <Plus size={15} />
+            ) : item.kind === 'date' ? (
+              <CalendarDays size={15} />
+            ) : (
+              <FileIcon path={item.target} />
+            )}
           </span>
           <span className="suggest-label">{item.label}</span>
           {item.detail ? <span className="suggest-detail">{item.detail}</span> : null}
@@ -129,6 +155,54 @@ export function FileIcon({ path, size = 15 }: { path: string; size?: number }) {
 
 function isEmbed(editor: Editor, range: Range): boolean {
   return range.from > 1 && editor.state.doc.textBetween(range.from - 1, range.from) === '!'
+}
+
+/** Menú flotante de una sugerencia (`[[`, `@`) junto al cursor. */
+function suggestRender(List: typeof SuggestList): SuggestionOptions<Item>['render'] {
+  return () => {
+    let renderer: ReactRenderer<ListHandle, SuggestionProps<Item>> | null = null
+    const place = (props: SuggestionProps<Item>) => {
+      const rect = props.clientRect?.()
+      const el = renderer?.element as HTMLElement | undefined
+      if (!rect || !el) return
+      const virtual = { getBoundingClientRect: () => rect }
+      void computePosition(virtual, el, {
+        placement: 'bottom-start',
+        middleware: [offset(6), flip(), shift({ padding: 8 })],
+      }).then(({ x, y }) => {
+        el.style.left = `${x}px`
+        el.style.top = `${y}px`
+      })
+    }
+    return {
+      onStart: (props) => {
+        renderer = new ReactRenderer(List, { props, editor: props.editor })
+        const el = renderer.element as HTMLElement
+        el.style.position = 'fixed'
+        el.style.zIndex = '150'
+        document.body.appendChild(el)
+        place(props)
+      },
+      onUpdate: (props) => {
+        renderer?.updateProps(props)
+        place(props)
+      },
+      onKeyDown: ({ event }) => {
+        if (event.key === 'Escape') {
+          renderer?.destroy()
+          renderer?.element.remove()
+          renderer = null
+          return true
+        }
+        return renderer?.ref?.onKeyDown(event) ?? false
+      },
+      onExit: () => {
+        renderer?.destroy()
+        renderer?.element.remove()
+        renderer = null
+      },
+    }
+  }
 }
 
 export const LinkSuggest = Extension.create({
@@ -165,50 +239,49 @@ export const LinkSuggest = Extension.create({
             )
             .run()
         },
-        render: () => {
-          let renderer: ReactRenderer<ListHandle, SuggestionProps<Item>> | null = null
-          const place = (props: SuggestionProps<Item>) => {
-            const rect = props.clientRect?.()
-            const el = renderer?.element as HTMLElement | undefined
-            if (!rect || !el) return
-            const virtual = { getBoundingClientRect: () => rect }
-            void computePosition(virtual, el, {
-              placement: 'bottom-start',
-              middleware: [offset(6), flip(), shift({ padding: 8 })],
-            }).then(({ x, y }) => {
-              el.style.left = `${x}px`
-              el.style.top = `${y}px`
-            })
+        render: suggestRender(SuggestList),
+      }),
+    ]
+  },
+})
+
+/** Sin coincidencias, el menú de `@` no se muestra (se sigue escribiendo normal). */
+const MentionList = forwardRef<ListHandle, SuggestionProps<Item>>(function MentionList(props, ref) {
+  return props.items.length ? <SuggestList {...props} ref={ref} /> : null
+})
+
+/**
+ * Menciones con `@` (como en Notion): una página (queda como `[[enlace]]`) o
+ * una fecha: con el diario activado, enlace a la nota de ese día; si no, la
+ * fecha escrita.
+ */
+export const MentionSuggest = Extension.create({
+  name: 'mentionSuggest',
+
+  addProseMirrorPlugins() {
+    return [
+      Suggestion<Item>({
+        editor: this.editor,
+        pluginKey: new PluginKey('mentionSuggest'),
+        char: '@',
+        allowSpaces: true,
+        items: ({ query }) => (query.length > 40 || /\s{2}/.test(query) ? [] : mentionItems(query)),
+        command: ({ editor, range, props }) => {
+          let node: Record<string, unknown>
+          if (props.kind === 'date' && props.date) {
+            const target = linkSource.dailyTarget(props.date)
+            const alias = target && target.split('/').pop() !== props.target ? props.target : null
+            node = target ? { type: 'wikilink', attrs: { target, alias } } : { type: 'text', text: props.target }
+          } else {
+            node = { type: 'wikilink', attrs: { target: props.target, alias: null } }
           }
-          return {
-            onStart: (props) => {
-              renderer = new ReactRenderer(SuggestList, { props, editor: props.editor })
-              const el = renderer.element as HTMLElement
-              el.style.position = 'fixed'
-              el.style.zIndex = '150'
-              document.body.appendChild(el)
-              place(props)
-            },
-            onUpdate: (props) => {
-              renderer?.updateProps(props)
-              place(props)
-            },
-            onKeyDown: ({ event }) => {
-              if (event.key === 'Escape') {
-                renderer?.destroy()
-                renderer?.element.remove()
-                renderer = null
-                return true
-              }
-              return renderer?.ref?.onKeyDown(event) ?? false
-            },
-            onExit: () => {
-              renderer?.destroy()
-              renderer?.element.remove()
-              renderer = null
-            },
-          }
+          editor
+            .chain()
+            .focus()
+            .insertContentAt(range, [node, { type: 'text', text: ' ' }])
+            .run()
         },
+        render: suggestRender(MentionList as unknown as typeof SuggestList),
       }),
     ]
   },

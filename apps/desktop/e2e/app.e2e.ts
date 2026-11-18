@@ -650,3 +650,49 @@ test('si el nombre del proyecto no coincide con su carpeta, confirmarlo la renom
   await title.press('Enter')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxRenamedVault?: { name: string } }).__onyxRenamedVault?.name)).toBe('Programacion')
 })
+
+test('@ menciona una página (queda como [[enlace]]) o una fecha', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' @')
+  const menu = page.locator('.suggest-menu')
+  await expect(menu.getByRole('option').first()).toContainText('Hoy')
+  await page.keyboard.type('proyecto on')
+  await expect(menu.getByRole('option', { name: /Proyecto Onyx/ }).first()).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.ProseMirror .wikilink', { hasText: 'Proyecto Onyx' }).last()).toBeVisible()
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toContain('^clave [[Proyecto Onyx]]')
+
+  // sin diario activado, la fecha queda escrita
+  await page.keyboard.type('@mañ')
+  await expect(menu.getByRole('option').first()).toContainText('Mañana')
+  await page.keyboard.press('Enter')
+  const tomorrow = await page.evaluate(() => {
+    const d = new Date()
+    d.setDate(d.getDate() + 1)
+    const months = ['ene.', 'feb.', 'mar.', 'abr.', 'may.', 'jun.', 'jul.', 'ago.', 'sept.', 'oct.', 'nov.', 'dic.']
+    return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`
+  })
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toContain(`[[Proyecto Onyx]] ${tomorrow}`)
+
+  // un correo (a@b) no abre el menú
+  await page.keyboard.type('ana@correo')
+  await expect(menu).toBeHidden()
+})
+
+test('con el diario activado, @mañana enlaza a su nota y al abrirla se crea en el diario', async ({ page }) => {
+  await page.goto('/dev/mock.html?journal=1')
+  await sidebarItem(page, 'Otra nota').click()
+  await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' @mañana')
+  await page.keyboard.press('Enter')
+  const link = page.locator('.ProseMirror .wikilink').last()
+  await expect(link).toContainText(/\d/)
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toMatch(/\[\[Diario\/[^\]|]+\|[^\]]+\]\]$/m)
+  const before = (await fileList(page)).filter((f) => f.startsWith('Diario/')).length
+  await link.click()
+  await expect.poll(async () => (await fileList(page)).filter((f) => f.startsWith('Diario/')).length).toBe(before + 1)
+})
