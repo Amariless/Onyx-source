@@ -124,6 +124,9 @@ interface Loc {
   tag: string | null
 }
 
+/** Historial de una pestaña: sus sitios y en cuál está. */
+type Nav = { stack: Loc[]; at: number }
+
 /** Una pestaña: dónde está (como un sitio del historial, sin id de historial). */
 interface Tab {
   id: number
@@ -468,7 +471,6 @@ export function App() {
   )
 
   // Pestañas: cada una recuerda dónde está; la activa sigue a la vista actual.
-  // El historial (Atrás/Adelante) es uno solo para todas.
   const [tabs, setTabs] = useState<Tab[]>(() => [{ id: 1, view: 'home', path: null, tag: null }])
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
@@ -485,12 +487,22 @@ export function App() {
   // El historial vive también en el del webview (`history.pushState`): así
   // Atrás/Adelante del ratón y Alt+flechas, que el webview ya entiende, mueven
   // el de la app (llega un `popstate`). Cada sitio lleva un id.
-  const [nav, setNav] = useState<{ stack: Loc[]; at: number }>(() => ({ stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }))
+  // Cada pestaña tiene su historial: el de la activa es `nav`; los de las
+  // demás esperan en `tabNavs`. Del webview solo se usa hacia dónde se movió
+  // (cada sitio lleva su posición, `i`): así sirve para cualquier pestaña.
+  const [nav, setNav] = useState<Nav>(() => ({ stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }))
   const navRef = useRef(nav)
   navRef.current = nav
+  const tabNavs = useRef(new Map<number, Nav>())
+  /** Posición en el historial del webview y la última que hay hacia delante */
+  const web = useRef({ at: 0, top: 0 })
+  const setNavNow = useCallback((n: Nav) => {
+    navRef.current = n
+    setNav(n)
+  }, [])
   useEffect(() => {
     try {
-      history.replaceState({ onyx: navRef.current.stack[0].id }, '')
+      history.replaceState({ onyx: navRef.current.stack[0].id, i: 0 }, '')
     } catch {
       // sin historial (no debería pasar): solo los botones de la barra
     }
@@ -523,63 +535,73 @@ export function App() {
       const loc = newLoc(target)
       apply(loc)
       const stack = [...n.stack.slice(0, n.at + 1), loc]
-      const next = { stack, at: stack.length - 1 }
-      navRef.current = next
-      setNav(next)
+      setNavNow({ stack, at: stack.length - 1 })
       try {
-        history.pushState({ onyx: loc.id }, '')
+        const i = web.current.at + 1
+        history.pushState({ onyx: loc.id, i }, '')
+        web.current = { at: i, top: i }
       } catch {
         // sin historial del webview
       }
     },
-    [flush, apply],
+    [flush, apply, setNavNow],
   )
   /** Historial nuevo (otro proyecto): empieza en Inicio. */
   const resetNav = useCallback(() => {
     // otro proyecto: una sola pestaña, en Inicio
     closedTabs.current = []
+    tabNavs.current.clear()
     tabSeq.current += 1
     setTabs([{ id: tabSeq.current, view: 'home', path: null, tag: null }])
     setActiveTab(tabSeq.current)
     const next = { stack: [newLoc({ view: 'home', path: null, tag: null })], at: 0 }
-    navRef.current = next
-    setNav(next)
+    setNavNow(next)
+    web.current.top = web.current.at
     try {
-      history.replaceState({ onyx: next.stack[0].id }, '')
+      history.replaceState({ onyx: next.stack[0].id, i: web.current.at }, '')
     } catch {
       // sin historial del webview
     }
-  }, [setActiveTab])
-  /** Va al sitio `id` del historial (lo pide el `popstate`). */
-  const jumpTo = useCallback(
-    async (id: number) => {
+  }, [setActiveTab, setNavNow])
+  /** Se mueve `delta` sitios en el historial de la pestaña activa. */
+  const move = useCallback(
+    async (delta: number) => {
       const n = navRef.current
-      const at = n.stack.findIndex((l) => l.id === id)
-      if (at < 0 || at === n.at) return
+      const at = Math.max(0, Math.min(n.stack.length - 1, n.at + delta))
+      if (at === n.at) return
       await flush()
       apply(n.stack[at])
-      const next = { ...n, at }
-      navRef.current = next
-      setNav(next)
+      setNavNow({ ...navRef.current, at })
     },
-    [flush, apply],
+    [flush, apply, setNavNow],
   )
-  /** Atrás (-1) / Adelante (+1): a través del historial del webview. */
-  const step = useCallback((delta: number) => {
-    const n = navRef.current
-    if (!n.stack[n.at + delta]) return
-    history.go(delta)
-  }, [])
+  /**
+   * Atrás (-1) / Adelante (+1): por el historial del webview si tiene hacia
+   * dónde (lo sigue el `popstate`); si no (otra pestaña tiene más), aquí.
+   */
+  const step = useCallback(
+    (delta: number) => {
+      const n = navRef.current
+      if (!n.stack[n.at + delta]) return
+      const w = web.current
+      if (delta < 0 ? w.at > 0 : w.at < w.top) history.go(delta)
+      else void move(delta)
+    },
+    [move],
+  )
   const popCount = useRef(0)
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       popCount.current++
-      const id = (e.state as { onyx?: number } | null)?.onyx
-      if (typeof id === 'number') void jumpTo(id)
+      const i = (e.state as { i?: number } | null)?.i
+      if (typeof i !== 'number') return
+      const delta = i - web.current.at
+      web.current.at = i
+      if (delta) void move(delta)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [jumpTo])
+  }, [move])
   // Botones laterales del ratón y Alt+flechas: si el webview no navega por
   // su cuenta (no llega `popstate` enseguida), se navega desde aquí.
   useEffect(() => {
@@ -632,34 +654,57 @@ export function App() {
     )
   }, [view, selected, activeTag])
 
-  /** Pestaña nueva junto a la activa (con lo mismo; luego se navega en ella). */
-  const addTab = useCallback(() => {
-    const id = ++tabSeq.current
-    setTabs((ts) => {
-      const i = ts.findIndex((t) => t.id === activeTabRef.current)
-      const cur = ts[i]
-      const tab: Tab = { id, view: cur?.view ?? 'home', path: cur?.path ?? null, tag: cur?.tag ?? null }
-      return [...ts.slice(0, i + 1), tab, ...ts.slice(i + 1)]
-    })
-    setActiveTab(id)
-  }, [setActiveTab])
-
+  /**
+   * Deja delante la pestaña `t` con su historial (o uno nuevo que empieza
+   * donde está). El de la que estaba delante se guarda antes.
+   */
   const showTab = useCallback(
-    (t: Tab) => {
+    async (t: Tab) => {
+      setNavOpen(false)
+      setPageMenu(null)
+      await flush()
       // la página ya no existe (borrada fuera): Inicio
       const gone = t.view === 'note' && t.path && !filesRef.current.includes(t.path)
-      void go(gone ? { view: 'home', path: null, tag: null } : { view: t.view, path: t.path, tag: t.tag })
+      const target = gone ? { view: 'home' as const, path: null, tag: null } : { view: t.view, path: t.path, tag: t.tag }
+      let n = tabNavs.current.get(t.id)
+      tabNavs.current.delete(t.id)
+      const cur = n?.stack[n.at]
+      if (!n || !cur || cur.view !== target.view || cur.path !== target.path || cur.tag !== target.tag) {
+        const loc = newLoc(target)
+        n = n ? { stack: [...n.stack.slice(0, n.at + 1), loc], at: n.at + 1 } : { stack: [loc], at: 0 }
+      }
+      apply(n.stack[n.at])
+      setNavNow(n)
     },
-    [go],
+    [flush, apply, setNavNow],
+  )
+  /** Guarda el historial de la pestaña activa (antes de dejarla). */
+  const parkNav = useCallback(() => {
+    tabNavs.current.set(activeTabRef.current, navRef.current)
+  }, [])
+  /** Pestaña nueva junto a la activa, en `target`, con su propio historial. */
+  const addTab = useCallback(
+    (target: Omit<Loc, 'id'>) => {
+      parkNav()
+      const tab: Tab = { id: ++tabSeq.current, ...target }
+      setTabs((ts) => {
+        const i = ts.findIndex((t) => t.id === activeTabRef.current)
+        return [...ts.slice(0, i + 1), tab, ...ts.slice(i + 1)]
+      })
+      setActiveTab(tab.id)
+      void showTab(tab)
+    },
+    [setActiveTab, showTab, parkNav],
   )
   const switchTab = useCallback(
     (id: number) => {
       const t = tabsRef.current.find((x) => x.id === id)
       if (!t || id === activeTabRef.current) return
+      parkNav()
       setActiveTab(id)
-      showTab(t)
+      void showTab(t)
     },
-    [setActiveTab, showTab],
+    [setActiveTab, showTab, parkNav],
   )
   const closeTab = useCallback(
     (id: number) => {
@@ -667,12 +712,15 @@ export function App() {
       const i = ts.findIndex((t) => t.id === id)
       if (i < 0 || ts.length === 1) return
       const rest = ts.filter((t) => t.id !== id)
-      closedTabs.current = [...closedTabs.current.slice(-19), { tab: ts[i], at: i }]
+      const active = id === activeTabRef.current
+      const nav = active ? navRef.current : tabNavs.current.get(id)
+      tabNavs.current.delete(id)
+      closedTabs.current = [...closedTabs.current.slice(-19), { tab: ts[i], at: i, nav }]
       setTabs(rest)
-      if (id === activeTabRef.current) {
+      if (active) {
         const next = rest[Math.min(i, rest.length - 1)]
         setActiveTab(next.id)
-        showTab(next)
+        void showTab(next)
       }
     },
     [setActiveTab, showTab],
@@ -709,24 +757,26 @@ export function App() {
   }, [tabs, activeTab, vault])
 
   /** Ctrl+Mayús+T: vuelve la última pestaña cerrada, en su sitio. */
-  const closedTabs = useRef<{ tab: Tab; at: number }[]>([])
+  const closedTabs = useRef<{ tab: Tab; at: number; nav?: Nav }[]>([])
   const reopenTab = useCallback(() => {
     const last = closedTabs.current.pop()
     if (!last) return
+    parkNav()
     const tab = { ...last.tab, id: ++tabSeq.current }
+    // vuelve con su historial
+    if (last.nav) tabNavs.current.set(tab.id, last.nav)
     setTabs((ts) => [...ts.slice(0, last.at), tab, ...ts.slice(last.at)])
     setActiveTab(tab.id)
-    showTab(tab)
-  }, [setActiveTab, showTab])
+    void showTab(tab)
+  }, [setActiveTab, showTab, parkNav])
 
   /** Abre `path` en una pestaña nueva (Ctrl+clic, clic central, menú). */
   const openInTab = useCallback(
     (path: string) => {
       if (isMobile()) return void selectNote(path)
-      addTab()
-      void go({ view: 'note', path, tag: null })
+      addTab({ view: 'note', path, tag: null })
     },
-    [addTab, go, selectNote],
+    [addTab, selectNote],
   )
 
   // ── proyectos ─────────────────────────────────────────────────────────
@@ -918,7 +968,9 @@ export function App() {
       if (config.sections.some((s) => s.items.some((i) => out.moved.some((m) => m.from === i)))) {
         void api.writeVaultConfig('onyx', { sections: config.sections.map((s) => ({ ...s, items: s.items.map((i) => fix(i) ?? i) })) }).then(refreshConfig)
       }
-      setNav((n) => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) }))
+      const fixNav = (n: Nav): Nav => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) })
+      setNavNow(fixNav(navRef.current))
+      for (const [id, n] of tabNavs.current) tabNavs.current.set(id, fixNav(n))
       setTabs((ts) => ts.map((t) => ({ ...t, path: fix(t.path) })))
       setRecent((prev) => {
         const next = prev.map((p) => fix(p) ?? p)
@@ -931,7 +983,7 @@ export function App() {
       if (moved) setSelected(moved.to)
       else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
     },
-    [recentKey, config.favorites, config.sections, saveFavorites, refreshConfig],
+    [recentKey, config.favorites, config.sections, saveFavorites, refreshConfig, setNavNow],
   )
 
   /** Devuelve cosas de la papelera a su sitio (Deshacer, vista de la papelera). */
@@ -1808,8 +1860,7 @@ export function App() {
       const key = e.key.toLowerCase()
       if (key === 't' && e.shiftKey && !isMobile()) reopenTab()
       else if (key === 't' && !e.shiftKey && !isMobile()) {
-        addTab()
-        void go({ view: 'home', path: null, tag: null })
+        addTab({ view: 'home', path: null, tag: null })
       } else if (key === 'w' && !e.shiftKey && tabsRef.current.length > 1) closeTab(activeTabRef.current)
       else if (key === 'tab' && tabsRef.current.length > 1) {
         const ts = tabsRef.current
@@ -1876,8 +1927,7 @@ export function App() {
             label: tr('tabs.new'),
             shortcut: 'Ctrl+T',
             run: () => {
-              addTab()
-              void go({ view: 'home', path: null, tag: null })
+              addTab({ view: 'home', path: null, tag: null })
             },
           },
           ...(tabs.length > 1 ? [{ id: 'closeTab', label: tr('tabs.closeCurrent'), shortcut: 'Ctrl+W', run: () => closeTab(activeTabRef.current) }] : []),
@@ -2360,8 +2410,7 @@ export function App() {
               })
             }
             onNew={() => {
-              addTab()
-              void go({ view: 'home', path: null, tag: null })
+              addTab({ view: 'home', path: null, tag: null })
             }}
             tr={tr}
           />

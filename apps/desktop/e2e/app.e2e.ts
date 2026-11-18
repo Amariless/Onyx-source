@@ -747,6 +747,35 @@ test('pestañas: Ctrl+clic en un enlace abre otra, se cambia, se cierra y Ctrl+T
   await expect(page.locator('.note-title-input')).toHaveValue('Panel')
 })
 
+test('cada pestaña tiene su propio Atrás/Adelante', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await sidebarItem(page, 'Panel').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+  const back = page.locator('.topbar button[title^="Atrás"]')
+  const forward = page.locator('.topbar button[title^="Adelante"]')
+  // una pestaña abierta desde un enlace empieza sin historial
+  await sidebarItem(page, 'obsidian-completa').click({ button: 'middle' })
+  const tabs = page.getByRole('tablist', { name: 'Pestañas' })
+  await expect(tabs.getByRole('tab', { name: 'obsidian-completa' })).toHaveAttribute('aria-selected', 'true')
+  await expect(back).toBeDisabled()
+  await sidebarItem(page, 'Otra nota').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await expect(back).toBeEnabled()
+  // la primera conserva el suyo: Atrás va a la página anterior de esa pestaña
+  await tabs.getByRole('tab', { name: 'Panel' }).click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await forward.click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Panel')
+  // y la segunda, el suyo
+  await page.keyboard.press('Control+Tab')
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await back.click()
+  await expect(page.locator('.note-title-input')).toHaveValue('obsidian-completa')
+  await expect(back).toBeDisabled()
+})
+
 test('renombrar una página abierta en otra pestaña sigue a la página', async ({ page }) => {
   await openNote(page, 'Otra nota')
   await sidebarItem(page, 'Panel').click({ button: 'middle' })
