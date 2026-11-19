@@ -105,6 +105,33 @@ qué sobra y qué cuesta más de lo que debería.
    repintar los bloques de código al llegar. Desde el disco local la
    ganancia es pequeña.
 
+## Estabilidad y compatibilidad (2026-11-18)
+
+Revisión pensando en «que no falle en ningún equipo donde se instale».
+
+| Riesgo | Qué pasaba | Ahora |
+|---|---|---|
+| **Guardar falla** (disco lleno, archivo bloqueado) | Solo un mensaje en la consola: se seguía escribiendo sin que llegara al disco. | Aviso con el motivo y reintento solo (2 s, 4 s… hasta 30 s). |
+| **Cerrar con algo sin guardar** | Si el guardado fallaba, se cerraba igual. | No se cierra y dice por qué (también si el disco no responde en 15 s); cerrar otra vez sí sale. |
+| **Android mata la app en segundo plano** | Lo escrito en los últimos 0,7 s podía perderse. | Se guarda al pasar a segundo plano o al dejar la ventana. |
+| **Atrás de Android** | Con un diálogo abierto se navegaba por debajo. | Cierra lo de encima (barra lateral, diálogo, menú), luego vuelve y al final sale. |
+| **Un bloque o una vista que falla al dibujarse** | Tiraba toda la app; al reabrir volvía a la misma página y a fallar. | El bloque queda en un aviso con su texto; la vista, con la barra lateral y «Ir a Inicio». |
+| **Cerrojos envenenados** (Rust) | Un pánico con el índice bloqueado dejaba inutilizadas las búsquedas hasta reiniciar. | `parking_lot`: sin envenenamiento. 20 000 textos al azar no hacen entrar en pánico al análisis de notas. |
+| **Vigilancia de archivos** | Tras un error (cola desbordada) dejaba de ver cambios de fuera para toda la sesión; si no podía empezar, el proyecto no abría. | Sigue y repasa el vault; sin vigilancia, el proyecto abre igual. |
+| **Carpeta sin permiso** | La lista de páginas salía vacía (p. ej. `System Volume Information` en la raíz de un disco). | Se salta esa carpeta. |
+| **Mayúsculas** | En Linux se podían crear «Nota» y «nota»; en Windows y macOS son el mismo archivo y al sincronizar una tapaba a la otra. | Se tratan como el mismo nombre. |
+| **Git en Windows** | Con Git para Windows instalado (`core.autocrlf=true`) cada nota parecía cambiada; las rutas de Notion > 260 caracteres fallaban. | Cada vault fija `core.autocrlf=false` y `core.longpaths=true`. |
+| **Git en USB o carpetas de red** | libgit2 se negaba a abrir un repositorio cuyo «dueño» no es el usuario (FAT, exFAT, red). | Sin esa comprobación (la carpeta la elige el usuario). |
+| **Red colgada** | La sincronización podía esperar para siempre. | 15 s para conectar, 60 s sin datos. |
+| **Certificados en Android 14+** | Se leían los de fábrica. | Los actualizables (módulo de Conscrypt). |
+| **Índice dañado en Windows** | Rehacerlo no podía borrar el archivo abierto. | Se cierra antes. |
+| **Webview antiguo** (Android sin actualizar, WebKitGTK viejo) | Pantalla en blanco sin explicación; los PDF fallaban (pdf.js exige APIs muy nuevas). | `compat.js` dice qué actualizar; pdf.js «legacy»; `-webkit-backdrop-filter`. |
+
+Ya estaba bien: escritura atómica con reintentos en Windows, nombres
+prohibidos y reservados, índice dañado al abrir, NVIDIA + Wayland, AppImage
+sin `libfuse2`, WebView2 (el instalador lo descarga si falta), tiempos
+límite de las peticiones HTTP, sin consolas en Windows.
+
 ## Después de la 1.0
 
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
