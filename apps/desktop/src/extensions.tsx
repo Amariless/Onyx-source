@@ -29,6 +29,7 @@ import { isMediaLine } from './blockLinks'
 import { joinAlt, joinCrop, parseSize, sizeText, splitAlt, splitCrop } from './media'
 import { wideMax } from './pageLayout'
 import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
+import { safeNodeView } from './safeNodeView'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -72,7 +73,7 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
     }
   },
   addNodeView() {
-    return ReactNodeViewRenderer(CodeBlockView)
+    return ReactNodeViewRenderer(safeNodeView(CodeBlockView))
   },
   addProseMirrorPlugins() {
     return [
@@ -577,7 +578,7 @@ export const Callout = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(CalloutSwitch)
+    return ReactNodeViewRenderer(safeNodeView(CalloutSwitch))
   },
 })
 
@@ -879,7 +880,7 @@ function calloutFamily(variant: string): string {
 export const OnyxImage = Image.extend({
   draggable: true,
   addNodeView() {
-    return ReactNodeViewRenderer(MediaView)
+    return ReactNodeViewRenderer(safeNodeView(MediaView))
   },
   // Una imagen (o audio, vídeo, PDF) sola en su línea ocupa la línea entera:
   // lo que se escriba junto a ella va a una línea nueva debajo (o encima,
@@ -1032,7 +1033,7 @@ export const Embed = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(({ node, selected }: NodeViewProps) => {
+    return ReactNodeViewRenderer(safeNodeView(function EmbedView({ node, selected }: NodeViewProps) {
       const env = useEditorEnv()
       const path = String(node.attrs.path ?? '')
       return (
@@ -1040,7 +1041,7 @@ export const Embed = Node.create({
           <Media kind={fileKind(path)} url={assetUrl(path, env.notePath, env.fileSet)} name={baseName(path)} vaultPath={path} />
         </NodeViewWrapper>
       )
-    })
+    }))
   },
 })
 
@@ -1071,7 +1072,7 @@ export const Wikilink = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(WikilinkView)
+    return ReactNodeViewRenderer(safeNodeView(WikilinkView))
   },
 
   addPasteRules() {
@@ -1186,7 +1187,7 @@ export const WikiEmbed = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(WikiEmbedView)
+    return ReactNodeViewRenderer(safeNodeView(WikiEmbedView))
   },
 
   addPasteRules() {
@@ -1371,7 +1372,7 @@ export const RawInline = Node.create({
   },
 
   addNodeView() {
-    const math = ReactNodeViewRenderer(InlineMathView)
+    const math = ReactNodeViewRenderer(safeNodeView(InlineMathView))
     return (props) => (props.node.attrs.kind === 'inlineMath' ? math(props) : staticView(props.node))
   },
 
@@ -1443,7 +1444,7 @@ export const RawBlock = Node.create({
   },
 
   addNodeView() {
-    const math = ReactNodeViewRenderer(MathBlockView)
+    const math = ReactNodeViewRenderer(safeNodeView(MathBlockView))
     return (props) => (props.node.attrs.kind === 'math' ? math(props) : staticView(props.node))
   },
 })

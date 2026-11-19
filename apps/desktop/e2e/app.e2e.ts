@@ -879,3 +879,36 @@ test('al pasar a segundo plano se guarda sin esperar al autoguardado', async ({ 
     .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md')), { timeout: 500, intervals: [50] })
     .toContain('fondo')
 })
+
+test('un bloque que falla al dibujarse se queda en un aviso; el resto de la página sigue', async ({ page }) => {
+  // KaTeX roto: cada fórmula lanza un error al dibujarse
+  await page.route(/\/katex\.js/, (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: 'export default { renderToString() { throw new Error("KaTeX roto") } }' }),
+  )
+  await openNote(page, 'obsidian-completa')
+  await expect(page.locator('.node-crash').first()).toBeVisible()
+  await expect(page.locator('.node-crash').first()).toHaveAttribute('title', 'KaTeX roto')
+  // la página no se cae: título, barra lateral y edición siguen
+  await expect(page.locator('.note-title-input')).toHaveValue('obsidian-completa')
+  await expect(page.locator('.crash-screen')).toHaveCount(0)
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' sigue')
+  await expect(page.locator('.ProseMirror')).toContainText('sigue')
+})
+
+test('una vista que falla deja la barra lateral y se puede volver a Inicio', async ({ page }) => {
+  await page.route(/components\/GraphView\.tsx/, (route) => route.abort())
+  await page.goto('/dev/mock.html')
+  await expect(page.locator('.home-title')).toBeVisible()
+  await page.keyboard.press('Control+g')
+  const crash = page.locator('.view-crash')
+  await expect(crash).toBeVisible()
+  await expect(page.locator('.crash-screen')).toHaveCount(0)
+  await expect(page.locator('.sidebar')).toBeVisible()
+  await crash.getByRole('button', { name: 'Ir a Inicio' }).click()
+  await expect(page.locator('.home-title')).toBeVisible()
+  // y otra página se abre con normalidad
+  await sidebarItem(page, 'Otra nota').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+})

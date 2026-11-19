@@ -99,6 +99,7 @@ import type { QueryActions } from './queryData'
 import { lazyView } from './lazyView'
 import { MoveToDialog } from './components/MoveToDialog'
 import { TabBar } from './components/TabBar'
+import { ViewBoundary } from './components/ErrorBoundary'
 
 // vistas y diálogos que no hacen falta al abrir: se descargan al usarlos
 const PdfView = lazyView(() => import('./components/PdfView').then((m) => m.PdfView))
@@ -2470,7 +2471,11 @@ export function App() {
           />
         ) : null}
         <div className="main-body">
-          <div className="main-view">{main()}</div>
+          <div className="main-view">
+            <ViewBoundary resetKey={`${view}:${selected ?? ''}:${activeTag ?? ''}`} onHome={() => void go({ view: 'home', path: null, tag: null })}>
+              {main()}
+            </ViewBoundary>
+          </div>
           {filesOpen ? (
             <FilesPanel
               current={view === 'note' ? selected : null}

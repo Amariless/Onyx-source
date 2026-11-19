@@ -412,14 +412,25 @@ enum Step {
     Merge(Oid, Oid),
 }
 
-/// Ajustes de Git para todo el proceso (una vez, al arrancar). La
-/// comprobación de dueño de la carpeta se quita: en un USB (FAT, exFAT) o una
+/// Ajustes de Git para todo el proceso (una vez, al arrancar): tiempos
+/// límite de red y sin la comprobación de dueño de la carpeta: en un USB (FAT, exFAT) o una
 /// carpeta de red el «dueño» no es el usuario y Git se negaría a abrirla; aquí
 /// la carpeta siempre la elige el usuario.
 pub fn configure_process() {
     // SAFETY: se llama una vez al arrancar, antes de cualquier operación de Git
     if let Err(e) = unsafe { git2::opts::set_verify_owner_validation(false) } {
         log::warn!("Git: no se pudo quitar la comprobación de dueño: {e}");
+    }
+    // sin esto, una conexión que se queda colgada (wifi que se cae, red de
+    // un hotel) dejaría la sincronización esperando para siempre
+    // SAFETY: igual que arriba, antes de cualquier operación de red
+    unsafe {
+        if let Err(e) = git2::opts::set_server_connect_timeout_in_milliseconds(15_000) {
+            log::warn!("Git: sin tiempo límite de conexión: {e}");
+        }
+        if let Err(e) = git2::opts::set_server_timeout_in_milliseconds(60_000) {
+            log::warn!("Git: sin tiempo límite de red: {e}");
+        }
     }
 }
 
