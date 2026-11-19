@@ -293,7 +293,7 @@ impl Vault {
             .unwrap_or_else(|| "Untitled".into());
         let dir_path = self.resolve_dir(dir)?;
         fs::create_dir_all(&dir_path)?;
-        let name = unique_name(&base, ext, |n| dir_path.join(n).exists());
+        let name = unique_name(&base, ext, |n| taken_ci(&dir_path.join(n)));
         let rel = join_rel(dir, &name);
         atomic_write(&self.root.join(&rel), content)?;
         Ok(rel)
@@ -459,8 +459,9 @@ impl Vault {
             if is_hidden_rel(new) {
                 bail!(VaultError::InvalidPath(new.clone()));
             }
-            // ocupado, salvo que sea uno de los que se van (o un cambio de mayúsculas)
-            if new_path.exists() && !leaving.contains(&new.to_lowercase()) {
+            // ocupado (también si solo cambian las mayúsculas: en Windows y
+            // macOS es el mismo archivo), salvo que sea uno de los que se van
+            if taken_ci(&new_path) && !leaving.contains(&new.to_lowercase()) {
                 bail!(VaultError::AlreadyExists(new.clone()));
             }
         }
@@ -719,6 +720,24 @@ impl Vault {
     pub fn relativize(&self, abs: &Path) -> Option<String> {
         rel_path(&self.root, abs).ok().filter(|r| !r.is_empty())
     }
+}
+
+/// ¿Existe `path`, u otro en su carpeta que solo cambia en mayúsculas?
+/// En Windows y macOS serían el mismo archivo: si se crean los dos en Linux,
+/// al sincronizar uno taparía al otro.
+pub fn taken_ci(path: &Path) -> bool {
+    if path.exists() {
+        return true;
+    }
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let lower = name.to_string_lossy().to_lowercase();
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().to_lowercase() == lower)
+    })
 }
 
 /// Escritura atómica (tmp + rename): un corte nunca deja un archivo a medias.
@@ -1161,6 +1180,18 @@ mod tests {
                 .as_deref(),
             Some("hola\n")
         );
+    }
+
+    #[test]
+    fn nombres_que_solo_cambian_en_mayusculas_no_se_pisan() {
+        let (_t, v) = vault();
+        v.create_note("", "Ideas", "x").unwrap();
+        // en Windows y macOS «ideas.md» sería el mismo archivo
+        assert_eq!(v.create_note("", "ideas", "x").unwrap(), "ideas 1.md");
+        v.create_note("", "Otra", "x").unwrap();
+        assert!(v.rename_note("Otra.md", "IDEAS").is_err());
+        // cambiar solo las mayúsculas de la propia página sí se puede
+        assert_eq!(v.rename_note("Ideas.md", "IDEAS").unwrap().path, "IDEAS.md");
     }
 
     #[test]

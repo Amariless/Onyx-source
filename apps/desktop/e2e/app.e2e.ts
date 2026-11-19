@@ -818,3 +818,32 @@ test('al reabrir vuelve a la última página, salvo con «Al abrir un proyecto: 
   await page.reload()
   await expect(page.locator('.home-title')).toBeVisible()
 })
+
+test('un webview demasiado antiguo explica qué actualizar en vez de quedarse en blanco', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (Array.prototype as { findLast?: unknown }).findLast
+  })
+  await page.goto('/dev/mock.html')
+  await expect(page.getByRole('alert')).toContainText('demasiado antiguo')
+  await expect(page.locator('.sidebar')).toHaveCount(0)
+})
+
+test('sin color-mix() la app arranca con un aviso que se puede cerrar', async ({ page }) => {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS)
+    CSS.supports = ((a: string, b?: string) => (String(b ?? a).includes('color-mix') ? false : b === undefined ? supports(a) : supports(a, b))) as typeof CSS.supports
+  })
+  await page.goto('/dev/mock.html')
+  const alert = page.getByRole('alert').filter({ hasText: 'colores' })
+  await expect(alert).toBeVisible()
+  await expect(page.locator('.sidebar')).toBeVisible()
+  await alert.getByRole('button', { name: 'Cerrar' }).click()
+  await expect(alert).toHaveCount(0)
+})
+
+test('un PDF incrustado se dibuja (pdf.js legacy)', async ({ page }) => {
+  await openNote(page, 'Medios')
+  const pdf = page.locator('.pdf-view').first()
+  await expect(pdf.locator('.pdf-page-total')).not.toHaveText('/ –', { timeout: 15000 })
+  await expect(pdf.locator('canvas').first()).toBeVisible()
+})

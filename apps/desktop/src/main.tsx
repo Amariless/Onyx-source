@@ -17,7 +17,8 @@ document.addEventListener('contextmenu', (e) => e.preventDefault())
 window.addEventListener('error', (e) => logError('error', e.error ?? e.message))
 window.addEventListener('unhandledrejection', (e) => logError('promesa rechazada', e.reason))
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
+// webview demasiado antiguo: `public/compat.js` ya lo explica en pantalla
+if (!(window as { __onyxTooOld?: boolean }).__onyxTooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* iconos de Lucide (ISC): trazo fino y tamaño de la interfaz */}
     <LucideProvider size={16} strokeWidth={1.75}>

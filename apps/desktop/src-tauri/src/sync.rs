@@ -168,7 +168,7 @@ async fn with_git<T: Send + 'static>(
 ) -> CmdResult<T> {
     let s = state.current()?;
     blocking(move || {
-        let _guard = s.sync_lock.lock().unwrap();
+        let _guard = s.sync_lock.lock();
         f(&s)
     })
     .await

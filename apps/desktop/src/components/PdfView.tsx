@@ -8,9 +8,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
  * (en Linux y Android no se ven en un iframe), así se ven igual en todos.
  * Las páginas se dibujan al acercarse a la vista.
  */
-let pdfjs: Promise<typeof import('pdfjs-dist')> | null = null
+// La build «legacy» trae lo que falta en webviews no tan nuevos (WebKitGTK
+// antiguo, Android sin actualizar): la normal exige Promise.withResolvers…
+let pdfjs: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null
 function loadPdfjs() {
-  pdfjs ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([lib, worker]) => {
+  pdfjs ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([lib, worker]) => {
     lib.GlobalWorkerOptions.workerSrc = worker.default
     return lib
   })

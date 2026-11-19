@@ -398,3 +398,23 @@ fn nombres_de_repositorio_de_github() {
     assert_eq!(full_name("https://gitlab.com/ana/notas.git"), None);
     assert_eq!(full_name("https://github.com/ana"), None);
 }
+
+#[test]
+fn el_repositorio_no_convierte_finales_de_linea_y_admite_rutas_largas() {
+    let w = world();
+    for dir in [&w.a, &w.b] {
+        let repo = Repository::open(dir).unwrap();
+        let local = repo
+            .config()
+            .unwrap()
+            .open_level(git2::ConfigLevel::Local)
+            .unwrap();
+        assert_eq!(local.get_bool("core.autocrlf").ok(), Some(false), "{dir:?}");
+        assert_eq!(local.get_bool("core.longpaths").ok(), Some(true), "{dir:?}");
+    }
+    // en el clonado, la nota llega tal cual (LF)
+    assert_eq!(
+        fs::read_to_string(w.b.join("Nota.md")).unwrap(),
+        "# Nota\n\nuno\n\ndos\n\ntres\n"
+    );
+}

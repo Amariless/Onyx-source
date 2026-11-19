@@ -18,11 +18,11 @@ use git2::{
     Signature, StatusOptions,
 };
 use merge3::{merge3, MergeChunk};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use ts_rs::TS;
 
 /// Error de sync con código estable (la UI lo traduce).
@@ -174,7 +174,10 @@ impl GitSync {
 
     fn open(&self) -> Result<Repository> {
         match Repository::open(&self.root) {
-            Ok(repo) if repo.workdir().is_some() => Ok(repo),
+            Ok(repo) if repo.workdir().is_some() => {
+                settle_config(&repo);
+                Ok(repo)
+            }
             _ => Err(SyncError::NotRepo.into()),
         }
     }
@@ -231,7 +234,7 @@ impl GitSync {
                 r.delete()?;
             }
         }
-        *self.pending.lock().unwrap() = None;
+        *self.pending.lock() = None;
         self.status()
     }
 
@@ -270,7 +273,7 @@ impl GitSync {
             ahead: ahead as u32,
             behind: behind as u32,
             last_commit,
-            merging: self.pending.lock().unwrap().is_some(),
+            merging: self.pending.lock().is_some(),
         })
     }
 
@@ -326,7 +329,7 @@ impl GitSync {
                     let mut index = merge_index(&repo, &ours, &theirs)?;
                     let conflicts = auto_resolve(&repo, &mut index)?;
                     if !conflicts.is_empty() {
-                        *self.pending.lock().unwrap() = Some(r);
+                        *self.pending.lock() = Some(r);
                         return self.result("conflicts", vec![], conflicts);
                     }
                     let changed = finish_merge(&repo, &branch, &sig, &mut index, &ours, &theirs)?;
@@ -347,7 +350,7 @@ impl GitSync {
         message: &str,
         resolutions: &[Resolution],
     ) -> Result<SyncResult> {
-        let pending = (*self.pending.lock().unwrap()).ok_or(SyncError::NoMerge)?;
+        let pending = (*self.pending.lock()).ok_or(SyncError::NoMerge)?;
         let repo = self.open()?;
         let sig = signature(&repo, author)?;
         // lo editado mientras tanto también entra (la fusión parte de ahí)
@@ -361,12 +364,12 @@ impl GitSync {
         }
         let left = auto_resolve(&repo, &mut index)?;
         if !left.is_empty() {
-            *self.pending.lock().unwrap() = Some(pending);
+            *self.pending.lock() = Some(pending);
             return self.result("conflicts", vec![], left);
         }
         let branch = branch_name(&repo);
         let changed = finish_merge(&repo, &branch, &sig, &mut index, &ours, &theirs)?;
-        *self.pending.lock().unwrap() = None;
+        *self.pending.lock() = None;
         if let Some(url) = remote_url(&repo)? {
             let url = transport_url(&url, auth)?;
             if !push(&repo, &url, &branch, auth)? {
@@ -381,7 +384,7 @@ impl GitSync {
 
     /// Olvida la fusión pendiente (el vault ya estaba intacto).
     pub fn abort(&self) -> Result<SyncStatus> {
-        *self.pending.lock().unwrap() = None;
+        *self.pending.lock() = None;
         self.status()
     }
 
@@ -392,7 +395,7 @@ impl GitSync {
         conflicts: Vec<Conflict>,
     ) -> Result<SyncResult> {
         if outcome != "conflicts" {
-            *self.pending.lock().unwrap() = None;
+            *self.pending.lock() = None;
         }
         Ok(SyncResult {
             outcome: outcome.into(),
@@ -409,12 +412,48 @@ enum Step {
     Merge(Oid, Oid),
 }
 
-/// Clona un repositorio en una carpeta nueva o vacía (otro equipo, mismo vault).
+/// Ajustes de Git para todo el proceso (una vez, al arrancar). La
+/// comprobación de dueño de la carpeta se quita: en un USB (FAT, exFAT) o una
+/// carpeta de red el «dueño» no es el usuario y Git se negaría a abrirla; aquí
+/// la carpeta siempre la elige el usuario.
+pub fn configure_process() {
+    // SAFETY: se llama una vez al arrancar, antes de cualquier operación de Git
+    if let Err(e) = unsafe { git2::opts::set_verify_owner_validation(false) } {
+        log::warn!("Git: no se pudo quitar la comprobación de dueño: {e}");
+    }
+}
+
+/// Ajustes propios del repositorio del vault, por encima de los globales del
+/// usuario: sin conversión de finales de línea (con `core.autocrlf=true`, lo
+/// normal en Git para Windows, cada nota parecería cambiada al sincronizar) y
+/// con rutas largas en Windows (las importaciones de Notion pasan de 260).
+fn settle_config(repo: &Repository) {
+    let Ok(cfg) = repo.config() else { return };
+    let Ok(mut local) = cfg.open_level(git2::ConfigLevel::Local) else {
+        return;
+    };
+    for (key, want) in [("core.autocrlf", false), ("core.longpaths", true)] {
+        if local.get_bool(key).ok() != Some(want) {
+            if let Err(e) = local.set_bool(key, want) {
+                log::warn!("Git: no se pudo fijar {key}: {e}");
+            }
+        }
+    }
+}
+
 /// Android no tiene un archivo de certificados raíz donde OpenSSL lo busca:
 /// se juntan los del sistema (`/system/etc/security/cacerts`, uno por
 /// archivo en PEM) en un solo archivo y Git (HTTPS) pasa a usarlo.
 pub fn use_system_ca_bundle(cache_dir: &Path) -> Result<()> {
-    let source = Path::new("/system/etc/security/cacerts");
+    // Android 14+: los certificados se actualizan aparte (módulo APEX de
+    // Conscrypt); los de /system son los de fábrica
+    let source = [
+        Path::new("/apex/com.android.conscrypt/cacerts"),
+        Path::new("/system/etc/security/cacerts"),
+    ]
+    .into_iter()
+    .find(|p| p.is_dir())
+    .unwrap_or(Path::new("/system/etc/security/cacerts"));
     let mut bundle = String::new();
     for entry in std::fs::read_dir(source)?.flatten() {
         if let Ok(pem) = std::fs::read_to_string(entry.path()) {
@@ -434,6 +473,7 @@ pub fn use_system_ca_bundle(cache_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Clona un repositorio en una carpeta nueva o vacía (otro equipo, mismo vault).
 pub fn clone(url: &str, dest: &Path, auth: &Auth) -> Result<()> {
     if dest.exists() && std::fs::read_dir(dest)?.next().is_some() {
         return Err(SyncError::NotEmpty.into());
@@ -443,6 +483,11 @@ pub fn clone(url: &str, dest: &Path, auth: &Auth) -> Result<()> {
     fo.remote_callbacks(callbacks(auth));
     RepoBuilder::new()
         .fetch_options(fo)
+        // los ajustes del repositorio, antes de sacar los archivos
+        .remote_create(|repo, name, url| {
+            settle_config(repo);
+            repo.remote(name, url)
+        })
         .clone(&url, dest)
         .map_err(net_error)?;
     let repo = Repository::open(dest)?;
@@ -463,6 +508,7 @@ pub fn clone(url: &str, dest: &Path, auth: &Auth) -> Result<()> {
                 .trim_start_matches("refs/remotes/origin/")
                 .to_string();
             let target = repo.refname_to_id(remote_ref)?;
+            settle_config(&repo);
             repo.set_head(&format!("refs/heads/{branch}"))?;
             move_to(&repo, &branch, target)?;
         }

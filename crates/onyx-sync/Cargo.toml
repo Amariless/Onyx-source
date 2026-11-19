@@ -5,6 +5,8 @@ edition = "2021"
 description = "Sync de Onyx: Git integrado (commit, fusión en memoria, push) y cuenta de GitHub"
 
 [dependencies]
+log = "0.4"
+parking_lot = "0.12"
 anyhow = { workspace = true }
 chrono = { workspace = true }
 git2 = { version = "0.20", default-features = false, features = ["https", "vendored-libgit2"] }

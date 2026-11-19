@@ -27,11 +27,12 @@ use onyx_core::{
     NoteContent, NoteSummary, Vault, VaultError,
 };
 use onyx_search::{FileStamp, LinkRow, SearchHit, SearchIndex, TagCount};
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
@@ -288,25 +289,19 @@ struct Session {
 impl Session {
     fn refresh_files(&self) {
         if let Ok(files) = self.vault.all_files() {
-            *self.files.write().unwrap() = files;
+            *self.files.write() = files;
         }
     }
 
     fn files(&self) -> Vec<String> {
-        self.files.read().unwrap().clone()
+        self.files.read().clone()
     }
 
     fn remember_write(&self, rel: &str) {
         if let Ok(content) = fs::read(self.vault.root().join(rel)) {
             let hash = blake3::hash(&content);
-            self.own_writes
-                .lock()
-                .unwrap()
-                .insert(rel.to_string(), hash);
-            self.last_written
-                .lock()
-                .unwrap()
-                .insert(rel.to_string(), hash);
+            self.own_writes.lock().insert(rel.to_string(), hash);
+            self.last_written.lock().insert(rel.to_string(), hash);
         }
     }
 
@@ -314,7 +309,7 @@ impl Session {
     /// Si venía de fuera de la app, se guarda siempre (sin esperar el intervalo).
     fn keep_previous(&self, rel: &str, previous: &str) {
         let external =
-            self.last_written.lock().unwrap().get(rel) != Some(&blake3::hash(previous.as_bytes()));
+            self.last_written.lock().get(rel) != Some(&blake3::hash(previous.as_bytes()));
         if let Err(e) = self.history.record_with(rel, previous, external) {
             log::warn!("no se pudo guardar el historial de {rel}: {e:#}");
         }
@@ -326,7 +321,7 @@ impl Session {
         match self.vault.read_note(rel) {
             Ok(note) => {
                 let facts = facts::extract(&note.body, &note.frontmatter);
-                let _ = self.index.lock().unwrap().update_note(
+                let _ = self.index.lock().update_note(
                     rel,
                     &note_title(rel),
                     &plain_text(&note.body),
@@ -335,13 +330,13 @@ impl Session {
                 );
             }
             Err(_) => {
-                let _ = self.index.lock().unwrap().remove_note(rel);
+                let _ = self.index.lock().remove_note(rel);
             }
         }
     }
 
     fn unindex(&self, rel: &str) {
-        let _ = self.index.lock().unwrap().remove_note(rel);
+        let _ = self.index.lock().remove_note(rel);
     }
 
     /// Tras mover/renombrar: lista de archivos, índice y marcas de escritura propia.
@@ -372,11 +367,7 @@ impl Session {
 
     /// Notas (distintas de `path`) con enlaces que llevan a `path`.
     fn linkers(&self, path: &str, files: &[String], set: &HashSet<&str>) -> Result<Vec<LinkRow>> {
-        let rows = self
-            .index
-            .lock()
-            .unwrap()
-            .links_with_key(&facts::path_key(path))?;
+        let rows = self.index.lock().links_with_key(&facts::path_key(path))?;
         Ok(rows
             .into_iter()
             .filter(|r| r.src != path && self.resolve_row(r, files, set).as_deref() == Some(path))
@@ -405,14 +396,10 @@ pub struct AppState {
 
 impl AppState {
     fn current(&self) -> CmdResult<Arc<Session>> {
-        self.session
-            .read()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| CmdError {
-                code: "no_vault".into(),
-                message: "no hay ningún vault abierto".into(),
-            })
+        self.session.read().clone().ok_or_else(|| CmdError {
+            code: "no_vault".into(),
+            message: "no hay ningún vault abierto".into(),
+        })
     }
 }
 
@@ -537,7 +524,7 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
                     continue;
                 }
                 let own = fs::read(&path).ok().map(|c| blake3::hash(&c));
-                let mut writes = session.own_writes.lock().unwrap();
+                let mut writes = session.own_writes.lock();
                 if own.is_some() && writes.get(&rel) == own.as_ref() {
                     writes.remove(&rel);
                     continue;
@@ -596,16 +583,16 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         vault,
     });
     session.refresh_files();
-    *session.watcher.lock().unwrap() = Some(spawn_watcher(app.clone(), session.clone())?);
+    *session.watcher.lock() = Some(spawn_watcher(app.clone(), session.clone())?);
 
     // el webview solo puede leer archivos de ESTE vault
     let scope = app.asset_protocol_scope();
-    if let Some(old) = state.session.read().unwrap().as_ref() {
+    if let Some(old) = state.session.read().as_ref() {
         let _ = scope.forbid_directory(old.vault.root(), true);
     }
     scope.allow_directory(session.vault.root(), true)?;
 
-    *state.session.write().unwrap() = Some(session.clone());
+    *state.session.write() = Some(session.clone());
     save_settings(app, root)?;
 
     // indexado incremental en segundo plano: la ventana aparece al instante
@@ -626,7 +613,7 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
             let facts: NoteFacts = facts::extract(&note.body, &note.frontmatter);
             Some((note_title(p), plain_text(&note.body), facts))
         };
-        let mut index = session.index.lock().unwrap();
+        let mut index = session.index.lock();
         if let Err(e) = index.sync(&on_disk, load) {
             // dañado por dentro: se rehace desde cero (es solo caché)
             log::warn!("error indexando, se rehace el índice: {e:#}");
@@ -687,7 +674,7 @@ async fn import_notion(
 
 #[tauri::command]
 fn vault_info(state: State<'_, AppState>) -> Option<VaultInfo> {
-    state.session.read().unwrap().as_ref().map(|s| VaultInfo {
+    state.session.read().as_ref().map(|s| VaultInfo {
         root: s.vault.root().to_string_lossy().to_string(),
     })
 }
@@ -750,12 +737,12 @@ async fn open_vault_folder(app: AppHandle, root: String) -> CmdResult<()> {
 /// próxima vez la app empieza ahí, sin abrir ninguno.
 #[tauri::command]
 fn close_vault(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    if let Some(old) = state.session.write().unwrap().take() {
+    if let Some(old) = state.session.write().take() {
         let _ = app
             .asset_protocol_scope()
             .forbid_directory(old.vault.root(), true);
         // sin vigilante: el proyecto deja de recibir eventos
-        old.watcher.lock().unwrap().take();
+        old.watcher.lock().take();
     }
     let mut settings = load_app_settings(&app);
     settings.vault = None;
@@ -781,7 +768,6 @@ async fn delete_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>
     let open = state
         .session
         .read()
-        .unwrap()
         .as_ref()
         .is_some_and(|s| s.vault.root().to_string_lossy() == root.as_str());
     if open {
@@ -824,10 +810,19 @@ async fn delete_vault(app: AppHandle, root: String) -> CmdResult<Vec<VaultEntry>
 /// si ya hay algo con ese nombre (nunca se mezclan dos proyectos ni se pisa
 /// una carpeta). Con `empty_ok`, una carpeta vacía cuenta como libre; `own`
 /// es la del propio proyecto al renombrarlo (cambiar solo mayúsculas vale).
-pub(crate) fn free_folder(parent: &std::path::Path, name: &str, empty_ok: bool, own: Option<&std::path::Path>) -> PathBuf {
+pub(crate) fn free_folder(
+    parent: &std::path::Path,
+    name: &str,
+    empty_ok: bool,
+    own: Option<&std::path::Path>,
+) -> PathBuf {
     let taken = |p: &std::path::Path| {
         if let Some(own) = own {
-            if p == own || fs::canonicalize(p).ok().is_some_and(|c| fs::canonicalize(own).ok() == Some(c)) {
+            if p == own
+                || fs::canonicalize(p)
+                    .ok()
+                    .is_some_and(|c| fs::canonicalize(own).ok() == Some(c))
+            {
                 return false;
             }
         }
@@ -893,7 +888,6 @@ async fn rename_vault(app: AppHandle, root: String, name: String) -> CmdResult<V
     let open = state
         .session
         .read()
-        .unwrap()
         .as_ref()
         .is_some_and(|s| s.vault.root().to_string_lossy() == root.as_str());
     let old = PathBuf::from(&root);
@@ -952,7 +946,6 @@ fn index_status(state: State<'_, AppState>) -> bool {
     state
         .session
         .read()
-        .unwrap()
         .as_ref()
         .is_none_or(|s| s.index_ready.load(std::sync::atomic::Ordering::SeqCst))
 }
@@ -962,7 +955,7 @@ fn index_status(state: State<'_, AppState>) -> bool {
 async fn page_icons(state: State<'_, AppState>) -> CmdResult<Vec<PageIcon>> {
     let s = state.current()?;
     blocking(move || {
-        let records = s.index.lock().unwrap().records()?;
+        let records = s.index.lock().records()?;
         Ok(records
             .into_iter()
             .filter_map(|n| {
@@ -1054,7 +1047,7 @@ async fn search_notes(
     limit: Option<usize>,
 ) -> CmdResult<Vec<SearchHit>> {
     let s = state.current()?;
-    blocking(move || s.index.lock().unwrap().search(&query, limit.unwrap_or(50))).await
+    blocking(move || s.index.lock().search(&query, limit.unwrap_or(50))).await
 }
 
 /// Crea una nota vacía; el nombre del archivo es el título.
@@ -1409,7 +1402,7 @@ async fn unlinked_mentions(state: State<'_, AppState>, path: String) -> CmdResul
         if title.chars().count() < 3 {
             return Ok(Vec::new());
         }
-        let candidates = s.index.lock().unwrap().phrase(&title, 200)?;
+        let candidates = s.index.lock().phrase(&title, 200)?;
         let mut out = Vec::new();
         for src in candidates.into_iter().filter(|p| p != &path) {
             let Ok(note) = s.vault.read_note(&src) else {
@@ -1479,19 +1472,19 @@ async fn link_mention(
 #[tauri::command]
 async fn list_tags(state: State<'_, AppState>) -> CmdResult<Vec<TagCount>> {
     let s = state.current()?;
-    blocking(move || s.index.lock().unwrap().tags()).await
+    blocking(move || s.index.lock().tags()).await
 }
 
 #[tauri::command]
 async fn notes_with_tag(state: State<'_, AppState>, tag: String) -> CmdResult<Vec<String>> {
     let s = state.current()?;
-    blocking(move || s.index.lock().unwrap().notes_with_tag(&tag)).await
+    blocking(move || s.index.lock().notes_with_tag(&tag)).await
 }
 
 #[tauri::command]
 async fn list_tasks(state: State<'_, AppState>) -> CmdResult<Vec<TaskInfo>> {
     let s = state.current()?;
-    blocking(move || s.index.lock().unwrap().tasks()).await
+    blocking(move || s.index.lock().tasks()).await
 }
 
 /// Todos los adjuntos del vault con las notas que los usan (huérfanos = ninguna).
@@ -1592,7 +1585,7 @@ async fn note_records(state: State<'_, AppState>) -> CmdResult<Vec<NoteRecord>> 
         let files = s.files();
         let set: HashSet<&str> = files.iter().map(String::as_str).collect();
         let (notes, links) = {
-            let idx = s.index.lock().unwrap();
+            let idx = s.index.lock();
             (idx.records()?, idx.all_links()?)
         };
         let mut by_path: HashMap<String, onyx_search::IndexedNote> =
@@ -1851,6 +1844,7 @@ pub fn run() {
                     }
                 });
             }
+            onyx_sync::configure_process();
             // Git por HTTPS en Android: certificados raíz del sistema
             #[cfg(target_os = "android")]
             if let Ok(cache) = handle.path().app_cache_dir() {
@@ -1986,7 +1980,10 @@ mod tests {
         fs::write(dir.join("Notas 2/b.md"), "b").unwrap();
         assert_eq!(free_folder(&dir, "Notas", true, None), dir.join("Notas 3"));
         // la propia carpeta no cuenta como ocupada
-        assert_eq!(free_folder(&dir, "Notas", false, Some(&dir.join("Notas"))), dir.join("Notas"));
+        assert_eq!(
+            free_folder(&dir, "Notas", false, Some(&dir.join("Notas"))),
+            dir.join("Notas")
+        );
         assert_eq!(free_folder(&dir, "Libre", false, None), dir.join("Libre"));
         fs::remove_dir_all(&dir).unwrap();
     }

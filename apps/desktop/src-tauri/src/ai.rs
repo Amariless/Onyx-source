@@ -8,12 +8,13 @@
 use super::{blocking, AppState, CmdResult};
 use anyhow::{anyhow, Result};
 use onyx_sync::secrets::Secrets;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -137,7 +138,7 @@ pub async fn ai_save_settings(
 
 #[tauri::command]
 pub fn ai_cancel(runs: State<'_, AiRuns>, id: String) {
-    if let Some(flag) = runs.0.lock().unwrap().get(&id) {
+    if let Some(flag) = runs.0.lock().get(&id) {
         flag.store(true, Ordering::Relaxed);
     }
 }
@@ -156,7 +157,7 @@ pub async fn ai_run(
     // la IA no necesita vault, pero sí que haya uno abierto (la usa el editor)
     state.current()?;
     let cancel = Arc::new(AtomicBool::new(false));
-    runs.0.lock().unwrap().insert(id.clone(), cancel.clone());
+    runs.0.lock().insert(id.clone(), cancel.clone());
     let settings = load(&app);
     let key = secrets(&app).ok().and_then(|s| s.get());
     let channel = on_event.clone();
@@ -173,7 +174,7 @@ pub async fn ai_run(
         Ok(stop)
     })
     .await;
-    runs.0.lock().unwrap().remove(&id);
+    runs.0.lock().remove(&id);
     match result {
         Ok(stop) => {
             let _ = on_event.send(AiEvent::Done { stop });
