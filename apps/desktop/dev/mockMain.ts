@@ -863,6 +863,16 @@ mockIPC(
           return { full_name: `demo-onyx/${a.name}`, clone_url: `https://github.com/demo-onyx/${a.name}.git`, private: true, default_branch: null, updated_at: null }
         case 'clone_vault':
           return { root: '/vault-simulado' }
+        case 'plugin:app|register_listener':
+          // el botón Atrás de Android: las pruebas lo «pulsan» con __onyxBack()
+          if (a.event === 'back-button') {
+            const ch = a.handler as { onmessage: (m: unknown) => void }
+            ;(window as unknown as { __onyxBack: () => void }).__onyxBack = () => ch.onmessage({ canGoBack: history.length > 1 })
+          }
+          return null
+        case 'plugin:app|exit':
+          ;(window as unknown as { __onyxExited: boolean }).__onyxExited = true
+          return null
         default:
           if (cmd.startsWith('plugin:')) return null
           console.warn('[mock] comando sin simular', cmd, a)

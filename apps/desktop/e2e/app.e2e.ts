@@ -590,6 +590,35 @@ test.describe('móvil', () => {
     await bar.getByRole('button', { name: 'Ocultar el teclado' }).click()
     await expect(bar).toBeHidden()
   })
+
+  test('Atrás de Android: cierra lo de encima, luego vuelve y al final sale', async ({ page }) => {
+    const back = () => page.evaluate(() => (window as unknown as { __onyxBack: () => void }).__onyxBack())
+    await page.goto('/dev/mock.html')
+    await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __onyxBack?: unknown }).__onyxBack)).toBe('function')
+    // un diálogo (la búsqueda) se cierra sin navegar
+    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    const search = page.getByPlaceholder(/Buscar/)
+    await expect(search).toBeVisible()
+    await back()
+    await expect(search).toBeHidden()
+    await expect(page.locator('.home-title')).toBeVisible()
+    // abrir una página; su menú «…» se cierra con Atrás y luego se vuelve a Inicio
+    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    await search.fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+    await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+    const menu = page.locator('.page-menu')
+    await expect(menu).toBeVisible()
+    await back()
+    await expect(menu).toBeHidden()
+    await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+    await back()
+    await expect(page.locator('.home-title')).toBeVisible()
+    // sin nada que cerrar ni a dónde volver: sale
+    await back()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxExited?: boolean }).__onyxExited)).toBe(true)
+  })
 })
 
 test('un proyecto nuevo empieza con «Primeros pasos» (se puede desmarcar)', async ({ page }) => {

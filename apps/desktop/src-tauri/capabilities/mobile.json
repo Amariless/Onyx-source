@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "Solo móvil: salir de la app con el botón Atrás cuando no queda nada que cerrar ni a dónde volver",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "android",
+    "iOS"
+  ],
+  "permissions": [
+    "core:app:allow-exit"
+  ]
+}

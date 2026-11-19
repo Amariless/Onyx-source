@@ -110,7 +110,11 @@ impl Vault {
             .into_iter()
             .filter_entry(|e| !is_hidden(e))
         {
-            let entry = entry.context("error recorriendo el vault")?;
+            // una carpeta sin permiso (System Volume Information en la raíz
+            // de un disco, una de root…) no deja el vault vacío: se salta
+            let Some(entry) = walk_entry(entry)? else {
+                continue;
+            };
             if entry.file_type().is_file() && !is_temp(entry.path()) {
                 out.push(rel_path(&self.root, entry.path())?);
             }
@@ -127,7 +131,11 @@ impl Vault {
             .into_iter()
             .filter_entry(|e| !is_hidden(e) && !(e.depth() == 1 && e.file_name() == INTERNAL_DIR))
         {
-            let entry = entry.context("error recorriendo el vault")?;
+            // una carpeta sin permiso (System Volume Information en la raíz
+            // de un disco, una de root…) no deja el vault vacío: se salta
+            let Some(entry) = walk_entry(entry)? else {
+                continue;
+            };
             if !entry.file_type().is_file() || !is_note(entry.path()) {
                 continue;
             }
@@ -722,6 +730,18 @@ impl Vault {
     }
 }
 
+/// Una entrada al recorrer el vault: lo que no se puede leer dentro se salta
+/// (`None`); si no se puede leer el propio vault, es un error.
+fn walk_entry(entry: walkdir::Result<walkdir::DirEntry>) -> Result<Option<walkdir::DirEntry>> {
+    match entry {
+        Ok(e) => Ok(Some(e)),
+        Err(e) if e.depth() == 0 => {
+            Err(anyhow::Error::new(e).context("error recorriendo el vault"))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 /// ¿Existe `path`, u otro en su carpeta que solo cambia en mayúsculas?
 /// En Windows y macOS serían el mismo archivo: si se crean los dos en Linux,
 /// al sincronizar uno taparía al otro.
@@ -1180,6 +1200,24 @@ mod tests {
                 .as_deref(),
             Some("hola\n")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn una_carpeta_sin_permiso_no_deja_el_vault_vacio() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, v) = vault();
+        v.create_note("", "Visible", "x").unwrap();
+        let locked = v.root.join("Privada");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("dentro.md"), "x").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let notes = v.list_notes();
+        let files = v.all_files();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let notes: Vec<String> = notes.unwrap().into_iter().map(|n| n.path).collect();
+        assert!(notes.contains(&"Visible.md".to_string()), "{notes:?}");
+        assert!(files.unwrap().contains(&"Visible.md".to_string()));
     }
 
     #[test]

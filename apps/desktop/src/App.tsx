@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { exit as exitApp, onBackButtonPress } from '@tauri-apps/api/app'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ALargeSmall,
@@ -609,6 +610,44 @@ export function App() {
     },
     [move],
   )
+  // Botón Atrás de Android: primero cierra lo que esté encima (barra lateral,
+  // diálogo, menú); si no, vuelve a la página anterior; si no queda nada,
+  // guarda y sale. Sin esto, con un diálogo abierto se navegaba por debajo.
+  const navOpenRef = useRef(navOpen)
+  navOpenRef.current = navOpen
+  useEffect(() => {
+    if (!isMobile()) return
+    const closeTopLayer = (): boolean => {
+      if (navOpenRef.current) {
+        setNavOpen(false)
+        return true
+      }
+      const shown = (el: Element) => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === 'fixed'
+      const layers = [...document.querySelectorAll('.dialog-overlay, [role="dialog"], [role="menu"], .slash-menu, .suggest-menu, .context-menu')].filter(shown)
+      if (!layers.length) return false
+      // los menús y casi todos los diálogos se cierran con Escape
+      const focus = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
+      focus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
+      // los que no, como al tocar fuera (el fondo del diálogo)
+      const overlay = [...document.querySelectorAll<HTMLElement>('.dialog-overlay')].pop()
+      if (overlay) {
+        window.setTimeout(() => {
+          if (!overlay.isConnected) return
+          for (const type of ['mousedown', 'click']) overlay.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+        }, 60)
+      }
+      return true
+    }
+    const registered = onBackButtonPress(() => {
+      if (closeTopLayer()) return
+      if (navRef.current.at > 0) return void move(-1)
+      void flush().then(() => exitApp(0))
+    }).catch(() => null)
+    return () => {
+      void registered.then((l) => l?.unregister())
+    }
+  }, [move, flush])
+
   const popCount = useRef(0)
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
