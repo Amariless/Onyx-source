@@ -98,6 +98,8 @@ interface Props {
   anchor?: { sub: string; seq: number } | null
   /** Sube una imagen como icono propio (devuelve su ruta) */
   onUploadIcon: (file: File) => Promise<string | null>
+  /** No se pudo guardar (`null`: ya se pudo). Se reintenta solo mientras tanto. */
+  onSaveError?: (e: unknown | null) => void
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -163,7 +165,9 @@ export function localPaths(text: string): string[] {
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
   const { onOpenNote, onOpenTag, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
-  const { icons, onIconChange, onCreateSubpage, focusTitle, onUploadIcon, anchor } = props
+  const { icons, onIconChange, onCreateSubpage, focusTitle, onUploadIcon, anchor, onSaveError } = props
+  const saveErrorRef = useRef(onSaveError)
+  saveErrorRef.current = onSaveError
   const openLinkRef = useRef(onOpenLink)
   openLinkRef.current = onOpenLink
   const [ready, setReady] = useState(false)
@@ -181,6 +185,15 @@ export function NoteEditor(props: Props) {
   /** Último documento ProseMirror (inmutable): permite guardar aunque el editor ya no exista. */
   const latestDoc = useRef<PMNode | null>(null)
   const saving = useRef<Promise<void>>(Promise.resolve())
+  /** Último fallo al guardar (y cuántos seguidos: el reintento espera más cada vez) */
+  const saveFailure = useRef<{ error: unknown; count: number } | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   /** Las propiedades cambiaron (panel, plantilla insertada) aunque el cuerpo no. */
   const fmDirty = useRef(false)
   /** Propiedades en pantalla (copia de `disk.current.frontmatter`). */
@@ -271,7 +284,13 @@ export function NoteEditor(props: Props) {
       // las propiedades solo viajan si se tocaron: si no, el disco manda
       const fm = fmDirty.current ? (disk.current.frontmatter as Record<string, unknown>) : null
       fmDirty.current = false
-      await api.writeNote(path, fm, md)
+      try {
+        await api.writeNote(path, fm, md)
+      } catch (e) {
+        // en el reintento las propiedades tienen que volver a viajar
+        if (fm) fmDirty.current = true
+        throw e
+      }
       // la próxima comparación se hace contra lo recién escrito
       disk.current.md = md
       disk.current.source = openMarkdown(md).source
@@ -291,16 +310,37 @@ export function NoteEditor(props: Props) {
     if (!doc || !dirty.current) return saving.current
     saving.current = saving.current
       .then(() => writeDoc(doc))
+      .then(() => {
+        if (!saveFailure.current) return
+        saveFailure.current = null
+        saveErrorRef.current?.(null)
+      })
       .catch((e) => {
         console.error('onyx: error guardando', e)
+        dirty.current = true
         onStatus('dirty')
+        const count = (saveFailure.current?.count ?? 0) + 1
+        saveFailure.current = { error: e, count }
+        saveErrorRef.current?.(e)
+        // se reintenta solo (2 s, 4 s, 8 s… hasta 30 s); tras salir de la
+        // nota no (podría recrear un archivo ya renombrado): avisa la app
+        if (mounted.current) {
+          window.clearTimeout(saveTimer.current)
+          saveTimer.current = window.setTimeout(() => void runSaveRef.current(), Math.min(30000, 1000 * 2 ** count))
+        }
       })
     return saving.current
   }, [writeDoc, onStatus])
+  const runSaveRef = useRef(runSave)
+  runSaveRef.current = runSave
 
-  /** Guardado inmediato y espera a que termine (cambiar de nota, renombrar, cerrar…). */
+  /**
+   * Guardado inmediato y espera a que termine (cambiar de nota, renombrar,
+   * cerrar…). Si no se pudo guardar, lo dice (cerrar la app no sigue).
+   */
   const flushNow = useCallback(async () => {
     await runSave()
+    if (dirty.current && saveFailure.current) throw saveFailure.current.error
   }, [runSave])
 
   useEffect(() => {

@@ -491,8 +491,21 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
     debouncer.watch(session.vault.root(), notify::RecursiveMode::Recursive)?;
     let weak = Arc::downgrade(&session);
     std::thread::spawn(move || {
-        while let Ok(Ok(events)) = rx.recv() {
+        while let Ok(result) = rx.recv() {
             let Some(session) = weak.upgrade() else { break };
+            let events = match result {
+                Ok(events) => events,
+                // p. ej. la cola de avisos del sistema se desbordó (una copia
+                // enorme): se pudo perder algún cambio, así que se repasa
+                // todo; y se sigue vigilando
+                Err(errors) => {
+                    log::warn!("avisos de archivos perdidos, se repasa el vault: {errors:?}");
+                    session.refresh_files();
+                    resync_index(&session);
+                    let _ = app.emit("vault-changed", ChangedNotes { paths: vec![] });
+                    continue;
+                }
+            };
             let mut rels: Vec<String> = events
                 .iter()
                 .flat_map(|e| e.paths.iter())
@@ -583,7 +596,12 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         vault,
     });
     session.refresh_files();
-    *session.watcher.lock() = Some(spawn_watcher(app.clone(), session.clone())?);
+    // sin vigilancia (p. ej. Linux con el límite de inotify agotado) el
+    // proyecto se abre igual: solo no se ven al momento los cambios de fuera
+    match spawn_watcher(app.clone(), session.clone()) {
+        Ok(w) => *session.watcher.lock() = Some(w),
+        Err(e) => log::warn!("no se pueden vigilar los cambios de fuera: {e:#}"),
+    }
 
     // el webview solo puede leer archivos de ESTE vault
     let scope = app.asset_protocol_scope();
@@ -598,6 +616,23 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
     // indexado incremental en segundo plano: la ventana aparece al instante
     let handle = app.clone();
     std::thread::spawn(move || {
+        resync_index(&session);
+        session
+            .index_ready
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = handle.emit("index-ready", ());
+    });
+
+    Ok(VaultInfo {
+        root: root.to_string(),
+    })
+}
+
+/// Pone el índice al día con el disco (solo lo cambiado, por fecha y tamaño).
+/// Si está dañado por dentro, se rehace desde cero: es solo caché.
+fn resync_index(session: &Session) {
+    let db_path = session.data_dir.join("search.db");
+    {
         let notes = session.vault.list_notes().unwrap_or_default();
         let on_disk: Vec<(String, FileStamp)> = notes
             .iter()
@@ -617,6 +652,10 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         if let Err(e) = index.sync(&on_disk, load) {
             // dañado por dentro: se rehace desde cero (es solo caché)
             log::warn!("error indexando, se rehace el índice: {e:#}");
+            // antes, cerrar el dañado: en Windows un archivo abierto no se puede borrar
+            if let Ok(placeholder) = SearchIndex::open(std::path::Path::new(":memory:")) {
+                drop(std::mem::replace(&mut *index, placeholder));
+            }
             match fresh_index(&db_path).and_then(|fresh| {
                 fresh.sync(&on_disk, load)?;
                 Ok(fresh)
@@ -625,16 +664,7 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
                 Err(e) => log::warn!("no se pudo rehacer el índice: {e:#}"),
             }
         }
-        drop(index);
-        session
-            .index_ready
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = handle.emit("index-ready", ());
-    });
-
-    Ok(VaultInfo {
-        root: root.to_string(),
-    })
+    }
 }
 
 // ── comandos ───────────────────────────────────────────────────────────────

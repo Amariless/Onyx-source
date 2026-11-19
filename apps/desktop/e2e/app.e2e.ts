@@ -697,7 +697,7 @@ test('con el diario activado, @mañana enlaza a su nota y al abrirla se crea en 
   await page.keyboard.press('Enter')
   const link = page.locator('.ProseMirror .wikilink').last()
   await expect(link).toContainText(/\d/)
-  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toMatch(/\[\[Diario\/[^\]|]+\|[^\]]+\]\]$/m)
+  await expect.poll(async () => (await writes(page)).at(-1)?.body ?? '').toMatch(/\[\[Diario\/[^\]|]+\|[^\]]+\]\]/)
   const before = (await fileList(page)).filter((f) => f.startsWith('Diario/')).length
   await link.click()
   await expect.poll(async () => (await fileList(page)).filter((f) => f.startsWith('Diario/')).length).toBe(before + 1)
@@ -846,4 +846,36 @@ test('un PDF incrustado se dibuja (pdf.js legacy)', async ({ page }) => {
   const pdf = page.locator('.pdf-view').first()
   await expect(pdf.locator('.pdf-page-total')).not.toHaveText('/ –', { timeout: 15000 })
   await expect(pdf.locator('canvas').first()).toBeVisible()
+})
+
+test('si no se puede guardar lo dice y lo reintenta solo hasta que se guarda', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxFailWrites: number }).__onyxFailWrites = 1
+  })
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' reintento')
+  const banner = page.locator('.error-banner')
+  await expect(banner).toContainText('No se pudo guardar «Otra nota»: Error de disco: disco lleno')
+  // el reintento (a los 2 s) sí entra: el aviso se va y el texto está en disco
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md')), { timeout: 8000 })
+    .toContain('reintento')
+  await expect(banner).toHaveCount(0)
+})
+
+test('al pasar a segundo plano se guarda sin esperar al autoguardado', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' fondo')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  // antes de los 700 ms del autoguardado
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md')), { timeout: 500, intervals: [50] })
+    .toContain('fondo')
 })

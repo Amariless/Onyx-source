@@ -627,6 +627,14 @@ mod tests {
     }
 
     #[test]
+    fn se_puede_abrir_en_memoria() -> Result<()> {
+        // la app lo usa para soltar un índice dañado antes de borrarlo (Windows)
+        let idx = SearchIndex::open(Path::new(":memory:"))?;
+        assert!(idx.search("nada", 5)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn reindexar_reemplaza_la_nota_y_borrar_la_quita() -> Result<()> {
         let t = index()?;
         t.idx.update_note("a.md", "Uno", "manzana", &F, S)?;

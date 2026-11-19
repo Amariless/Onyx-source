@@ -499,6 +499,12 @@ mockIPC(
           return { path: '', frontmatter: yaml(header), body }
         }
         case 'write_note': {
+          // las pruebas simulan un disco que falla (lleno, archivo bloqueado…)
+          const fail = (window as unknown as { __onyxFailWrites?: number }).__onyxFailWrites ?? 0
+          if (fail > 0) {
+            ;(window as unknown as { __onyxFailWrites?: number }).__onyxFailWrites = fail - 1
+            return Promise.reject({ code: 'io', message: 'disco lleno' })
+          }
           const { header } = split(files.get(a.path) ?? '')
           const same = a.frontmatter === null || JSON.stringify(yaml(header)) === JSON.stringify(a.frontmatter ?? {})
           files.set(a.path, (same ? header : toYaml(a.frontmatter ?? {})) + a.body)

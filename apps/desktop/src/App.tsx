@@ -189,6 +189,8 @@ export function App() {
   const [view, setView] = useState<MainView>('home')
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** Cerrar no pudo guardar: la próxima vez se cierra sin más */
+  const closeFailed = useRef(false)
   /** Aviso breve abajo; con `action`, un botón (p. ej. «Deshacer») */
   const [toast, setToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -315,6 +317,23 @@ export function App() {
   }, [lang])
 
   const showError = useCallback((e: unknown) => setError(errorText(lang, e)), [lang])
+  /** La página abierta no se pudo guardar (se reintenta sola); `null`: ya se guardó. */
+  const saveErrorText = useRef<string | null>(null)
+  const onSaveError = useCallback(
+    (e: unknown | null) => {
+      if (e === null) {
+        closeFailed.current = false
+        const shown = saveErrorText.current
+        saveErrorText.current = null
+        setError((cur) => (cur === shown ? null : cur))
+        return
+      }
+      const msg = t(lang, 'error.save', { name: noteName(selectedRef.current ?? '') ?? '', msg: errorText(lang, e) })
+      saveErrorText.current = msg
+      setError(msg)
+    },
+    [lang],
+  )
   useEffect(() => {
     if (!error) return
     const timer = window.setTimeout(() => setError(null), 8000)
@@ -913,16 +932,50 @@ export function App() {
 
   // Cierre de la app: lo pendiente se guarda solo (unos segundos como mucho);
   // mientras tanto la barra de título dice «Guardando…» y luego se cierra.
+  // Si no se pudo guardar, no se cierra (se dice por qué); cerrar otra vez
+  // sí sale, para no quedar atrapado.
   const [closing, setClosing] = useState(false)
   useEffect(() => {
     const unlistenP = win.onCloseRequested(async (event) => {
       event.preventDefault()
       setClosing(true)
-      await flush()
+      try {
+        if (!closeFailed.current) {
+          let timer = 0
+          await Promise.race([
+            flushRef.current(),
+            new Promise((_, reject) => {
+              timer = window.setTimeout(() => reject(new Error(tr('error.saveSlow'))), 15000)
+            }),
+          ]).finally(() => window.clearTimeout(timer))
+        }
+      } catch (e) {
+        closeFailed.current = true
+        setClosing(false)
+        setError(tr('error.saveOnClose', { msg: errorText(lang, e) }))
+        return
+      }
       await win.destroy()
     })
     return () => {
       unlistenP.then((f) => f())
+    }
+  }, [tr, lang])
+
+  // Al pasar a segundo plano (Android puede cerrar la app sin avisar) o al
+  // dejar la ventana: lo pendiente se guarda ya, sin esperar al autoguardado.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flush()
+    }
+    const onBlur = () => void flush()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', onBlur)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onBlur)
+      window.removeEventListener('blur', onBlur)
     }
   }, [flush])
 
@@ -2250,6 +2303,7 @@ export function App() {
         onOpenNote={(p) => void selectNote(p)}
         onOpenTag={(tag) => openTag(tag)}
         onSaved={bumpSaved}
+        onSaveError={onSaveError}
         query={queryActions}
         onSetPropertyType={(key, type) => void setPropertyType(key, type)}
         callouts={callouts}
