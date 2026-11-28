@@ -53,6 +53,7 @@ import type { SyncController } from '../useSync'
 import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
 import { closeOutside, currentOpener, useOutsideClose } from './popover'
+import { blockDrag } from '../blockDrag'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
 
@@ -549,6 +550,16 @@ const SidebarView = memo(function SidebarView(props: Props) {
             setDropTarget(null)
           }}
           onDragOver={(e: React.DragEvent<HTMLDivElement>) => {
+            // bloques arrastrados desde el editor: entran en esta página
+            if (blockDrag.current) {
+              if (!node.path || !/\.md$/i.test(node.path) || node.path === blockDrag.current.from) return
+              e.preventDefault()
+              e.stopPropagation()
+              e.dataTransfer.dropEffect = 'move'
+              setDropEdge(null)
+              setDropTarget(id)
+              return
+            }
             if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
             e.preventDefault()
             e.stopPropagation()
@@ -572,6 +583,14 @@ const SidebarView = memo(function SidebarView(props: Props) {
             setDropEdge((d) => (d?.id === id ? null : d))
           }}
           onDrop={(e: React.DragEvent<HTMLDivElement>) => {
+            if (blockDrag.current) {
+              setDropTarget(null)
+              if (!node.path || !/\.md$/i.test(node.path) || node.path === blockDrag.current.from) return
+              e.preventDefault()
+              e.stopPropagation()
+              blockDrag.current.moveTo(node.path)
+              return
+            }
             const paths = draggedPaths(e)
             const edge = dropEdge?.id === id ? dropEdge.side : null
             setDropTarget(null)

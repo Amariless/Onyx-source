@@ -1246,7 +1246,12 @@ function WikiEmbedView({ node, selected, updateAttributes, editor, getPos }: Nod
     )
   }
   return (
-    <NodeViewWrapper as="span" className={`media wiki-embed ${selected ? 'is-selected' : ''}`}>
+    <NodeViewWrapper
+      as="span"
+      className={`media wiki-embed ${selected ? 'is-selected' : ''}`}
+      // destino al arrastrar bloques dentro de una página (blockDrag)
+      data-page={resolved && /\.md$/i.test(resolved) && resolved !== env.notePath ? resolved : undefined}
+    >
       {body}
     </NodeViewWrapper>
   )

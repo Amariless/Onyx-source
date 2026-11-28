@@ -162,6 +162,9 @@ export function localPaths(text: string): string[] {
  * El usuario nunca ve `#` ni `**`; esos "metadatos" solo afectan al render.
  * Al guardar se aplica diff mínimo: solo cambian en disco los bloques editados.
  */
+/** Último salto a un sitio de la página ya hecho (vale para toda la app) */
+const usedAnchor = { seq: 0 }
+
 export function NoteEditor(props: Props) {
   const { path, lang, reloadSeq, onStatus, files, registerFlush, onRenameTitle, onOpenLink, onAssetRenamed } = props
   const { onOpenNote, onOpenTag, registerInsert, onSaved, query, onSetPropertyType, callouts, registerAi } = props
@@ -770,9 +773,12 @@ export function NoteEditor(props: Props) {
     [editor, onSaved],
   )
 
-  // Abierta desde un enlace a un sitio concreto: la vista va ahí y lo resalta
+  // Abierta desde un enlace a un sitio concreto: la vista va ahí y lo resalta.
+  // Una sola vez: abrir luego la misma página (barra lateral, pestaña, Atrás)
+  // empieza arriba, con su título e icono a la vista.
   useEffect(() => {
-    if (!editor || !ready || !anchor) return
+    if (!editor || !ready || !anchor || anchor.seq === usedAnchor.seq) return
+    usedAnchor.seq = anchor.seq
     const pos = findAnchor(editor.state.doc, anchor.sub)
     if (pos === null) return
     const el = editor.view.nodeDOM(pos) as HTMLElement | null
@@ -1339,7 +1345,7 @@ export function NoteEditor(props: Props) {
             onUpload={onUploadIcon}
             onPick={(icon, stay) => {
               setPageIcon(icon)
-              if (!stay) setIconAnchor(null)
+              if (!stay || !icon) setIconAnchor(null)
             }}
             onClose={() => setIconAnchor(null)}
             tr={tr}

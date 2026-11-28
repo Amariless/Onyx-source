@@ -26,6 +26,24 @@
 }
 [data-platform='mobile'] {
   --onyx-row-h: 40px;
+  /* zona segura: lo que no tapan la barra de estado, la cámara ni la barra
+     de navegación (--safe-* lo pone main.tsx con las medidas de Android) */
+  --sa-top: max(var(--safe-top, 0px), env(safe-area-inset-top, 0px));
+  --sa-right: max(var(--safe-right, 0px), env(safe-area-inset-right, 0px));
+  --sa-bottom: max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --sa-left: max(var(--safe-left, 0px), env(safe-area-inset-left, 0px));
+}
+/* el fondo de la app sigue por debajo de las barras; el contenido, dentro */
+[data-platform='mobile'] #root {
+  padding: var(--sa-top) var(--sa-right) var(--sa-bottom) var(--sa-left);
+}
+[data-platform='mobile'] .app-frame.is-narrow .sidebar-slot {
+  padding: var(--sa-top) 0 var(--sa-bottom) var(--sa-left);
+  background: var(--onyx-sidebar-bg, var(--onyx-bg));
+}
+[data-platform='mobile'] .dialog-overlay,
+[data-platform='mobile'] .crash-screen {
+  padding: var(--sa-top) var(--sa-right) var(--sa-bottom) var(--sa-left);
 }
 
 .lucide {
@@ -605,6 +623,36 @@ body.is-resizing .sidebar-slot {
 .sb-foot-btn:hover {
   background: var(--onyx-hover);
   color: var(--onyx-text);
+}
+/* sincronización con texto: ocupa lo que dejan papelera y ajustes */
+.sb-sync-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sb-foot-btn.sb-sync {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 0 8px;
+}
+.sb-sync-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--onyx-text-dim);
+}
+.sb-sync .sb-foot-badge {
+  position: static;
+  margin-left: auto;
 }
 .sb-sync.is-off {
   color: var(--onyx-text-faint);
@@ -2861,6 +2909,35 @@ button.settings-callout-icon:hover {
   background: color-mix(in srgb, var(--onyx-accent) 16%, transparent);
   border-radius: 4px;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--onyx-accent) 16%, transparent);
+}
+/* bloques con su propia tarjeta (código, aviso, diagrama, medios…): el tinte
+   va por encima, si no la tarjeta lo tapa y apenas se ve que están elegidos */
+.onyx-page .react-renderer.is-block-selected,
+.onyx-page p.is-media-line.is-block-selected {
+  position: relative;
+  background: none;
+  box-shadow: none;
+}
+.onyx-page .react-renderer.is-block-selected::after,
+.onyx-page p.is-media-line.is-block-selected::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--onyx-accent) 16%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+/* dentro de una selección de bloques solo se ve ese tinte: nada de un segundo
+   marco (de otro color) por elemento seleccionado */
+.onyx-page .is-block-selected :is(.is-selected, .ProseMirror-selectednode),
+.onyx-page .is-block-selected:is(.is-selected, .ProseMirror-selectednode),
+.onyx-page .is-block-selected :is(.is-selected, .ProseMirror-selectednode) :is(img, iframe, video, .embed-card, .media-crop, .media-box > img, .pdf-view, .math-block-view) {
+  outline: none !important;
+}
+.onyx-page .is-block-selected .wikilink,
+.onyx-page .is-block-selected .tag {
+  box-shadow: none;
 }
 .onyx-page.ProseMirror-hideselection *::selection {
   background: transparent;
@@ -5624,4 +5701,13 @@ button.settings-callout-icon:hover {
 }
 .tab.is-drop {
   box-shadow: inset 2px 0 0 var(--onyx-accent);
+}
+
+/* soltar bloques dentro de una página: el enlace o la página incrustada se marca */
+.onyx-page .wikilink.is-block-drop,
+.onyx-page .wiki-embed.is-block-drop .transclusion {
+  outline: 2px solid var(--onyx-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--onyx-accent) 14%, transparent);
 }

@@ -254,8 +254,16 @@ test('icono de página: se elige y se guarda como en Iconize', async ({ page }) 
   await openNote(page, 'Otra nota')
   // sin icono propio se ve el de página; un clic abre el selector
   await page.locator('.page-icon.is-default').click()
+  await page.locator('.icon-picker input').fill('star')
+  await page.locator('.icon-cell').first().click()
+  // elegir no cierra el selector: se puede probar otro al momento
+  await expect(page.locator('.icon-picker')).toBeVisible()
+  await expect(page.locator('.page-icon .lucide-star')).toBeVisible()
   await page.locator('.icon-picker input').fill('rocket')
   await page.locator('.icon-cell').first().click()
+  await expect(page.locator('.icon-picker')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.icon-picker')).toHaveCount(0)
   await expect(page.locator('.page-icon svg')).toBeVisible()
   await expect(page.locator('.tree-row', { hasText: 'Otra nota' }).locator('.lucide-rocket')).toBeVisible()
   await expect
@@ -940,4 +948,90 @@ test('una vista que falla deja la barra lateral y se puede volver a Inicio', asy
   // y otra página se abre con normalidad
   await sidebarItem(page, 'Otra nota').click()
   await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+})
+
+test('la vista previa de un enlace sigue al enlace al hacer scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await openNote(page, 'obsidian-completa')
+  const link = page.locator('.ProseMirror .wikilink[data-preview]').first()
+  await link.scrollIntoViewIfNeeded()
+  await link.hover()
+  const preview = page.locator('.link-preview')
+  await expect(preview).toBeVisible()
+  const before = (await preview.boundingBox())!.y
+  const linkBefore = (await link.boundingBox())!.y
+  // el contenedor con scroll de la página
+  await page.evaluate(() => {
+    let el = document.querySelector('.ProseMirror')?.parentElement ?? null
+    while (el && !(el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement
+    el?.scrollBy(0, 40)
+  })
+  const linkAfter = (await link.boundingBox())!.y
+  expect(linkAfter).toBeLessThan(linkBefore)
+  if (linkAfter >= 0) {
+    await expect.poll(async () => Math.round((await preview.boundingBox())?.y ?? -999)).toBe(Math.round(before - (linkBefore - linkAfter)))
+  } else {
+    await expect(preview).toBeHidden()
+  }
+})
+
+test('abrir de nuevo una página a la que se saltó por un enlace a su sección empieza arriba', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await openNote(page, 'Enlaza a portada')
+  const scrollTop = () => page.evaluate(() => document.querySelector('.editor-content')?.scrollTop ?? -1)
+  const link = page.locator('.ProseMirror .wikilink', { hasText: 'Final' })
+  const box = (await link.boundingBox())!
+  await link.click({ position: { x: box.width - 10, y: box.height / 2 } })
+  await expect(page.locator('.note-title-input')).toHaveValue('Con portada')
+  await expect.poll(scrollTop).toBeGreaterThan(100)
+  // otra vez desde la barra lateral: arriba, con el título y el icono a la vista
+  await sidebarItem(page, 'Otra nota').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await sidebarItem(page, 'Con portada').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Con portada')
+  await page.waitForTimeout(600)
+  expect(await scrollTop()).toBe(0)
+  await expect(page.locator('.note-title-input')).toBeInViewport()
+})
+
+test('arrastrar un bloque a una página (barra lateral o enlace) lo mueve al final de esa página', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  const files = () => page.evaluate(() => Object.fromEntries((window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles))
+  // Playwright no maneja el arrastre nativo desde el asa: eventos de arrastre a mano
+  const dragBlock = async (block: string, target: string) => {
+    await page.locator(block).first().hover({ position: { x: 10, y: 5 } })
+    await expect(page.locator('.block-handle-grip')).toBeVisible()
+    return page.evaluate(
+      async ({ target }) => {
+        const dt = new DataTransfer()
+        const grip = document.querySelector('.block-handle-grip')!
+        const to = document.querySelector(target)!
+        grip.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }))
+        const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })
+        to.dispatchEvent(over)
+        await new Promise((r) => setTimeout(r, 50))
+        const lit = (to.closest('.tree-row') ?? to).className
+        to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
+        grip.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
+        return { accepted: over.defaultPrevented, lit }
+      },
+      { target },
+    )
+  }
+  // a una página de la barra lateral (que se marca al pasar por encima)
+  const toRow = await dragBlock('.ProseMirror > p:has-text("Una frase clave")', '.tree-row[data-node="Panel.md"]')
+  expect(toRow.accepted).toBe(true)
+  expect(toRow.lit).toContain('is-drop')
+  await expect(page.locator('.ProseMirror > p', { hasText: 'Una frase clave' })).toHaveCount(0)
+  await expect.poll(async () => (await files())['Panel.md']).toMatch(/Una frase clave para citar\. \^clave\s*$/)
+  // sobre un enlace del documento a otra página
+  const toLink = await dragBlock('.ProseMirror > h1', '.ProseMirror .wikilink[data-preview="obsidian-completa.md"]')
+  expect(toLink.accepted).toBe(true)
+  expect(toLink.lit).toContain('is-block-drop')
+  await expect(page.locator('.ProseMirror > h1')).toHaveCount(0)
+  await expect.poll(async () => (await files())['obsidian-completa.md']).toMatch(/# Otra nota\s*$/)
+  await expect(page.locator('.ProseMirror')).toContainText('Enlazada desde')
+  // un bloque no se suelta en un enlace que va dentro de él mismo
+  const self = await dragBlock('.ProseMirror > p:has-text("Enlazada desde")', '.ProseMirror .wikilink[data-preview="obsidian-completa.md"]')
+  expect(self.lit).not.toContain('is-block-drop')
 })

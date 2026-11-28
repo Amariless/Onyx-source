@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronsUpDown, FolderOpen, GitBranch, Plus, Trash2, X } from 'lucide-react'
+import { Check, ChevronsUpDown, FolderOpen, GitBranch, LayoutGrid, Plus, Trash2, X } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
 import { PageGlyph } from '../icons'
@@ -130,6 +130,9 @@ export function ProjectSwitcher({
             )
           })}
           <div className="context-sep" />
+          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onCloseProject)}>
+            <LayoutGrid size={15} /> {tr('project.all')}
+          </button>
           <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onNew)}>
             <Plus size={15} /> {tr('project.new')}
           </button>

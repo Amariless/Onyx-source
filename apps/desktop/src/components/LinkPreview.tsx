@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { noteName, noteSection } from '@onyx/format'
 import { useEditorEnv } from '../editorEnv'
 import { PageGlyph } from '../icons'
@@ -7,8 +7,8 @@ import { EmbeddedNote } from './Transclusion'
 interface Target {
   path: string
   section: string
-  /** Rectángulo del enlace (pantalla) */
-  rect: DOMRect
+  /** El enlace: la ventanita lo sigue si la página se mueve (scroll, edición) */
+  el: HTMLElement
 }
 
 const SHOW_MS = 450
@@ -51,7 +51,7 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
       window.clearTimeout(showTimer.current)
       showTimer.current = window.setTimeout(() => {
         shown.current = keyOf(link)
-        setTarget({ path: link.dataset.preview!, section: link.dataset.section ?? '', rect: link.getBoundingClientRect() })
+        setTarget({ path: link.dataset.preview!, section: link.dataset.section ?? '', el: link })
       }, SHOW_MS)
     }
     const out = (e: MouseEvent) => {
@@ -78,6 +78,39 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
     }
   }, [wrapRef])
 
+  // Sigue al enlace: al hacer scroll (o moverse el renglón al editar) la
+  // ventanita se recoloca; si el enlace sale de la vista o desaparece, se cierra
+  const [rect, setRect] = useState<DOMRect | null>(null)
+  const el = target?.el
+  // antes de pintar: nunca se ve un instante en el sitio del enlace anterior
+  useLayoutEffect(() => {
+    if (!el) return
+    let frame = 0
+    const place = () => {
+      frame = 0
+      if (!el.isConnected) return hide()
+      const r = el.getBoundingClientRect()
+      if (r.bottom < 0 || r.top > window.innerHeight || (r.width === 0 && r.height === 0)) return hide()
+      setRect((prev) => (prev && prev.top === r.top && prev.left === r.left && prev.bottom === r.bottom ? prev : r))
+    }
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(place)
+    }
+    place()
+    window.addEventListener('scroll', later, true)
+    window.addEventListener('resize', later)
+    // el texto alrededor cambia (se escribe encima): el enlace puede moverse
+    const obs = new MutationObserver(later)
+    const host = el.closest('.ProseMirror') ?? el.parentElement
+    if (host) obs.observe(host, { childList: true, subtree: true, characterData: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', later, true)
+      window.removeEventListener('resize', later)
+      obs.disconnect()
+    }
+  }, [el])
+
   const path = target?.path
   useEffect(() => {
     if (!path) return
@@ -92,13 +125,13 @@ export function LinkHoverPreview({ wrapRef }: { wrapRef: RefObject<HTMLElement |
     }
   }, [path])
 
-  if (!target) return null
+  if (!target || !rect) return null
   const md = body === null ? null : (noteSection(body, target.section) ?? body)
   const width = 420
-  const below = target.rect.bottom + 8 + 320 < window.innerHeight
+  const below = rect.bottom + 8 + 320 < window.innerHeight
   const style = {
-    left: Math.max(8, Math.min(target.rect.left, window.innerWidth - width - 8)),
-    ...(below ? { top: target.rect.bottom + 6 } : { bottom: window.innerHeight - target.rect.top + 6 }),
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+    ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }),
     width,
   }
   return (

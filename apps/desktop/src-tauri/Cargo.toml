@@ -6,7 +6,9 @@ description = "Onyx — app de notas local-first (escritorio)"
 
 [lib]
 name = "onyx_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# cdylib: la .so de Android · rlib: el binario de escritorio. Sin "staticlib"
+# (solo lo usa iOS, que no se compila): eran ~400 MB de más en cada target/
+crate-type = ["cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

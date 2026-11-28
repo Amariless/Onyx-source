@@ -114,6 +114,26 @@ export function loadPack(id: PackId): Promise<LoadedPack> {
   return p
 }
 
+/**
+ * Precarga, con la app ociosa, lo que pide el selector de iconos (menos las
+ * marcas): así abrirlo no congela la ventana un instante mientras se leen
+ * varios megas de iconos.
+ */
+export function preloadIconPicker(): void {
+  const idle = (fn: () => void) =>
+    'requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 8000 }) : setTimeout(fn, 3000)
+  setTimeout(
+    () =>
+      idle(() => {
+        void loadIconSet()
+          .then(() => loadPack('tabler'))
+          .then(() => loadPack('phosphor'))
+          .catch(() => {})
+      }),
+    4000,
+  )
+}
+
 export function usePack(id: PackId | null): LoadedPack | null {
   const [pack, setPack] = useState<LoadedPack | null>(id ? (packs.get(id) ?? null) : null)
   useEffect(() => {

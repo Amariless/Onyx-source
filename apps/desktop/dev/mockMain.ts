@@ -24,6 +24,12 @@ const files = new Map<string, string>()
 for (const [p, content] of Object.entries(fixtures)) files.set(p.split('/').pop()!, content)
 files.set('Otra nota.md', '# Otra nota\n\nEnlazada desde [[obsidian-completa]]. Hablando del Proyecto Onyx sin enlazarlo.\n\nUna frase clave para citar. ^clave\n')
 files.set('Carpeta/Sub nota.md', 'Una subnota.\n')
+// una página con icono y portada (la cabecera más alta)
+files.set(
+  'Con portada.md',
+  '---\nicon: "🚀"\nbanner: gradient:aurora\n---\n# Con portada\n\n' + Array.from({ length: 40 }, (_, i) => `Párrafo ${i + 1} de una página larga con portada.`).join('\n\n') + '\n\n## Final\n\nEl final.\n',
+)
+files.set('Enlaza a portada.md', 'Ir al [[Con portada#Final]].\n')
 // ?bulk=5000: un proyecto grande, para ver cómo aguanta la interfaz
 const bulk = Number(new URLSearchParams(location.search).get('bulk') ?? 0)
 for (let i = 0; i < bulk; i++) {

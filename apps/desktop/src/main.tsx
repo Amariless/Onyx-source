@@ -4,11 +4,45 @@ import { LucideProvider } from 'lucide-react'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { logError } from './api'
+import { preloadIconPicker } from './icons'
 import './styles.css'
 import './shell.css'
 
 // Móvil (Android/iOS): sin botones de ventana y con objetivos táctiles grandes
 document.documentElement.dataset.platform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile' : 'desktop'
+
+// Android dibuja de borde a borde: zonas de la barra de estado, la cámara y
+// la barra de navegación (las mide MainActivity.kt) → --safe-top… en CSS.
+// Los iconos de esas barras, claros u oscuros según el tema de la app.
+{
+  const bridge = (window as { OnyxAndroid?: { insets(): string; setLightBars(light: boolean): void } }).OnyxAndroid
+  if (bridge) {
+    const apply = (z: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>) => {
+      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+        document.documentElement.style.setProperty(`--safe-${side}`, `${Math.round(z[side] ?? 0)}px`)
+      }
+    }
+    const read = () => {
+      try {
+        apply(JSON.parse(bridge.insets()))
+      } catch {
+        // sin medidas: se queda con env(safe-area-inset-*)
+      }
+    }
+    read()
+    window.addEventListener('onyx-insets', (e) => apply((e as CustomEvent).detail ?? {}))
+    window.addEventListener('resize', read)
+    const bars = () => {
+      try {
+        bridge.setLightBars(document.documentElement.dataset.theme === 'light')
+      } catch {
+        // versión antigua del puente
+      }
+    }
+    bars()
+    new MutationObserver(bars).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  }
+}
 
 // Onyx usa sus propios menús contextuales: el nativo del webview nunca aparece.
 document.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -18,7 +52,9 @@ window.addEventListener('error', (e) => logError('error', e.error ?? e.message))
 window.addEventListener('unhandledrejection', (e) => logError('promesa rechazada', e.reason))
 
 // webview demasiado antiguo: `public/compat.js` ya lo explica en pantalla
-if (!(window as { __onyxTooOld?: boolean }).__onyxTooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
+const tooOld = !!(window as { __onyxTooOld?: boolean }).__onyxTooOld
+if (!tooOld) preloadIconPicker()
+if (!tooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* iconos de Lucide (ISC): trazo fino y tamaño de la interfaz */}
     <LucideProvider size={16} strokeWidth={1.75}>

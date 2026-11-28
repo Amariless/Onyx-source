@@ -1,4 +1,4 @@
-import { AlertTriangle, CloudCheck, CloudDownload, CloudOff, CloudUpload, RefreshCw, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CloudCheck, CloudDownload, CloudOff, CloudUpload, RefreshCw, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import type { SyncController } from '../useSync'
 
@@ -64,20 +64,31 @@ export function SyncRow({ sync, onOpen, tr }: Props) {
     cls = 'is-ok'
   }
   const title = [label, st.remote, sync.error, st.enabled && st.remote ? tr('sync.chipHint') : null].filter(Boolean).join('\n')
+  const configured = st.enabled && !!st.remote
+  // con texto: un icono solo no decía que ahí se sube el proyecto a GitHub
   return (
-    <button
-      type="button"
-      className={`sb-foot-btn sb-sync ${cls}`}
-      onClick={onClick}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        onOpen()
-      }}
-      title={title}
-      aria-label={label}
-    >
-      <Icon size={17} className={sync.busy ? 'spin' : undefined} />
-      {badge ? <span className="sb-foot-badge">{badge > 99 ? '99+' : badge}</span> : null}
-    </button>
+    <div className="sb-sync-row">
+      <button
+        type="button"
+        className={`sb-foot-btn sb-sync ${cls}`}
+        onClick={onClick}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          onOpen()
+        }}
+        title={title}
+        aria-label={label}
+      >
+        <Icon size={17} className={sync.busy ? 'spin' : undefined} />
+        <span className="sb-sync-label">{label}</span>
+        {badge ? <span className="sb-foot-badge">{badge > 99 ? '99+' : badge}</span> : null}
+      </button>
+      {configured ? (
+        // el panel (repositorio, rama, desconectar…), también sin clic derecho (móvil)
+        <button type="button" className="sb-foot-btn" onClick={onOpen} title={tr('sync.title')} aria-label={tr('sync.title')}>
+          <SlidersHorizontal size={15} />
+        </button>
+      ) : null}
+    </div>
   )
 }

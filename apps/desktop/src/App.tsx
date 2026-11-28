@@ -138,6 +138,8 @@ interface Tab {
 }
 
 let locSeq = 0
+/** Saltos a un sitio de una página: cada uno con su número, nunca repetido */
+let anchorSeq = 0
 const newLoc = (l: Omit<Loc, 'id'>): Loc => ({ ...l, id: ++locSeq })
 
 function readJson<T>(key: string, fallback: T): T {
@@ -940,7 +942,7 @@ export function App() {
       const from = selectedRef.current ?? ''
       // `[[#^id]]`: un sitio de la propia nota
       if (!file) {
-        if (from && sub.trim()) setAnchor((a) => ({ path: from, sub, seq: (a?.seq ?? 0) + 1 }))
+        if (from && sub.trim()) setAnchor({ path: from, sub, seq: ++anchorSeq })
         return
       }
       const found = resolveWiki(from, file, files)
@@ -948,7 +950,7 @@ export function App() {
         if (/\.(md|base|pdf)$/i.test(found)) {
           if (newTab && found !== from) openInTab(found)
           else await selectNote(found)
-          if (sub.trim() && /\.md$/i.test(found)) setAnchor((a) => ({ path: found, sub, seq: (a?.seq ?? 0) + 1 }))
+          if (sub.trim() && /\.md$/i.test(found)) setAnchor({ path: found, sub, seq: ++anchorSeq })
         } else {
           // un .docx, .zip…: con su programa
           void api.openVaultFile(found).catch(showError)
@@ -2668,7 +2670,8 @@ export function App() {
             if (t.kind === 'page') void setIconOf(t.path, icon)
             else if (t.kind === 'folder') setFolderIcon(t.path, icon)
             else void saveProject({ icon })
-            if (!stay) setIconPick(null)
+            // elegir un icono deja el selector abierto (para probar otros); quitarlo lo cierra
+            if (!stay || !icon) setIconPick(null)
           }}
           onClose={() => setIconPick(null)}
           customIcons={files.filter((f) => f.startsWith('_onyx/icons/'))}

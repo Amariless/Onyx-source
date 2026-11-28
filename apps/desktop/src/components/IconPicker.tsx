@@ -67,7 +67,7 @@ const isBrand = (pack: PackId, name: string) =>
 interface Props {
   anchor: DOMRect
   current: PageIconData | null
-  /** `stay`: solo cambió el color, el selector sigue abierto */
+  /** `stay`: el selector sigue abierto (se cambió el color o se eligió un icono; quitarlo lo cierra) */
   onPick: (icon: PageIconData | null, stay?: boolean) => void
   onClose: () => void
   /** Iconos propios del proyecto (`_onyx/icons/…`); sin ellos, no hay pestaña de imágenes */
@@ -138,10 +138,12 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
   useEffect(() => {
     if (lucideOnly) return
     for (const p of PACKS) {
+      // las marcas pesan casi 5 MB: solo si se abre su pestaña
+      if (p.id === 'simple' && tab !== 'brands') continue
       if (!loaded[p.id]) void loadPack(p.id).then((pack) => setLoaded((prev) => ({ ...prev, [p.id]: pack })))
     }
     if (!tagsReady) void loadLucideTags().then(() => setTagsReady(true))
-  }, [loaded, tagsReady, lucideOnly])
+  }, [loaded, tagsReady, lucideOnly, tab])
 
   const q = query.trim()
   /** Todos los iconos de la pestaña, ya filtrados y ordenados (sin dibujar). */
@@ -209,7 +211,7 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
     setBusy(true)
     try {
       const path = onUpload ? await onUpload(file) : null
-      if (path) onPick({ icon: path, color: null })
+      if (path) onPick({ icon: path, color: null }, true)
     } finally {
       setBusy(false)
     }
@@ -285,7 +287,7 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
               items={items}
               color={color}
               currentKey={currentKey}
-              onPick={(it) => onPick({ icon: it.value, color: color || null })}
+              onPick={(it) => onPick({ icon: it.value, color: color || null }, true)}
             />
           ) : null}
         </>
@@ -314,7 +316,7 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
                 type="button"
                 className={`icon-cell ${current?.icon === path ? 'is-active' : ''}`}
                 title={path.split('/').pop()}
-                onClick={() => onPick({ icon: path, color: color || null })}
+                onClick={() => onPick({ icon: path, color: color || null }, true)}
               >
                 <PageGlyph icon={{ icon: path, color: color || null }} size={22} />
               </button>

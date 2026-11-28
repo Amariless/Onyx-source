@@ -5,6 +5,7 @@ import { GripVertical, MessageCirclePlus, Plus } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 import { BLOCK_MENU_EVENT, blockAt, BlockSelection, selectBlocks, selectedBlocks, type BlockRef } from '../blocks'
 import { commentThreads } from '../blockLinks'
+import { blockDrag, blockDropTarget } from '../blockDrag'
 import { blockBox, blockRight } from '../pageLayout'
 import { BlockMenu } from './BlockMenu'
 
@@ -180,6 +181,8 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
   // `dragend`: el fin del arrastre se escucha en la ventana para que vuelva.
   useEffect(() => {
     const end = () => {
+      // después de que la página de destino (barra lateral) atienda el soltar
+      if (blockDrag.current) setTimeout(() => (blockDrag.current = null))
       if (!dragging.current) return
       dragging.current = false
       setHover(null)
@@ -193,6 +196,51 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
       window.removeEventListener('mouseup', end, true)
     }
   }, [])
+
+  // Soltar bloques sobre un enlace a una página o una página incrustada: pasan
+  // al final de esa página (en vez de colocarse junto al enlace)
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!wrap || !editor) return
+    let lit: HTMLElement | null = null
+    const light = (el: HTMLElement | null) => {
+      if (lit === el) return
+      lit?.classList.remove('is-block-drop')
+      lit = el
+      lit?.classList.add('is-block-drop')
+    }
+    const over = (e: DragEvent) => {
+      const t = blockDropTarget(e.target)
+      light(t?.el ?? null)
+      if (!t) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    }
+    const leave = (e: DragEvent) => {
+      if (lit && !lit.contains(e.relatedTarget as Node | null)) light(null)
+    }
+    const drop = (e: DragEvent) => {
+      const t = blockDropTarget(e.target)
+      light(null)
+      if (!t) return
+      e.preventDefault()
+      e.stopPropagation()
+      ;(editor.view as unknown as { dragging: unknown }).dragging = null
+      blockDrag.current?.moveTo(t.path)
+    }
+    const done = () => light(null)
+    wrap.addEventListener('dragover', over, true)
+    wrap.addEventListener('dragleave', leave, true)
+    wrap.addEventListener('drop', drop, true)
+    window.addEventListener('dragend', done, true)
+    return () => {
+      wrap.removeEventListener('dragover', over, true)
+      wrap.removeEventListener('dragleave', leave, true)
+      wrap.removeEventListener('drop', drop, true)
+      window.removeEventListener('dragend', done, true)
+    }
+  }, [editor, wrapRef])
 
   // clic fuera cierra el menú
   useEffect(() => {
@@ -337,6 +385,17 @@ export function BlockHandle({ editor, wrapRef, tr, notePath, pages = [], onMoveT
     ;(view as unknown as { dragging: unknown }).dragging = { slice: sel.content(), move: true, node: blocks.length > 1 ? undefined : sel }
     e.dataTransfer.effectAllowed = 'copyMove'
     e.dataTransfer.setData('text/plain', blocks.map((b) => b.node.textContent).join('\n'))
+    // también se pueden soltar dentro de otra página (barra lateral, enlaces)
+    if (notePath && onMoveTo) {
+      blockDrag.current = {
+        from: notePath,
+        inside: (el) => blocks.some((b) => (view.nodeDOM(b.pos) as Node | null)?.contains(el)),
+        moveTo: (target) => {
+          ;(view as unknown as { dragging: unknown }).dragging = null
+          onMoveTo(blocks, target)
+        },
+      }
+    }
     const el = view.nodeDOM(blocks[0].pos) as HTMLElement | null
     if (el) e.dataTransfer.setDragImage(el, 0, 0)
   }
