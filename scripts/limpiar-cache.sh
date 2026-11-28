@@ -24,6 +24,13 @@ size_gb() { du -s --block-size=1G "$1" 2>/dev/null | cut -f1; }
 
 before="$(size_gb "$ROOT/target" || echo 0)"
 
+# otra compilación en marcha (p. ej. el APK a la vez que el escritorio): no
+# se toca nada, o le borraríamos lo que está usando
+if pgrep -x cargo >/dev/null 2>&1 || pgrep -x rustc >/dev/null 2>&1; then
+  echo "Hay otra compilación de Rust en marcha: la limpieza de caché se salta esta vez"
+  exit 0
+fi
+
 if [ -d "$DEBUG/incremental" ]; then
   find "$DEBUG/incremental" -mindepth 1 -maxdepth 1 -type d -mtime +3 -exec rm -rf {} +
 fi
