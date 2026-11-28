@@ -132,6 +132,24 @@ prohibidos y reservados, índice dañado al abrir, NVIDIA + Wayland, AppImage
 sin `libfuse2`, WebView2 (el instalador lo descarga si falta), tiempos
 límite de las peticiones HTTP, sin consolas en Windows.
 
+## Pulido de uso (2026-11-27)
+
+- Android 15+ dibuja de borde a borde: `MainActivity.kt` mide barras y
+  cámara y las pasa a la página (`OnyxAndroid.insets()`, evento
+  `onyx-insets` → `--safe-*`). Icono adaptable con degradado.
+- «Todos los proyectos» en el selector de proyecto (salir de uno en el móvil);
+  la sincronización muestra su nombre y un acceso a sus ajustes.
+- Vista previa de enlaces pegada al enlace al hacer scroll; el salto a una
+  sección se consume una vez (abrir la página de nuevo empieza arriba).
+- Selección de bloques con un solo tinte, también sobre tarjetas y medios.
+- Arrastrar bloques (asa ⋮⋮) a una página de la barra lateral, a un enlace
+  o a una página incrustada los mueve al final de esa página (`blockDrag.ts`).
+- Selector de iconos: no se cierra al elegir; las marcas (≈5 MB) solo en su
+  pestaña; el resto se precarga con la app ociosa.
+- `target/`: sin `staticlib` (solo iOS) y `limpiar-cache.sh` borra
+  compilaciones superadas (11 GB → 6 GB).
+- Pendiente de comprobar en un teléfono real: márgenes, icono y Atrás.
+
 ## Después de la 1.0
 
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
