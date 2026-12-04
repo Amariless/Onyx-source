@@ -236,17 +236,18 @@ test('/página crea una subpágina, deja su enlace y la abre', async ({ page }) 
 test('Supr borra la página elegida en la barra lateral, y solo ahí', async ({ page }) => {
   await page.goto('/dev/mock.html')
   await sidebarItem(page, 'estilos-raros').click()
-  await page.keyboard.press('Delete')
-  await expect(page.locator('.confirm-dialog')).toContainText('estilos-raros')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.confirm-dialog')).toBeHidden()
   // con el foco en el texto, Supr edita (no borra la página)
   await page.locator('.ProseMirror p').first().click()
   await page.keyboard.press('Delete')
+  await expect(sidebarItem(page, 'estilos-raros')).toHaveCount(1)
+  // con subpáginas pregunta; sin ellas, a la papelera (se puede deshacer)
+  await sidebarItem(page, 'Proyecto Onyx').click()
+  await page.keyboard.press('Delete')
+  await expect(page.locator('.confirm-dialog')).toContainText('Proyecto Onyx')
+  await page.keyboard.press('Escape')
   await expect(page.locator('.confirm-dialog')).toBeHidden()
   await sidebarItem(page, 'estilos-raros').click()
   await page.keyboard.press('Delete')
-  await page.keyboard.press('Enter')
   await expect(sidebarItem(page, 'estilos-raros')).toHaveCount(0)
 })
 
@@ -357,8 +358,8 @@ test('el botón de proyectos vuelve a la lista y borrar un proyecto pide su nomb
   const card = page.locator('.project-card', { hasText: 'Trabajo' })
   await card.hover()
   await card.locator('.project-card-more').click()
-  await page.getByRole('menuitem', { name: 'Eliminar proyecto…' }).click()
-  const confirm = page.getByRole('button', { name: 'Eliminar proyecto', exact: true })
+  await page.getByRole('menuitem', { name: 'Borrar proyecto…' }).click()
+  const confirm = page.getByRole('button', { name: 'Borrar proyecto', exact: true })
   await expect(confirm).toBeDisabled()
   await page.locator('.confirm-type input').fill('Trabajo')
   await expect(confirm).toBeEnabled()
@@ -1076,4 +1077,44 @@ test('Esc cierra los diálogos y los atajos no actúan por debajo', async ({ pag
   await expect(page.locator('.dialog-overlay')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(page.locator('.dialog-overlay')).toHaveCount(0)
+})
+
+for (const [os, steps] of [
+  ['Windows NT 10.0; Win64; x64', ['plugin:updater|install']],
+  ['X11; Linux x86_64', ['plugin:updater|install', 'plugin:process|restart']],
+] as const) {
+  test(`al abrir, una versión nueva sale en una ventana y se instala desde ahí (${os.slice(0, 3)})`, async ({ browser }) => {
+    const page = await (await browser.newContext({ userAgent: `Mozilla/5.0 (${os}) Chrome/140`, colorScheme: 'dark' })).newPage()
+    await page.goto('http://localhost:5174/dev/mock.html?update=9.9.9')
+    const box = page.locator('.update-dialog')
+    await expect(box).toContainText('Onyx 9.9.9')
+    await page.screenshot({ path: 'test-results/update-desktop.png' })
+    await box.getByRole('button', { name: /Más tarde|Later/ }).click()
+    await expect(box).toHaveCount(0)
+    await page.reload()
+    await box.locator('.btn-primary').click()
+    await expect(box.locator('progress')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(steps)
+  })
+}
+
+test('en Android la descarga Onyx y abre el instalador del sistema', async ({ browser }) => {
+  const page = await (
+    await browser.newContext({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile', viewport: { width: 390, height: 800 } })
+  ).newPage()
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    Object.assign(window, {
+      __onyxUpdate: calls,
+      OnyxAndroid: { insets: () => '{"top":0,"right":0,"bottom":0,"left":0}', setLightBars() {}, installUpdate: () => calls.push('instalador') },
+    })
+  })
+  await page.goto('http://localhost:5174/dev/mock.html?update=9.9.9')
+  const box = page.locator('.update-dialog')
+  await expect(box).toContainText('Tareas más claras')
+  await expect(box).not.toContainText('Descargas')
+  await page.screenshot({ path: 'test-results/update-mobile.png' })
+  await box.locator('.btn-primary').click()
+  await expect(box).toContainText('Android')
+  expect(await page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(['download_update', 'instalador'])
 })

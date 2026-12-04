@@ -3,8 +3,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 
 import { api, type ReleaseInfo } from './api'
-
-export type { Update }
+import { isMobile } from './platform'
 
 /** ¿`a` es una versión más nueva que `b`? (semver sencillo: 0.2.10 > 0.2.9) */
 export function newerThan(a: string, b: string): boolean {
@@ -16,22 +15,39 @@ export function newerThan(a: string, b: string): boolean {
   return false
 }
 
-/**
- * Compara la versión instalada con la última publicada en el repositorio de
- * builds de GitHub. Sirve donde no hay actualizador integrado (Android) y de
- * respaldo en el escritorio. `null` si estás al día.
- */
-export async function findRelease(): Promise<ReleaseInfo | null> {
-  const [latest, mine] = await Promise.all([api.latestRelease(), appVersion()])
-  return latest.version && newerThan(latest.version, mine) ? latest : null
+/** Una versión nueva y cómo se instala en este aparato. */
+export interface NewVersion {
+  version: string
+  notes: string
+  /** Escritorio: actualizador firmado */
+  update?: Update
+  /** Android, o un escritorio que no puede actualizarse solo: la publicada en GitHub */
+  release?: ReleaseInfo
 }
 
-/**
- * Busca una versión nueva (firmada) en el canal de publicación. `null` si
- * estás al día; lanza si la build no tiene canal (compilaciones locales).
- */
-export async function findUpdate(): Promise<Update | null> {
-  return check({ timeout: 15_000 })
+interface AndroidBridge {
+  installUpdate?(): boolean
+}
+const android = () => (window as { OnyxAndroid?: AndroidBridge }).OnyxAndroid
+
+/** ¿Onyx puede instalarla sin salir de la app? Si no, se abre la página de descarga. */
+export const canInstall = (v: NewVersion) => !!v.update || (!!v.release?.download && !!android()?.installUpdate)
+
+/** Lo que va debajo de las novedades en la página de GitHub no pinta nada en el aviso. */
+const onlyNews = (notes: string) => notes.split('**Descargas**')[0].trim()
+
+/** Busca una versión más nueva que la instalada. `null` si estás al día. */
+export async function findNewVersion(): Promise<NewVersion | null> {
+  if (!isMobile()) {
+    try {
+      const update = await check({ timeout: 15_000 })
+      return update && { version: update.version, notes: onlyNews(update.body ?? ''), update }
+    } catch {
+      // build sin actualizador: al menos se avisa
+    }
+  }
+  const [release, mine] = await Promise.all([api.latestRelease(), appVersion()])
+  return release.version && newerThan(release.version, mine) ? { version: release.version, notes: onlyNews(release.notes), release } : null
 }
 
 /** Windows solo puede sustituir Onyx con la app cerrada. */
@@ -39,9 +55,17 @@ const installsOnClose = () => /Windows/.test(navigator.userAgent)
 
 /** Descargada y lista: se aplica al reiniciar (o, en Windows, al cerrar Onyx). */
 let pending: Update | null = null
+/** Android: versión ya descargada (si se cancela el instalador, no se baja otra vez) */
+let apk = ''
 
 /** Descarga la versión nueva y la deja lista. `onProgress` recibe 0..1 (o null si no se sabe). */
-export async function prepareUpdate(update: Update, onProgress: (p: number | null) => void = () => {}): Promise<void> {
+export async function prepareUpdate(v: NewVersion, onProgress: (p: number | null) => void = () => {}): Promise<void> {
+  const { update } = v
+  if (!update) {
+    if (apk !== v.version) await api.downloadUpdate(onProgress)
+    apk = v.version
+    return
+  }
   if (pending === update) return
   let total = 0
   let done = 0
@@ -57,8 +81,12 @@ export async function prepareUpdate(update: Update, onProgress: (p: number | nul
   pending = update
 }
 
-/** Reinicia con la versión ya preparada. */
-export async function restartUpdated(): Promise<void> {
+/** Aplica la versión ya preparada: reinicia Onyx o, en Android, abre el instalador del sistema. */
+export async function applyUpdate(): Promise<void> {
+  if (apk) {
+    android()?.installUpdate?.()
+    return
+  }
   if (pending && installsOnClose()) await pending.install()
   else await relaunch()
 }

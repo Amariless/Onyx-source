@@ -421,7 +421,7 @@ function Cell({ id, value, row, q }: { id: string; value: Value; row: BaseRow; q
       onClick={() => editable && setEditing(true)}
       title={inlineOnly ? q.tr('base.inlineField') : undefined}
     >
-      <ValueView value={value} lang={q.lang} onOpen={q.openNote} />
+      <PropValue id={id} value={value} q={q} />
     </td>
   )
 }
@@ -437,22 +437,51 @@ function imageUrl(v: Value): string | null {
   return null
 }
 
+/** Propiedades que son un estado: su valor se ve como etiqueta de color. */
+const STATUS = /^(note\.)?(estado|status|state|fase|stage|etapa|prioridad|priority)$/i
+const TONES: [RegExp, string][] = [
+  [/^(hecho|hecha|terminad|completad|le[ií]d|publicad|done|finished|complete|read$|published)/i, 'green'],
+  [/^(en curso|en progreso|haciendo|leyendo|doing|in progress|reading|media|medium)/i, 'blue'],
+  [/^(bloquead|cancelad|abandonad|blocked|cancel|dropped|urgente|urgent|alta$|high$)/i, 'danger'],
+]
+
+function PropValue({ id, value, q }: { id: string; value: Value; q: QueryActions }) {
+  if (typeof value === 'string' && value && STATUS.test(id)) {
+    const tone = TONES.find(([re]) => re.test(value.trim()))?.[1] ?? 'text-dim'
+    return (
+      <span className="base-status" style={{ '--tone': `var(--onyx-${tone})` } as React.CSSProperties}>
+        {value}
+      </span>
+    )
+  }
+  return <ValueView value={value} lang={q.lang} onOpen={q.openNote} />
+}
+
 function Cards({ result, image, q }: { result: BaseResult; image?: string; q: QueryActions }) {
   const cols = result.columns.filter((c) => c.id !== 'file.name')
+  const coverOf = (r: BaseRow) => (image ? imageUrl(r.row.prop(image.replace(/^note\./, '')) ?? null) : null)
+  // sin ninguna portada, las tarjetas no reservan sitio para ella
+  const covers = result.groups.some((g) => g.rows.some((r) => coverOf(r)))
   return (
     <div className="base-cards">
       {result.groups.flatMap((g) =>
         g.rows.map((r) => {
-          const cover = image ? imageUrl(r.row.prop(image.replace(/^note\./, '')) ?? null) : null
+          const cover = coverOf(r)
           return (
             <button key={r.path} type="button" className="base-card" onClick={() => q.openNote(r.path)}>
-              {cover ? <img className="base-card-cover" src={cover} alt="" draggable={false} /> : <div className="base-card-cover is-empty" />}
+              {cover ? (
+                <img className="base-card-cover" src={cover} alt="" draggable={false} />
+              ) : covers ? (
+                <span className="base-card-cover is-empty">
+                  <FileText size={28} strokeWidth={1.5} />
+                </span>
+              ) : null}
               <span className="base-card-title">{r.path.split('/').pop()!.replace(/\.md$/i, '')}</span>
               {cols.map((c) => {
                 const v = r.values[result.columns.indexOf(c)]
                 return v === null || v === '' ? null : (
                   <span key={c.id} className="base-card-prop">
-                    <ValueView value={v} lang={q.lang} onOpen={q.openNote} />
+                    <PropValue id={c.id} value={v} q={q} />
                   </span>
                 )
               })}

@@ -6,9 +6,9 @@
 //! a la vez (imposible un deadlock). Todos los comandos son async y el trabajo
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
+mod ai;
 #[cfg(target_os = "linux")]
 mod cli;
-mod ai;
 mod covers;
 mod export;
 mod link_preview;
@@ -991,10 +991,15 @@ async fn page_icons(state: State<'_, AppState>) -> CmdResult<Vec<PageIcon>> {
         Ok(records
             .into_iter()
             .filter_map(|n| {
-                let icon = n.frontmatter.get("icon")?.as_str()?.trim().to_string();
-                if icon.is_empty() {
-                    return None;
-                }
+                let own = n.frontmatter.get("icon").and_then(|i| i.as_str());
+                let icon = match own.map(str::trim).filter(|i| !i.is_empty()) {
+                    Some(icon) => icon.to_string(),
+                    // un tablero se distingue de una página sin ponerle icono
+                    None => {
+                        n.frontmatter.get("kanban-plugin")?;
+                        "LiSquareKanban".to_string()
+                    }
+                };
                 let color = n
                     .frontmatter
                     .get("iconColor")
@@ -1948,6 +1953,8 @@ pub fn run() {
             media::clipboard_files,
             media::copy_text,
             media::latest_release,
+            #[cfg(target_os = "android")]
+            media::download_update,
             export::export_save,
             export::export_pdf,
             backlinks,

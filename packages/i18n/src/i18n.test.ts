@@ -19,7 +19,7 @@ describe('i18n', () => {
   })
 
   it('interpola variables', () => {
-    expect(t('es', 'status.notes', { count: 7 })).toBe('7 notas')
+    expect(t('es', 'status.notes', { count: 7 })).toBe('7 páginas')
     expect(t('en', 'error.generic', { msg: 'boom' })).toBe('Error: boom')
   })
 

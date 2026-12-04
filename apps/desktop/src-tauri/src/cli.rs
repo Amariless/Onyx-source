@@ -64,14 +64,21 @@ fn update(mut context: tauri::Context) -> anyhow::Result<()> {
                 |chunk, total| {
                     done += chunk;
                     if let Some(total) = total.filter(|t| *t > 0) {
-                        print!("\rDescargando Onyx {}… {} %", update.version, done as u64 * 100 / total);
+                        print!(
+                            "\rDescargando Onyx {}… {} %",
+                            update.version,
+                            done as u64 * 100 / total
+                        );
                         let _ = std::io::stdout().flush();
                     }
                 },
                 || println!("\nInstalando…"),
             )
             .await?;
-        println!("Listo: Onyx {}. Si lo tienes abierto, ciérralo y vuelve a abrirlo.", update.version);
+        println!(
+            "Listo: Onyx {}. Si lo tienes abierto, ciérralo y vuelve a abrirlo.",
+            update.version
+        );
         Ok(())
     })
 }

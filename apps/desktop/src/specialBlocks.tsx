@@ -258,6 +258,24 @@ export function DiagramBlockView({ node, editor, getPos, selected }: NodeViewPro
 
 let mermaidSeq = 0
 
+/** Los diagramas usan los colores del tema de Onyx. */
+function diagramColors(scheme: string) {
+  const css = getComputedStyle(document.documentElement)
+  const v = (name: string) => css.getPropertyValue(`--onyx-${name}`).trim()
+  return {
+    darkMode: scheme !== 'light',
+    background: v('bg'),
+    primaryColor: v('surface-2'),
+    primaryTextColor: v('text'),
+    primaryBorderColor: v('accent'),
+    secondaryColor: v('surface'),
+    tertiaryColor: v('surface'),
+    lineColor: v('text-dim'),
+    textColor: v('text'),
+    edgeLabelBackground: v('surface'),
+  }
+}
+
 function MermaidDiagram({ code }: { code: string }): JSX.Element {
   const { tr } = useEditorEnv()
   const mermaid = useLib(mermaidLib)
@@ -277,7 +295,8 @@ function MermaidDiagram({ code }: { code: string }): JSX.Element {
       startOnLoad: false,
       securityLevel: 'strict',
       suppressErrorRendering: true,
-      theme: scheme === 'light' ? 'default' : 'dark',
+      theme: 'base',
+      themeVariables: diagramColors(scheme),
       fontFamily: 'inherit',
     })
     const id = `onyx-mermaid-${++mermaidSeq}`

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorEvents } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import { FileText, ImagePlus, LayoutGrid, Lock, TextQuote } from 'lucide-react'
+import { FileText, ImagePlus, LayoutGrid, Lock, TextQuote, SquareKanban } from 'lucide-react'
 import {
   baseName,
   fileKind,
@@ -1260,7 +1260,7 @@ export function NoteEditor(props: Props) {
                 title={tr('icon.change')}
                 onClick={(e) => setIconAnchor(e.currentTarget.getBoundingClientRect())}
               >
-                <PageGlyph icon={pageIcon} fallback={FileText} size={40} strokeWidth={1.5} />
+                <PageGlyph icon={pageIcon} fallback={isKanban(frontmatter) ? SquareKanban : FileText} size={40} strokeWidth={1.5} />
               </button>
               <TitleField
                 fieldRef={titleRef}

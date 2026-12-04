@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorText } from '../api'
-import { appVersion, findUpdate, setUpdateMode, updateMode, type Update, type UpdateMode } from '../updater'
+import { appVersion, findNewVersion, setUpdateMode, updateMode, type NewVersion, type UpdateMode } from '../updater'
 import { isMobile } from '../platform'
 import { keyParts, SHORTCUTS } from '../shortcuts'
 import { LicensesDialog } from './LicensesDialog'
@@ -65,7 +65,7 @@ interface Props {
   onImport: () => void
   onExport: () => void
   /** Hay versión nueva: la app muestra el aviso para instalarla */
-  onUpdateFound: (u: Update) => void
+  onUpdateFound: (u: NewVersion) => void
   /** Se activó o desactivó un plugin */
   onPluginsChanged: () => void
   /** Cambió el proveedor de IA */
@@ -280,7 +280,7 @@ export function SettingsMenu(props: Props) {
   const checkUpdates = async () => {
     setUpdateMsg(tr('update.checking'))
     try {
-      const u = await findUpdate()
+      const u = await findNewVersion()
       if (u) onUpdateFound(u)
       else setUpdateMsg(tr('update.upToDate'))
     } catch {

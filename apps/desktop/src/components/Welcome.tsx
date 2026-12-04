@@ -31,8 +31,8 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-/** Portada de un proyecto sin color propio: gris. */
-const NO_COLOR = '#8a8a96'
+/** Portada de un proyecto sin color propio: el de la app. */
+const NO_COLOR = 'var(--onyx-accent)'
 
 /**
  * Pantalla de inicio de la app (sin proyecto abierto): los proyectos de

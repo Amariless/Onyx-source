@@ -39,8 +39,9 @@ con la misma.
 
 ## Detalles del móvil
 
-- Sin actualizador ni reinicio (`tauri-plugin-updater`/`process` son solo de
-  escritorio): en el móvil se reinstala el APK.
+- Actualizar: `tauri-plugin-updater` es solo de escritorio. En Android, la app
+  descarga el APK de la última versión (`download_update`, media.rs) y abre el
+  instalador del sistema (`installUpdate`, MainActivity.kt); hay que aceptarlo.
 - Sin llavero del sistema: el token de GitHub y la clave de la IA van a un
   archivo en los datos privados de la app.
 - Git: `git2` compila OpenSSL dentro; para HTTPS usa los certificados del

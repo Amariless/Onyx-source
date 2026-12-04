@@ -114,7 +114,7 @@ export function FilesPanel(props: Props) {
 
   // sin archivos en la página: se empieza por «Todos»
   useEffect(() => {
-    if (assets && current && !assets.some((a) => a.used_by.includes(current))) setMode('all')
+    if (!current || (assets && !assets.some((a) => a.used_by.includes(current)))) setMode('all')
     // solo al cargar o cambiar de página
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets === null, current])

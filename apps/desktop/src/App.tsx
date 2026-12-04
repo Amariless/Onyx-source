@@ -3,7 +3,6 @@ import { exit as exitApp, onBackButtonPress } from '@tauri-apps/api/app'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ALargeSmall,
-  ArrowUpLeft,
   Check,
   Copy,
   CopyPlus,
@@ -80,8 +79,8 @@ import { countPages, Sidebar, type IconTarget, type MainView, type NewKind } fro
 import { SyncPanel } from './components/SyncPanel'
 import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
-import { UpdateBanner } from './components/UpdateBanner'
-import { findRelease, findUpdate, installOnClose, prepareUpdate, updateMode, type Update } from './updater'
+import { UpdateDialog } from './components/UpdateDialog'
+import { findNewVersion, installOnClose, prepareUpdate, updateMode, type NewVersion } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
 import { editorActions, pendingFind, pendingFocus } from './editorActions'
@@ -462,52 +461,37 @@ export function App() {
     if (aiOn) setShowAi(true)
   }
 
-  // actualizaciones: se buscan en segundo plano poco después de abrir
-  const [update, setUpdate] = useState<Update | null>(null)
-  /** Versión nueva sin actualizador integrado (Android): se descarga del repositorio */
-  const [release, setRelease] = useState<ReleaseInfo | null>(null)
+  // actualizaciones: se buscan al abrir Onyx (y al volver a él horas después,
+  // que en el móvil es lo mismo); si hay una, sale la ventana de aviso
+  const [update, setUpdate] = useState<NewVersion | null>(null)
   /** Se descargó sola: el aviso solo pide reiniciar */
   const [updateReady, setUpdateReady] = useState(false)
-  /** Última versión avisada: si se deja para luego, no se repite en esta sesión */
-  const announced = useRef('')
   useEffect(() => {
-    // el escritorio se actualiza solo (firmado); el móvil avisa y abre la descarga
-    const viaRelease = async () => {
-      const r = await findRelease()
-      if (!r || announced.current === r.version) return
-      announced.current = r.version
-      setRelease(r)
-    }
+    let last = 0
     const look = async () => {
       const mode = updateMode()
-      if (mode === 'off') return
-      if (isMobile()) return viaRelease()
-      let u: Update | null
-      try {
-        u = await findUpdate()
-      } catch {
-        return viaRelease() // build sin canal de actualizaciones: al menos se avisa
-      }
-      if (!u || announced.current === u.version) return
-      announced.current = u.version
-      let ready = false
-      if (mode === 'auto') {
-        // si no se puede instalar sola (p. ej. sin permiso de escritura), el aviso de siempre
-        ready = await prepareUpdate(u).then(
-          () => true,
-          () => false,
-        )
-      }
+      if (mode === 'off' || document.hidden || Date.now() - last < 6 * 3600_000) return
+      last = Date.now()
+      const found = await findNewVersion()
+      if (!found) return
+      // si no se puede instalar sola (p. ej. sin permiso de escritura), el aviso de siempre
+      const ready = mode === 'auto' && !!found.update && (await prepareUpdate(found).then(() => true, () => false))
       setUpdateReady(ready)
-      setUpdate(u)
+      setUpdate(found)
     }
-    const run = () => void look().catch(() => {})
-    const first = window.setTimeout(run, 6000)
-    // quien deja Onyx abierto días enteros también se entera
-    const again = window.setInterval(run, 6 * 3600_000)
+    const run = () =>
+      void look().catch(() => {
+        last = 0 // sin internet: se prueba otra vez al volver
+      })
+    const first = window.setTimeout(() => {
+      run()
+      window.addEventListener('focus', run)
+      document.addEventListener('visibilitychange', run)
+    }, 1500)
     return () => {
       window.clearTimeout(first)
-      window.clearInterval(again)
+      window.removeEventListener('focus', run)
+      document.removeEventListener('visibilitychange', run)
     }
   }, [])
 
@@ -1191,6 +1175,8 @@ export function App() {
   const requestDelete = useCallback(
     (node: PageNode) => {
       const subpages = countPages(node.children)
+      // una sola página: va a la papelera y el aviso deja deshacerlo
+      if (subpages === 0 && node.path) return void deletePages([node])
       setConfirmReq({
         title: tr('tree.deleteTitle', { name: node.name }),
         body: subpages > 0 ? tr('tree.confirmDeleteWithChildren', { n: subpages }) : tr('tree.deleteBody'),
@@ -2127,23 +2113,10 @@ export function App() {
       : []),
   ]
 
-  /** Avisos de versión nueva (también en la pantalla de proyectos). */
-  const updates = (
-    <>
-      {update ? <UpdateBanner update={update} ready={updateReady} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
-      {!update && release ? (
-        <div className="update-banner" role="status">
-          <span>{tr('update.available', { version: release.version })}</span>
-          <button className="btn-primary btn-small" onClick={() => void api.openUrl(release.download ?? release.url)}>
-            {tr('update.download')}
-          </button>
-          <button className="btn-ghost btn-small" onClick={() => setRelease(null)}>
-            {tr('update.later')}
-          </button>
-        </div>
-      ) : null}
-    </>
-  )
+  /** Aviso de versión nueva (también en la pantalla de proyectos). */
+  const updates = update ? (
+    <UpdateDialog key={update.version} found={update} ready={updateReady} beforeInstall={flush} onClose={() => setUpdate(null)} tr={tr} />
+  ) : null
 
   // Ajustes: también en la pantalla de inicio (sin proyecto), solo los de la app
   const projectLabel = vault ? config.project.name || projectName(vault.root) : ''
@@ -2299,7 +2272,7 @@ export function App() {
           onClick={(e) => setLinksMenu(linksMenu ? null : e.currentTarget.getBoundingClientRect())}
           title={tr('refs.title')}
         >
-          <ArrowUpLeft size={16} />
+          <Link2 size={16} />
           {backlinks.length ? <span className="links-count">{backlinks.length}</span> : null}
         </button>
       ) : null}
@@ -2357,6 +2330,10 @@ export function App() {
           onOpen={(p) => void selectNote(p)}
           onNew={() => void createPage()}
           onSearch={() => setShowSearch(true)}
+          seq={dataSeq}
+          onToggleTask={toggleTask}
+          onAllTasks={() => openView('tasks')}
+          exclude={excludeTemplates}
           onJournal={config.sidebar.journal ? () => void openDaily() : undefined}
           tr={tr}
         />

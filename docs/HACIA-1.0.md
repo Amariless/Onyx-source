@@ -159,7 +159,14 @@ límite de las peticiones HTTP, sin consolas en Windows.
 - Diálogos: Esc, foco dentro y vuelta al cerrar (`dialogs.ts`).
 - La búsqueda encuentra las bases de datos; Intro tras nombrar una página la abre.
 - Móvil: un «…» grande por fila, menú de formato y comentarios dentro de la pantalla.
-- Pendiente de la revisión: Inicio, icono propio de los tableros y unificar cabeceras.
+- Inicio enseña las tareas de hoy y las vencidas; los tableros tienen su icono;
+  el título va a la misma altura y tamaño en todas las pantallas.
+- Estados de las bases de datos con color; galería sin huecos vacíos; diagramas
+  con los colores del tema; panel de archivos por encima si hay poco ancho.
+- Borrar una página sin subpáginas no pregunta: va a la papelera y se deshace.
+- Los textos dicen «proyecto», «página» y «borrar» (antes también vault, nota y eliminar).
+- No se cambia: abrir una carpeta crea su página (las carpetas son páginas).
+- Pendiente: probar la actualización en un teléfono real.
 
 ## Después de la 1.0
 

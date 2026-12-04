@@ -384,7 +384,7 @@ input[type='color'] {
 .onyx-page ul[data-type='taskList'] li {
   margin: 3px 0;
 }
-.onyx-page ul[data-type='taskList'] input[type='checkbox'] {
+:is(.onyx-page ul[data-type='taskList'], .task-row) input[type='checkbox'] {
   -webkit-appearance: none;
   appearance: none;
   position: relative;
@@ -396,15 +396,15 @@ input[type='color'] {
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;
 }
-.onyx-page ul[data-type='taskList'] input[type='checkbox']:hover {
+:is(.onyx-page ul[data-type='taskList'], .task-row) input[type='checkbox']:hover {
   border-color: var(--onyx-accent);
   background: var(--onyx-accent-soft);
 }
-.onyx-page ul[data-type='taskList'] input[type='checkbox']:checked {
+:is(.onyx-page ul[data-type='taskList'], .task-row) input[type='checkbox']:checked {
   border-color: var(--onyx-accent);
   background: var(--onyx-accent);
 }
-.onyx-page ul[data-type='taskList'] input[type='checkbox']:checked::after {
+:is(.onyx-page ul[data-type='taskList'], .task-row) input[type='checkbox']:checked::after {
   content: '';
   position: absolute;
   left: 5px;
@@ -3403,52 +3403,6 @@ body[data-kanban-drag] {
 .base-group-key {
   margin-right: 6px;
 }
-.base-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 12px;
-  padding: 8px 0;
-}
-.base-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: left;
-  border: 1px solid var(--onyx-border);
-  border-radius: var(--onyx-radius);
-  background: var(--onyx-surface);
-  overflow: hidden;
-  padding: 0 0 10px;
-  transition: border-color 0.15s, transform 0.15s;
-}
-.base-card:hover {
-  border-color: var(--onyx-accent);
-  transform: translateY(-1px);
-}
-.base-card-cover {
-  width: 100%;
-  height: 110px;
-  object-fit: cover;
-  background: var(--onyx-surface-2);
-}
-.base-card-cover.is-empty {
-  height: 56px;
-  background: linear-gradient(135deg, var(--onyx-accent-soft), var(--onyx-surface-2));
-}
-.base-card-title {
-  font-weight: 650;
-  padding: 4px 12px 0;
-}
-.base-card-prop {
-  padding: 0 12px;
-  font-size: 12.5px;
-  color: var(--onyx-text-dim);
-}
-.base-list-prop {
-  margin-left: 10px;
-  font-size: 13px;
-  color: var(--onyx-text-dim);
-}
 .onyx-page .onyx-query .base-bar {
   margin: -8px -12px 4px;
   padding: 0 8px;
@@ -4425,22 +4379,39 @@ body[data-kanban-drag] {
 }
 
 /* Aviso de actualización */
-.update-banner {
-  position: fixed;
-  left: 50%;
-  bottom: 44px;
-  transform: translateX(-50%);
-  z-index: 60;
+.update-dialog {
+  width: min(420px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+.update-dialog h2 {
+  margin-bottom: 4px;
+  font-size: 17px;
+}
+.update-versions {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--onyx-text-dim);
+}
+.update-notes {
+  max-height: 30vh;
+  margin: 14px 0 0;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.update-progress {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px 8px 16px;
-  border-radius: var(--onyx-radius);
-  border: 1px solid var(--onyx-border);
-  background: var(--onyx-surface);
-  box-shadow: var(--onyx-shadow);
+  margin-top: 16px;
   font-size: 13px;
-  max-width: calc(100vw - 32px);
+  font-variant-numeric: tabular-nums;
+  color: var(--onyx-text-dim);
+}
+.update-progress progress {
+  flex: 1;
+  height: 6px;
 }
 .settings-update-msg {
   margin: -4px 0 8px;

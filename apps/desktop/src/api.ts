@@ -181,6 +181,12 @@ export const api = {
   /** La portada dejó de usarse aquí: se borra si ninguna otra página la usa */
   coverRelease: (path: string) => invoke<boolean>('cover_release', { path }),
   latestRelease: () => invoke<ReleaseInfo>('latest_release'),
+  /** Android: descarga la última versión (progreso de 0 a 1) para instalarla */
+  downloadUpdate: (progress: (p: number) => void) => {
+    const onProgress = new Channel<number>()
+    onProgress.onmessage = progress
+    return invoke<void>('download_update', { onProgress })
+  },
   /** Abre la carpeta de los registros (`onyx.log`) */
   openLogs: () => invoke<void>('open_logs'),
 

@@ -1,6 +1,6 @@
 //! Archivos que llegan de fuera (arrastrados desde el explorador o pegados
 //! como ruta), «Abrir en la carpeta» y la comprobación de versiones nuevas
-//! en GitHub (el móvil no tiene actualizador: se avisa y se abre la descarga).
+//! en GitHub (en Android, además, la descarga de la versión nueva).
 
 use super::{blocking, AppState, CmdResult};
 use anyhow::anyhow;
@@ -180,39 +180,98 @@ pub struct ReleaseInfo {
 /// Última versión publicada en GitHub (para comparar con la instalada).
 #[tauri::command]
 pub async fn latest_release() -> CmdResult<ReleaseInfo> {
-    blocking(|| {
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(12))
+    blocking(latest).await
+}
+
+fn latest() -> anyhow::Result<ReleaseInfo> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(12))
+        .user_agent("Onyx-notes")
+        .build();
+    let v: serde_json::Value = agent
+        .get(&format!(
+            "https://api.github.com/repos/{RELEASES_REPO}/releases/latest"
+        ))
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| anyhow!("no se pudo consultar GitHub: {e}"))?
+        .into_json()?;
+    let tag = v["tag_name"].as_str().unwrap_or_default();
+    let wanted = if cfg!(target_os = "android") {
+        ".apk"
+    } else if cfg!(windows) {
+        "-setup.exe"
+    } else {
+        ".AppImage"
+    };
+    let download = v["assets"].as_array().and_then(|a| {
+        a.iter()
+            .filter_map(|x| x["browser_download_url"].as_str())
+            .find(|u| u.ends_with(wanted))
+            .map(String::from)
+    });
+    Ok(ReleaseInfo {
+        version: tag.trim_start_matches('v').to_string(),
+        url: v["html_url"].as_str().unwrap_or_default().to_string(),
+        download,
+        notes: v["body"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// Nombre fijo en la caché de la app: es el que abre `installUpdate` (MainActivity.kt).
+#[cfg(target_os = "android")]
+const UPDATE_FILE: &str = "onyx-update.apk";
+
+/// Android: descarga la última versión publicada a la caché de la app. La
+/// dirección sale siempre del repositorio oficial. Avisa del progreso (0 a 1).
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn download_update(
+    app: tauri::AppHandle,
+    on_progress: tauri::ipc::Channel<f64>,
+) -> CmdResult<()> {
+    use std::io::{Read, Write};
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().map_err(anyhow::Error::from)?;
+    blocking(move || {
+        let url = latest()?
+            .download
+            .ok_or_else(|| anyhow!("esta versión no tiene instalador para Android"))?;
+        let res = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(15))
+            .timeout_read(Duration::from_secs(30))
             .user_agent("Onyx-notes")
-            .build();
-        let v: serde_json::Value = agent
-            .get(&format!(
-                "https://api.github.com/repos/{RELEASES_REPO}/releases/latest"
-            ))
-            .set("Accept", "application/vnd.github+json")
+            .build()
+            .get(&url)
             .call()
-            .map_err(|e| anyhow!("no se pudo consultar GitHub: {e}"))?
-            .into_json()?;
-        let tag = v["tag_name"].as_str().unwrap_or_default();
-        let wanted = if cfg!(target_os = "android") {
-            ".apk"
-        } else if cfg!(windows) {
-            "-setup.exe"
-        } else {
-            ".AppImage"
-        };
-        let download = v["assets"].as_array().and_then(|a| {
-            a.iter()
-                .filter_map(|x| x["browser_download_url"].as_str())
-                .find(|u| u.ends_with(wanted))
-                .map(String::from)
-        });
-        Ok(ReleaseInfo {
-            version: tag.trim_start_matches('v').to_string(),
-            url: v["html_url"].as_str().unwrap_or_default().to_string(),
-            download,
-            notes: v["body"].as_str().unwrap_or_default().to_string(),
-        })
+            .map_err(|e| anyhow!("no se pudo descargar la versión nueva: {e}"))?;
+        let total: u64 = res
+            .header("Content-Length")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        std::fs::create_dir_all(&dir)?;
+        let part = dir.join(format!("{UPDATE_FILE}.part"));
+        let mut out = std::fs::File::create(&part)?;
+        let mut body = res.into_reader();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut done = 0u64;
+        loop {
+            let n = body.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])?;
+            done += n as u64;
+            if total > 0 {
+                let _ = on_progress.send(done as f64 / total as f64);
+            }
+        }
+        if total > 0 && done != total {
+            return Err(anyhow!("la descarga se cortó a medias: prueba otra vez"));
+        }
+        out.sync_all()?;
+        std::fs::rename(&part, dir.join(UPDATE_FILE))?;
+        Ok(())
     })
     .await
 }

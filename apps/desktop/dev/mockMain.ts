@@ -429,6 +429,7 @@ mockConvertFileSrc('linux')
     return /\/Medios\//.test(p) && FIXTURES.includes(name) ? `/dev/fixtures/${name}` : asset(p, proto)
   }
 }
+const newer = new URLSearchParams(location.search).get('update')
 mockIPC(
   (cmd, payload) => {
     const a = (payload ?? {}) as Record<string, any>
@@ -482,7 +483,8 @@ mockIPC(
         case 'page_icons':
           return notes().flatMap((path) => {
             const fm = yaml(split(files.get(path)!).header)
-            return typeof fm.icon === 'string' ? [{ path, icon: fm.icon, color: typeof fm.iconColor === 'string' ? fm.iconColor : null }] : []
+            const icon = typeof fm.icon === 'string' ? fm.icon : fm['kanban-plugin'] ? 'LiSquareKanban' : null
+            return icon ? [{ path, icon, color: typeof fm.iconColor === 'string' ? fm.iconColor : null }] : []
           })
         case 'relocate_notes':
           return applyMoves(a.moves as [string, string][])
@@ -613,7 +615,21 @@ mockIPC(
         case 'cover_release':
           return true
         case 'latest_release':
-          return { version: '0.2.0', url: 'https://github.com/Amariless/Onyx-releases/releases', download: null, notes: '' }
+          return { version: newer ?? '0.2.0', url: 'https://github.com/Amariless/Onyx-releases/releases', download: newer ? 'https://example.com/Onyx.apk' : null, notes: 'Tareas más claras.\n\n**Descargas**\n- Windows' }
+        case 'plugin:app|version':
+          return '0.2.0'
+        // ?update=9.9.9: hay una versión nueva publicada
+        case 'plugin:updater|check':
+          return newer ? { rid: 1, currentVersion: '0.2.0', version: newer, body: 'Tareas más claras y títulos largos enteros.', rawJson: {} } : null
+        case 'plugin:updater|download':
+          a.onEvent.onmessage({ event: 'Started', data: { contentLength: 100 } })
+          a.onEvent.onmessage({ event: 'Progress', data: { chunkLength: 40 } })
+          return new Promise((done) => setTimeout(() => done(2), 700))
+        case 'plugin:updater|install':
+        case 'plugin:process|restart':
+        case 'download_update':
+          ;((window as any).__onyxUpdate ??= []).push(cmd)
+          return null
         case 'rename_note': {
           const ext = a.path.endsWith('.base') ? 'base' : 'md'
           const next = `${dirOf(a.path) ? `${dirOf(a.path)}/` : ''}${a.newTitle}.${ext}`

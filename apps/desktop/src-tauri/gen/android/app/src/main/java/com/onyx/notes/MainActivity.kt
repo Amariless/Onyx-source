@@ -1,12 +1,15 @@
 package com.onyx.notes
 
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
 
 /**
  * Android 15+ obliga a dibujar de borde a borde: la app queda debajo de la
@@ -46,6 +49,23 @@ class MainActivity : TauriActivity() {
     /** Zonas ocupadas por el sistema, en píxeles CSS (JSON). */
     @JavascriptInterface
     fun insets(): String = insetsJson
+
+    /**
+     * Abre el instalador de Android con la versión nueva, ya descargada por
+     * `download_update` (media.rs). Siempre ese archivo, nunca uno que elija
+     * la página; Android además exige que lleve la misma firma que Onyx.
+     */
+    @JavascriptInterface
+    fun installUpdate(): Boolean {
+      val apk = File(cacheDir, "onyx-update.apk")
+      if (!apk.exists()) return false
+      val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", apk)
+      val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      runOnUiThread { startActivity(intent) }
+      return true
+    }
 
     /** Tema claro: iconos oscuros en las barras del sistema (y al revés). */
     @JavascriptInterface

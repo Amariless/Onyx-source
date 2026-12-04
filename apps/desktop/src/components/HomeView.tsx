@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Clock, FileText, Plus, Search, Star, Table2 } from 'lucide-react'
-import { noteName, type IconChoice, type NoteSummary } from '@onyx/format'
+import { CalendarDays, Clock, FileText, ListChecks, Plus, Search, Star, Table2 } from 'lucide-react'
+import { isoDate, noteName, type DateLang, type IconChoice, type NoteSummary, type TaskInfo } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
+import { api } from '../api'
+import { TaskRow } from './query/TaskRow'
 import { PageGlyph, type PageIconData } from '../icons'
 import { ProjectTile } from './ProjectSwitcher'
 import { isMobile } from '../platform'
@@ -22,10 +24,16 @@ interface Props {
   recent: string[]
   favorites: string[]
   icons: ReadonlyMap<string, PageIconData>
-  lang: Lang
+  lang: Lang & DateLang
   onOpen: (path: string) => void
   onNew: () => void
   onSearch: () => void
+  /** Cambia al cambiar las notas (para releer las tareas) */
+  seq: number
+  onToggleTask: (task: TaskInfo) => Promise<void>
+  onAllTasks: () => void
+  /** Notas cuyas tareas no cuentan (plantillas) */
+  exclude: (path: string) => boolean
   /** Solo si el diario está activado */
   onJournal?: () => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
@@ -39,7 +47,30 @@ const dirLabel = (path: string) => (path.includes('/') ? path.slice(0, path.last
  */
 export function HomeView(props: Props) {
   const { projectName, projectFolder, projectIcon, onRenameProject, onPickProjectIcon, projectDescription, onDescribeProject, notes, recent, favorites, icons, lang } = props
-  const { onOpen, onNew, onSearch, onJournal, tr } = props
+  const { onOpen, onNew, onSearch, onJournal, seq, onToggleTask, onAllTasks, exclude, tr } = props
+  /** Sin hacer y con fecha de hoy o anterior */
+  const [due, setDue] = useState<TaskInfo[]>([])
+  useEffect(() => {
+    let alive = true
+    const today = isoDate(new Date())
+    api
+      .listTasks()
+      .then((all) => {
+        if (!alive) return
+        const when = (t: TaskInfo) => t.due ?? t.scheduled ?? ''
+        setDue(
+          all
+            .filter((t) => !t.done && t.status !== '-' && when(t) && when(t) <= today && !exclude(t.path))
+            .sort((a, b) => when(b).localeCompare(when(a))),
+        )
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+    // `exclude` solo cambia con la configuración, que ya trae un `seq` nuevo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seq])
   const [name, setName] = useState(projectName)
   useEffect(() => setName(projectName), [projectName])
   const [desc, setDesc] = useState(projectDescription ?? '')
@@ -142,6 +173,24 @@ export function HomeView(props: Props) {
             </button>
           ) : null}
         </div>
+
+        {due.length > 0 ? (
+          <section className="home-section">
+            <h2>
+              <ListChecks size={14} /> {tr('home.today')}
+            </h2>
+            <ul className="task-list">
+              {due.slice(0, 6).map((t) => (
+                <TaskRow key={`${t.path}:${t.line}`} task={t} lang={lang} onToggle={onToggleTask} onOpen={onOpen} tr={tr} />
+              ))}
+            </ul>
+            {due.length > 6 ? (
+              <button type="button" className="btn-ghost btn-small" onClick={onAllTasks}>
+                {tr('home.allTasks', { n: due.length })}
+              </button>
+            ) : null}
+          </section>
+        ) : null}
 
         <section className="home-section">
           <h2>

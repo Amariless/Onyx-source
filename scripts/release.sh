@@ -96,7 +96,7 @@ BODY="${NOTES:-Onyx $VERSION}
 - Linux: \`Onyx_${VERSION}_amd64.AppImage\` (dale permiso de ejecución)
 - Android 8.0+: \`Onyx_${VERSION}_android-arm64.apk\`
 
-Las versiones de escritorio instaladas se actualizan solas; en el móvil, la app avisa y abre la descarga."
+Las versiones de escritorio instaladas se actualizan solas; en Android, la app la descarga y solo hay que aceptar la instalación."
 gh release create "$TAG" --repo "$PUBLIC" --title "Onyx $VERSION" --notes "$BODY" \
   "$SETUP" "$APPIMAGE" "$APK" "$OUT/latest.json" "$SETUP.sig" "$APPIMAGE.sig"
 echo "== Publicado: https://github.com/$PUBLIC/releases/tag/$TAG"
