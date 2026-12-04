@@ -65,7 +65,7 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
       return recent
         .filter((p) => known.has(p))
         .slice(0, 10)
-        .map((p) => ({ key: `r:${p}`, path: p, title: noteName(p), detail: dirLabel(p) }))
+        .map((p) => ({ key: `r:${p}`, path: p, title: noteName(p).replace(/\.base$/i, ''), detail: dirLabel(p) }))
     }
     const titles: Row[] = fuzzyFilter(q, notes, (n) => n.title, 8).map(({ item, positions }) => ({
       key: `t:${item.path}`,

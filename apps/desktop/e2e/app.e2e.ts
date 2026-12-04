@@ -1035,3 +1035,45 @@ test('arrastrar un bloque a una página (barra lateral o enlace) lo mueve al fin
   const self = await dragBlock('.ProseMirror > p:has-text("Enlazada desde")', '.ProseMirror .wikilink[data-preview="obsidian-completa.md"]')
   expect(self.lit).not.toContain('is-block-drop')
 })
+
+test('una página con el título largo lo enseña entero', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Una página con un título bastante largo que no cabe en una línea')
+  await page.keyboard.press('Enter')
+  const title = page.locator('.note-title-input')
+  await expect(title).toHaveValue(/Una página con un título/)
+  // creada desde la búsqueda: se escribe directamente el texto
+  await expect(page.locator('.ProseMirror')).toBeFocused()
+  expect(await title.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientHeight > 60)).toBe(true)
+})
+
+test('la búsqueda encuentra las bases de datos por su nombre', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Biblioteca')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.base-table')).toBeVisible()
+})
+
+test('las fechas de las tareas se leen y el archivo no cambia', async ({ page }) => {
+  await openNote(page, 'Proyecto Onyx')
+  const when = page.locator('.task-when').first()
+  await expect(when).toHaveAttribute('data-label', /ayer|yesterday/)
+  await expect(when).toHaveCSS('font-size', '0px')
+  await page.locator('.ProseMirror li p').first().click({ position: { x: 5, y: 8 } })
+  await expect(when).toHaveCSS('font-size', '13px')
+  await page.waitForTimeout(800)
+  expect(await writes(page)).toEqual([])
+})
+
+test('Esc cierra los diálogos y los atajos no actúan por debajo', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.locator('.sb-sync, .sidebar-sync').or(page.getByText('Sincronizar con GitHub')).first().click()
+  await expect(page.locator('.dialog-overlay')).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await expect(page.locator('.dialog-overlay')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.dialog-overlay')).toHaveCount(0)
+})

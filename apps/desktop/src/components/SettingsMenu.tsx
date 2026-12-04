@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorText } from '../api'
-import { appVersion, autoUpdateCheck, findUpdate, setAutoUpdateCheck, type Update } from '../updater'
+import { appVersion, findUpdate, setUpdateMode, updateMode, type Update, type UpdateMode } from '../updater'
 import { isMobile } from '../platform'
 import { keyParts, SHORTCUTS } from '../shortcuts'
 import { LicensesDialog } from './LicensesDialog'
@@ -29,7 +29,7 @@ import { IconPicker } from './IconPicker'
 import { JournalSettings, type JournalSave } from './JournalSettings'
 import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
-import { ACCENTS, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
+import { ACCENTS, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
 import { GithubLogin, IntervalChips, ManualRemote, RepoActions, RepoGone, RepoSetup, SyncFeedback, TokenLogin, repoLabel, repoPage, useSyncActions } from './SyncPanel'
@@ -267,7 +267,7 @@ export function SettingsMenu(props: Props) {
   const aiOn = useAiEnabled()
   const [version, setVersion] = useState('')
   const [updateMsg, setUpdateMsg] = useState<string | null>(null)
-  const [autoUpdates, setAutoUpdates] = useState(autoUpdateCheck)
+  const [updates, setUpdates] = useState(updateMode)
   const [licenses, setLicenses] = useState(false)
   useEffect(() => {
     void appVersion().then(setVersion)
@@ -339,6 +339,14 @@ export function SettingsMenu(props: Props) {
             <div className="set-block">
               <span className="set-row-label">{tr('settings.themeLabel')}</span>
               <div className="settings-themes">
+                <button
+                  type="button"
+                  className={`settings-theme is-system ${appearance.theme === SYSTEM_THEME ? 'is-active' : ''}`}
+                  onClick={() => set({ theme: SYSTEM_THEME })}
+                >
+                  <span className="settings-theme-dot" />
+                  {tr('theme.system')}
+                </button>
                 {THEMES.map((t) => {
                   const [bg, text, accent] = t.preview
                   return (
@@ -597,15 +605,24 @@ export function SettingsMenu(props: Props) {
               </button>
             </Row>
             {updateMsg ? <p className="field-hint">{updateMsg}</p> : null}
-            <Toggle
-              label={tr('about.autoUpdates')}
-              hint={tr('about.autoUpdatesHint')}
-              checked={autoUpdates}
-              onChange={(v) => {
-                setAutoUpdateCheck(v)
-                setAutoUpdates(v)
-              }}
-            />
+            <Row label={tr('about.updates')} hint={tr(isMobile() ? 'about.updatesHintMobile' : `about.updatesHint.${updates}`)}>
+              <div className="seg seg-inline">
+                {((isMobile() ? ['ask', 'off'] : ['auto', 'ask', 'off']) as UpdateMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={(isMobile() && updates === 'auto' ? 'ask' : updates) === m ? 'is-active' : ''}
+                    aria-pressed={updates === m}
+                    onClick={() => {
+                      setUpdateMode(m)
+                      setUpdates(m)
+                    }}
+                  >
+                    {tr(`about.updates.${m}`)}
+                  </button>
+                ))}
+              </div>
+            </Row>
             {isMobile() ? null : (
               <Row label={tr('about.logs')} hint={tr('about.logsHint')}>
                 <button type="button" className="btn-ghost btn-small" onClick={() => void api.openLogs().catch(() => {})}>

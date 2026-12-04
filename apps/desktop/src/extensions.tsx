@@ -838,6 +838,7 @@ function BoxView({ node, updateAttributes, selected, editor, getPos }: NodeViewP
           <button
             type="button"
             className="callout-fold btn-ghost btn-small"
+            aria-label={tr(fold === '-' ? 'tree.expand' : 'tree.collapse')}
             onClick={() => updateAttributes({ fold: fold === '-' ? '+' : '-' })}
             aria-expanded={fold !== '-'}
           >

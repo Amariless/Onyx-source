@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { baseName } from '@onyx/format'
 import type { QueryActions } from '../queryData'
 import { BaseView } from './query/BaseView'
+import { TitleField } from './TitleField'
 
 interface Props {
   path: string
@@ -50,21 +51,26 @@ export function BasePage({ path, reloadSeq, q, onRename }: Props) {
   return (
     <div className="view base-page">
       <header className="view-header">
-        <input
-          className="note-title-input base-title"
+        <TitleField
+          className="base-title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onText={setTitle}
           onBlur={async () => {
             const name = title.trim()
             if (!name || name === baseName(path).replace(/\.base$/i, '')) return setTitle(baseName(path).replace(/\.base$/i, ''))
             if (!(await onRename(name))) setTitle(baseName(path).replace(/\.base$/i, ''))
           }}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            e.currentTarget.blur()
+          }}
           aria-label={q.tr('note.untitled')}
         />
       </header>
-      <p className="base-explain">{q.tr('base.explain', { folder: folderOf(text) ?? baseName(path).replace(/\.base$/i, '') })}</p>
-      <BaseView text={text} from={path} q={q} onChangeText={save} storageKey={path} />
+      <BaseView
+        emptyHint={q.tr('base.explain', { folder: folderOf(text) ?? baseName(path).replace(/\.base$/i, '') })}
+        text={text} from={path} q={q} onChangeText={save} storageKey={path} />
     </div>
   )
 }

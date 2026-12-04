@@ -150,6 +150,17 @@ límite de las peticiones HTTP, sin consolas en Windows.
   compilaciones superadas (11 GB → 6 GB).
 - Pendiente de comprobar en un teléfono real: márgenes, icono y Atrás.
 
+## Diseño y actualizaciones (2026-12-04)
+
+- Actualizaciones: aviso, instalación sola o `onyx update` (ver DECISIONES).
+- Tareas: casilla propia, fechas legibles («mañana»; con el cursor en la tarea,
+  la fecha escrita) y hechas tachadas. El archivo no cambia.
+- Títulos de varias líneas, letra Inter incluida, tema «Sistema» por defecto.
+- Diálogos: Esc, foco dentro y vuelta al cerrar (`dialogs.ts`).
+- La búsqueda encuentra las bases de datos; Intro tras nombrar una página la abre.
+- Móvil: un «…» grande por fila, menú de formato y comentarios dentro de la pantalla.
+- Pendiente de la revisión: Inicio, icono propio de los tableros y unificar cabeceras.
+
 ## Después de la 1.0
 
 - Vista fuente opcional (regla de oro 2: nunca por defecto).

@@ -6,6 +6,7 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
 import type { SyncController } from '../useSync'
 import { ConfirmDialog, type ConfirmRequest } from './ConfirmDialog'
+import { useDialog } from '../dialogs'
 
 type Tr = (key: I18nKey, vars?: Record<string, string | number>) => string
 
@@ -150,8 +151,9 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
   const remote = status?.remote ?? null
   const page = remote ? repoPage(remote) : null
 
+  const dialog = useDialog(onClose)
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('sync.title')} onClick={onClose}>
+    <div ref={dialog} className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('sync.title')} onClick={onClose}>
       <div className="dialog settings-dialog sync-panel" onClick={(e) => e.stopPropagation()}>
         <h2>{tr('sync.title')}</h2>
         <p className="dialog-msg">{tr('sync.explain')}</p>

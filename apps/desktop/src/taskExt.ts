@@ -35,6 +35,26 @@ function dueState(date: string, today: Date): string {
   return ''
 }
 
+/** «hoy», «mañana», «hace 3 días»… y, más lejos, «30 oct». */
+function dateLabel(date: string, today: Date): string {
+  const d = parseIsoDate(date)
+  if (!d) return date
+  const lang = document.documentElement.lang || undefined
+  const diff = daysBetween(today, d)
+  if (Math.abs(diff) <= 7) return new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(diff, 'day')
+  return d.toLocaleDateString(lang, { day: 'numeric', month: 'short', ...(d.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** La tarea donde está el cursor enseña su fecha tal cual, para poder editarla. */
+function editing(state: EditorState): Decoration[] {
+  const { $head } = state.selection
+  for (let d = $head.depth; d > 1; d--) {
+    if ($head.node(d).isTextblock && $head.node(d - 1).type.name === 'taskItem')
+      return [Decoration.node($head.before(d), $head.after(d), { class: 'task-editing' })]
+  }
+  return []
+}
+
 function decorate(doc: PMNode): DecorationSet {
   const today = new Date()
   const decos: Decoration[] = []
@@ -66,7 +86,12 @@ function decorate(doc: PMNode): DecorationSet {
         decos.push(Decoration.inline(from, to, { class: cls.trim() }))
         // el símbolo (emoji de Tasks) se ve como icono; el texto del archivo no cambia
         const sign = /^\p{Extended_Pictographic}\uFE0F?/u.exec(m[0])?.[0].length ?? 0
-        if (sign && icon) decos.push(Decoration.inline(from, from + sign, { class: `task-sign ico-${icon}` }))
+        if (!sign || !icon) continue
+        decos.push(Decoration.inline(from, from + sign, { class: `task-sign ico-${icon}` }))
+        if (from + sign === to) continue
+        // el icono va en el trozo del texto: así la etiqueta no se parte entre dos líneas
+        decos.push(Decoration.inline(from + sign, to, { class: `task-body ico-${icon}` }))
+        if (m[1]) decos.push(Decoration.inline(from + sign, to, { class: 'task-when', 'data-label': dateLabel(m[2], today), title: m[2] }))
       }
     })
     return true
@@ -164,7 +189,7 @@ export const TasksFormat = Extension.create({
           apply: (tr, old) => (tr.docChanged ? decorate(tr.doc) : old),
         },
         props: {
-          decorations: (state) => key.getState(state),
+          decorations: (state) => (key.getState(state) as DecorationSet).add(state.doc, editing(state)),
           handleDOMEvents: {
             // la casilla de TipTap ya cambió el estado cuando el evento llega aquí
             change: (view, event) => {

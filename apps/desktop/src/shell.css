@@ -20,6 +20,7 @@
   --wide-gutter: 96px;
 }
 [data-theme='light'] {
+  --onyx-text-faint: var(--onyx-text-dim);
   --onyx-window-edge: rgba(15, 15, 25, 0.22);
   --onyx-sidebar-bg: color-mix(in srgb, var(--onyx-bg) 70%, var(--onyx-surface-2));
   --onyx-popover-shadow: 0 12px 32px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--onyx-divider);
@@ -176,12 +177,18 @@ body.is-resizing .sidebar-slot {
   opacity: 0;
   transition: opacity 0.15s;
 }
+/* sin el ratón encima no ocupa sitio: el nombre del proyecto usa todo el ancho */
+.sidebar:not(:hover) .sb-collapse:not(:focus-visible) {
+  width: 0;
+  overflow: hidden;
+}
 .sidebar:hover .sb-collapse,
 .sb-collapse:focus-visible {
   opacity: 1;
 }
-[data-platform='mobile'] .sb-collapse,
-.is-narrow .sb-collapse {
+[data-platform='mobile'] .sidebar .sb-collapse.sb-collapse:not(:focus-visible),
+.is-narrow .sidebar .sb-collapse.sb-collapse:not(:focus-visible) {
+  width: 28px;
   opacity: 1;
 }
 
@@ -314,7 +321,7 @@ body.is-resizing .sidebar-slot {
   font-size: 13.5px;
 }
 .project-item-path {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--onyx-text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -377,7 +384,7 @@ body.is-resizing .sidebar-slot {
   opacity: 1;
 }
 .sb-count {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--onyx-text-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -586,6 +593,14 @@ body.is-resizing .sidebar-slot {
   background: var(--onyx-press);
   color: var(--onyx-text);
 }
+/* con el dedo: un solo botón grande (su menú ya tiene «añadir subpágina») */
+[data-platform='mobile'] .tree-actions button {
+  width: 44px;
+  height: var(--onyx-row-h);
+}
+[data-platform='mobile'] .tree-actions .tree-add {
+  display: none;
+}
 .page-glyph-text {
   display: inline-flex;
   align-items: center;
@@ -747,7 +762,7 @@ body.is-resizing .sidebar-slot {
   align-items: center;
   gap: 6px;
   padding: 8px 10px 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--onyx-text-faint);
 }
@@ -1740,7 +1755,7 @@ select.text-input {
   box-shadow: none;
 }
 .chip-count {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
 }
@@ -2561,40 +2576,57 @@ button.settings-callout-icon:hover {
 .onyx-page .task-priority.is-lowest {
   --chip-fg: var(--onyx-blue);
 }
-.onyx-page .task-sign {
+/* el símbolo del archivo no se ve: su icono va dentro de la etiqueta */
+.onyx-page .task-chip {
   position: relative;
-  display: inline-block;
-  width: 19px;
+  top: -1px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 20px;
+  vertical-align: middle;
+}
+.onyx-page .task-sign:not(.task-priority) {
+  display: inline;
+  padding: 0;
+  font-size: 0;
+}
+.onyx-page .task-sign.task-priority {
+  width: 16px;
+  padding: 0;
   overflow: hidden;
-  vertical-align: bottom;
   color: transparent !important;
 }
-.onyx-page .task-sign::before {
+.onyx-page .task-body {
+  padding-left: 23px;
+}
+.onyx-page .task-sign.task-priority::before,
+.onyx-page .task-body::after {
   content: '';
   position: absolute;
-  left: 5px;
-  top: 50%;
+  left: 6px;
+  top: 3.5px;
   width: 13px;
   height: 13px;
-  transform: translateY(-50%);
   background: var(--chip-fg);
   -webkit-mask: var(--ico) center / contain no-repeat;
   mask: var(--ico) center / contain no-repeat;
 }
-.onyx-page .task-sign.task-priority {
-  width: 16px;
-}
 .onyx-page .task-sign.task-priority::before {
   left: 1px;
 }
-.onyx-page .task-sign:not(.task-priority) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+/* la fecha se lee como «mañana»; con el cursor en la tarea, tal cual está escrita */
+.onyx-page .task-when {
+  font-variant-numeric: tabular-nums;
 }
-.onyx-page .task-sign + .task-chip {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  padding-left: 1px;
+.onyx-page:not(.ProseMirror-focused) .task-when,
+.onyx-page p:not(.task-editing) > .task-when {
+  font-size: 0;
+}
+.onyx-page:not(.ProseMirror-focused) .task-when::before,
+.onyx-page p:not(.task-editing) > .task-when::before {
+  content: attr(data-label);
+  font-size: 13px;
 }
 .ico-due { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M8%202v3%27%2F%3E%3Cpath%20d%3D%27M16%202v3%27%2F%3E%3Crect%20x%3D%273%27%20y%3D%273%27%20width%3D%2718%27%20height%3D%2718%27%20rx%3D%272%27%2F%3E%3Cpath%20d%3D%27M3%209h18%27%2F%3E%3C%2Fsvg%3E"); }
 .ico-scheduled { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M5%2022h14%27%2F%3E%3Cpath%20d%3D%27M5%202h14%27%2F%3E%3Cpath%20d%3D%27M17%2022v-4.172a2%202%200%200%200-.586-1.414L12%2012l-4.414%204.414A2%202%200%200%200%207%2017.828V22%27%2F%3E%3Cpath%20d%3D%27M7%202v4.172a2%202%200%200%200%20.586%201.414L12%2012l4.414-4.414A2%202%200%200%200%2017%206.172V2%27%2F%3E%3C%2Fsvg%3E"); }
@@ -3390,7 +3422,7 @@ button.settings-callout-icon:hover {
 }
 .slash-group {
   padding: 8px 10px 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--onyx-text-faint);
 }
@@ -3871,7 +3903,7 @@ button.settings-callout-icon:hover {
 }
 .graph-gens-title {
   padding: 6px 8px 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--onyx-text-faint);
 }
 .graph-gen-add {
@@ -4079,7 +4111,7 @@ button.settings-callout-icon:hover {
 }
 .page-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
 }
 .page-title-row .note-title-input {
@@ -4231,7 +4263,7 @@ button.settings-callout-icon:hover {
   margin: 6px -6px -6px;
   padding: 8px 14px 9px;
   border-top: 1px solid var(--onyx-divider);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--onyx-text-faint);
   line-height: 1.4;
 }
@@ -4597,7 +4629,7 @@ button.settings-callout-icon:hover {
   position: absolute;
   inset: auto 0 0;
   padding: 10px 6px 3px;
-  font-size: 10.5px;
+  font-size: 12px;
   color: #fff;
   text-align: left;
   white-space: nowrap;
@@ -4679,7 +4711,7 @@ button.settings-callout-icon:hover {
   background: conic-gradient(#e5484d, #e8b339, #46a758, #19b6c9, #4c8bf5, #8b7cf6, #d6409f, #e5484d);
 }
 .icon-picker-count {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--onyx-text-faint);
   min-width: 34px;
   text-align: right;
@@ -4772,7 +4804,7 @@ button.settings-callout-icon:hover {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--onyx-text-faint);
 }
@@ -5403,7 +5435,7 @@ button.settings-callout-icon:hover {
   border-bottom-width: 2px;
   border-radius: 5px;
   font-family: var(--onyx-font-ui);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: center;
   color: var(--onyx-text-dim);
   background: var(--onyx-surface);
@@ -5443,7 +5475,7 @@ button.settings-callout-icon:hover {
 .licenses-body pre {
   margin: 0;
   padding: 12px 0;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -5710,4 +5742,39 @@ button.settings-callout-icon:hover {
   outline-offset: 2px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--onyx-accent) 14%, transparent);
+}
+
+/* ── Detalles que pone el navegador ─────────────────────────────── */
+:root {
+  accent-color: var(--onyx-accent);
+}
+[data-platform='mobile'] kbd {
+  display: none;
+}
+[data-platform='mobile'] .page-header .note-title-input {
+  font-size: 28px;
+}
+[data-platform='mobile'] .page-title-row .page-icon {
+  width: 40px;
+  height: 38px;
+}
+[data-platform='mobile'] .page-title-row .page-icon svg {
+  width: 30px;
+  height: 30px;
+}
+[data-platform='mobile'] .page-title-row .page-icon .page-glyph-text {
+  font-size: 30px !important;
+}
+.settings-theme.is-system .settings-theme-dot {
+  background: linear-gradient(90deg, #f4f4f6 50%, #17171c 50%);
+  box-shadow: inset 0 0 0 1px var(--onyx-border);
+}
+[data-platform='mobile'] .props-row {
+  grid-template-columns: 116px 1fr;
+}
+[data-platform='mobile'] .prop-list-input {
+  min-width: 40px;
+}
+:where(a) {
+  color: var(--onyx-accent);
 }

@@ -54,6 +54,7 @@ import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
 import { closeOutside, currentOpener, useOutsideClose } from './popover'
 import { blockDrag } from '../blockDrag'
+import { pendingFocus } from '../editorActions'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
 
@@ -314,6 +315,13 @@ const SidebarView = memo(function SidebarView(props: Props) {
     revealed.current = selected
     const missing = need.filter((f) => !expanded.has(f))
     if (missing.length) setExpanded((prev) => new Set([...prev, ...missing]))
+    // y a la vista (tras desplegar): puede estar también en favoritas
+    window.setTimeout(() => {
+      const rows = [...document.querySelectorAll<HTMLElement>(`.tree-row[data-node="${CSS.escape(selected)}"]`)]
+      const box = rows[0]?.closest('.sb-scroll')?.getBoundingClientRect()
+      const seen = (r: DOMRect) => !!box && r.top >= box.top && r.bottom <= box.bottom
+      if (box && !rows.some((r) => seen(r.getBoundingClientRect()))) rows.at(-1)?.scrollIntoView({ block: 'center' })
+    })
     // solo al cambiar de nota o de árbol
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, tree])
@@ -416,7 +424,8 @@ const SidebarView = memo(function SidebarView(props: Props) {
 
   const startRename = (node: PageNode) => setEditing({ id: nodeId(node), value: node.name })
 
-  const commitRename = async () => {
+  /** `refocus` (con Enter): el foco vuelve a la línea; otro Enter abre la página. */
+  const commitRename = async (refocus = false) => {
     if (!editing) return
     const value = editing.value.trim()
     if (editing.id.startsWith('section:')) {
@@ -428,13 +437,22 @@ const SidebarView = memo(function SidebarView(props: Props) {
       return
     }
     const node = nodeById(editing.id)
+    const back = (name: string) => {
+      if (!refocus || !node?.path) return
+      const dir = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/') + 1) : ''
+      const ext = /\.\w+$/.exec(node.path)?.[0] ?? ''
+      window.setTimeout(() => document.querySelector<HTMLElement>(`.tree-row[data-node="${CSS.escape(dir + name + ext)}"]`)?.focus())
+    }
     if (!node || !value || value === node.name) {
       setEditing(null)
+      if (node) back(node.name)
       return
     }
     const ok = node.path ? await onRenamePage(node.path, value) : node.folder ? await onRenameFolder(node.folder, value) : false
-    if (ok) setEditing(null)
-    else setEditing({ ...editing, error: true })
+    if (ok) {
+      setEditing(null)
+      back(value)
+    } else setEditing({ ...editing, error: true })
   }
 
   // Supr borra la página de la fila elegida y F2 la renombra; en cuanto el
@@ -457,7 +475,11 @@ const SidebarView = memo(function SidebarView(props: Props) {
       startRename(node)
     } else if (e.key === 'Enter' && e.target === row) {
       e.preventDefault()
-      openNode(node)
+      if (view === 'note' && node.path === selected) document.querySelector<HTMLElement>('.ProseMirror')?.focus()
+      else {
+        pendingFocus.body = true
+        openNode(node)
+      }
     } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && node.folder && node.children.length) {
       const open = expanded.has(node.folder)
       if ((e.key === 'ArrowRight') !== open) toggle(node.folder)
@@ -651,7 +673,7 @@ const SidebarView = memo(function SidebarView(props: Props) {
               onFocus={(e) => e.currentTarget.select()}
               onBlur={() => void commitRename()}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void commitRename()
+                if (e.key === 'Enter') void commitRename(true)
                 if (e.key === 'Escape') setEditing(null)
               }}
             />
@@ -675,6 +697,7 @@ const SidebarView = memo(function SidebarView(props: Props) {
             </button>
             <button
               type="button"
+              className="tree-add"
               tabIndex={-1}
               title={tr('tree.addChild')}
               onClick={() => {

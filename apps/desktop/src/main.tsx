@@ -5,6 +5,8 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { logError } from './api'
 import { preloadIconPicker } from './icons'
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/inter/wght-italic.css'
 import './styles.css'
 import './shell.css'
 

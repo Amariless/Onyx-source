@@ -96,14 +96,17 @@ export const THEMES: ThemeDef[] = [
 export const ACCENTS = ['#8b7cf6', '#4c8bf5', '#19b6c9', '#46a758', '#e8b339', '#f5763b', '#e5484d', '#d6409f']
 
 const FONTS: Record<EditorFont, string> = {
-  sans: "'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif",
+  sans: "'Inter Variable', 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif",
   serif: "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Noto Serif', serif",
   mono: "ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, monospace",
 }
 
-const WIDTHS: Record<PageWidth, string> = { narrow: '640px', normal: '760px', wide: '940px', full: '100%' }
+const WIDTHS: Record<PageWidth, string> = { narrow: '640px', normal: '740px', wide: '940px', full: '100%' }
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: 'onyx-dark', accent: null, fontSize: 15.5, editorFont: 'sans', width: 'normal' }
+/** Claro u oscuro según el sistema. */
+export const SYSTEM_THEME = 'system'
+
+export const DEFAULT_APPEARANCE: Appearance = { theme: SYSTEM_THEME, accent: null, fontSize: 16, editorFont: 'sans', width: 'normal' }
 
 const KEY = 'onyx.appearance'
 
@@ -127,7 +130,10 @@ export function saveAppearance(a: Appearance) {
   }
 }
 
-export const themeOf = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]
+export const systemLight = () => window.matchMedia('(prefers-color-scheme: light)')
+
+export const themeOf = (id: string): ThemeDef =>
+  THEMES.find((t) => t.id === (id === SYSTEM_THEME && systemLight().matches ? 'onyx-light' : id)) ?? THEMES[0]
 
 function rgb(hex: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())

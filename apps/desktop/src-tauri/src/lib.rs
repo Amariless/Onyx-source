@@ -6,6 +6,8 @@
 //! a la vez (imposible un deadlock). Todos los comandos son async y el trabajo
 //! de disco corre en hilos de bloqueo: la UI nunca se congela.
 
+#[cfg(target_os = "linux")]
+mod cli;
 mod ai;
 mod covers;
 mod export;
@@ -1792,8 +1794,17 @@ fn spell_languages(lang: Option<&str>) -> Vec<String> {
     out
 }
 
+/// Configuración de la app (una sola vez: el macro incrusta toda la interfaz).
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    if let Some(code) = cli::run(context) {
+        std::process::exit(code);
+    }
     // Linux: la ventana se presenta como `com.onyx.notes` (el nombre de su
     // lanzador .desktop) y no como el binario (`onyx-desktop`): así docks y
     // barras de tareas la asocian a su icono anclado (si no, ese icono se
@@ -1982,7 +1993,7 @@ pub fn run() {
             sync::github_create_repo,
             sync::clone_vault
         ])
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("error ejecutando Onyx");
 }
 

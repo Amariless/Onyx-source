@@ -99,3 +99,6 @@ export const ClickBelowEnd = Extension.create({
     ]
   },
 })
+
+/** La próxima página que se abra empieza con el cursor en el texto. */
+export const pendingFocus = { body: false }

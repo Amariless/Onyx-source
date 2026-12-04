@@ -49,7 +49,7 @@ export function editorExtensions(lang: Lang): Extensions {
     BlockBackground,
     OnyxImage,
     TaskList,
-    TaskItem.configure({ nested: true }),
+    TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => `${t(lang, 'mobile.task')}: ${node.firstChild?.textContent ?? ''}` } }),
     OnyxCodeBlock,
     CodeEditing,
     Callout,

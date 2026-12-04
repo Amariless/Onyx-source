@@ -34,18 +34,38 @@ export async function findUpdate(): Promise<Update | null> {
   return check({ timeout: 15_000 })
 }
 
-/** Descarga, instala y reinicia. `onProgress` recibe 0..1 (o null si no se sabe). */
-export async function installUpdate(update: Update, onProgress: (p: number | null) => void): Promise<void> {
+/** Windows solo puede sustituir Onyx con la app cerrada. */
+const installsOnClose = () => /Windows/.test(navigator.userAgent)
+
+/** Descargada y lista: se aplica al reiniciar (o, en Windows, al cerrar Onyx). */
+let pending: Update | null = null
+
+/** Descarga la versión nueva y la deja lista. `onProgress` recibe 0..1 (o null si no se sabe). */
+export async function prepareUpdate(update: Update, onProgress: (p: number | null) => void = () => {}): Promise<void> {
+  if (pending === update) return
   let total = 0
   let done = 0
-  await update.downloadAndInstall((ev) => {
+  await update.download((ev) => {
     if (ev.event === 'Started') total = ev.data.contentLength ?? 0
     if (ev.event === 'Progress') {
       done += ev.data.chunkLength
       onProgress(total ? done / total : null)
     }
   })
-  await relaunch()
+  // Linux: se cambia ya el archivo; la versión nueva sale la próxima vez que se abra
+  if (!installsOnClose()) await update.install()
+  pending = update
+}
+
+/** Reinicia con la versión ya preparada. */
+export async function restartUpdated(): Promise<void> {
+  if (pending && installsOnClose()) await pending.install()
+  else await relaunch()
+}
+
+/** Al cerrar Onyx: instala lo que quedó listo, sin volver a abrir la app. */
+export async function installOnClose(): Promise<void> {
+  if (pending && installsOnClose()) await pending.install({ restartAfterInstall: false })
 }
 
 export async function appVersion(): Promise<string> {
@@ -56,21 +76,25 @@ export async function appVersion(): Promise<string> {
   }
 }
 
-const AUTO_OFF_KEY = 'onyx.updates.auto.off'
+/** Qué hacer con las versiones nuevas: instalarlas solas, avisar o no buscarlas. */
+export type UpdateMode = 'auto' | 'ask' | 'off'
 
-/** ¿Se buscan versiones nuevas al abrir Onyx? (sí, salvo que se apague en Acerca de) */
-export function autoUpdateCheck(): boolean {
+const MODE_KEY = 'onyx.updates.mode'
+
+export function updateMode(): UpdateMode {
   try {
-    return localStorage.getItem(AUTO_OFF_KEY) !== '1'
+    const mode = localStorage.getItem(MODE_KEY)
+    if (mode === 'auto' || mode === 'ask' || mode === 'off') return mode
+    // antes solo se podía apagar
+    return localStorage.getItem('onyx.updates.auto.off') === '1' ? 'off' : 'ask'
   } catch {
-    return true
+    return 'ask'
   }
 }
 
-export function setAutoUpdateCheck(on: boolean) {
+export function setUpdateMode(mode: UpdateMode) {
   try {
-    if (on) localStorage.removeItem(AUTO_OFF_KEY)
-    else localStorage.setItem(AUTO_OFF_KEY, '1')
+    localStorage.setItem(MODE_KEY, mode)
   } catch {
     // sin almacenamiento: dura lo que la sesión
   }

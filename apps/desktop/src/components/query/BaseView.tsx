@@ -55,12 +55,14 @@ interface Props {
   /** Clave para recordar la vista activa */
   storageKey?: string
   embedded?: boolean
+  /** Cómo empezar, mientras la base está vacía */
+  emptyHint?: string
 }
 
 const FILE_PROPS = ['file.name', 'file.basename', 'file.path', 'file.folder', 'file.ext', 'file.size', 'file.ctime', 'file.mtime', 'file.tags', 'file.links', 'file.backlinks']
 
 /** Base de datos sobre las notas del vault (formato Bases de Obsidian). */
-export function BaseView({ text, from, q, onChangeText, initialView, storageKey, embedded }: Props) {
+export function BaseView({ text, from, q, onChangeText, initialView, storageKey, embedded, emptyHint }: Props) {
   const data = useDataset(q.seq, q.lang)
   const parsed = useMemo((): { config: BaseConfig | null; error: string | null } => {
     try {
@@ -324,6 +326,7 @@ export function BaseView({ text, from, q, onChangeText, initialView, storageKey,
                 <tr>
                   <td colSpan={result.columns.length + (edit ? 1 : 0)} className="q-empty">
                     {tr('query.noResults')}
+                    {emptyHint ? <p className="base-explain">{emptyHint}</p> : null}
                   </td>
                 </tr>
               ) : null}
@@ -385,8 +388,8 @@ function Cell({ id, value, row, q }: { id: string; value: Value; row: BaseRow; q
     return (
       <td className="base-name">
         <button type="button" className="q-link base-open" onClick={() => q.openNote(row.path)}>
-          {row.row.isNote ? <FileText size={14} /> : fileKind(row.path) === 'image' ? <ImageIcon size={14} /> : <Paperclip size={14} />}{' '}
-          {String(value ?? '').replace(/\.md$/i, '')}
+          {row.row.isNote ? <FileText size={14} /> : fileKind(row.path) === 'image' ? <ImageIcon size={14} /> : <Paperclip size={14} />}
+          <span>{String(value ?? '').replace(/\.md$/i, '')}</span>
         </button>
       </td>
     )

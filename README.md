@@ -95,7 +95,7 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   Bases con sus propiedades); como proyecto nuevo o dentro del abierto
 - Exportar como en Notion: Markdown y CSV, HTML o PDF, con o sin subpáginas
   (una página, o el proyecto entero desde Ajustes)
-- Actualizaciones automáticas firmadas en las versiones publicadas
+- Actualizaciones firmadas: con un aviso, solas o con `onyx update` (Linux)
 - **Asistente de IA** (Ctrl+J o ✨ al seleccionar): mejorar, corregir, resumir,
   traducir o continuar, con Claude, Ollama local o un servidor compatible con
   OpenAI; se puede apagar entera desde Ajustes

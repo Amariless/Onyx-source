@@ -67,6 +67,7 @@ export function HomeView(props: Props) {
       ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })
       : d.toLocaleDateString(lang, { day: 'numeric', month: 'short' })
   }
+  const title = (path: string) => noteName(path).replace(/\.base$/i, '')
   const glyph = (path: string, size = 16) => (
     <PageGlyph icon={icons.get(path)} fallback={/\.base$/i.test(path) ? Table2 : FileText} size={size} />
   )
@@ -151,7 +152,7 @@ export function HomeView(props: Props) {
               {favs.map((p) => (
                 <button key={p} type="button" className="home-card" onClick={() => onOpen(p)}>
                   <span className="home-card-icon">{glyph(p, 22)}</span>
-                  <span className="home-card-title">{noteName(p)}</span>
+                  <span className="home-card-title">{title(p)}</span>
                   <span className="home-card-path">{dirLabel(p) || projectName}</span>
                 </button>
               ))}
@@ -170,7 +171,7 @@ export function HomeView(props: Props) {
               {recents.map((p) => (
                 <button key={p} type="button" className="home-row" onClick={() => onOpen(p)}>
                   <span className="home-row-icon">{glyph(p)}</span>
-                  <span className="home-row-title">{noteName(p)}</span>
+                  <span className="home-row-title">{title(p)}</span>
                   <span className="home-row-path">{dirLabel(p)}</span>
                   <span className="home-row-when">{when(byPath.get(p)?.updated)}</span>
                 </button>

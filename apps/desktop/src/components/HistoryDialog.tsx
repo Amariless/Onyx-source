@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Snapshot } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText } from '../api'
+import { useDialog } from '../dialogs'
 
 interface Props {
   path: string
@@ -40,8 +41,9 @@ export function HistoryDialog({ path, lang, tr, onClose, beforeRestore, onRestor
 
   const fmt = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })
 
+  const dialog = useDialog(onClose)
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('history.title')} onClick={onClose}>
+    <div ref={dialog} className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('history.title')} onClick={onClose}>
       <div className="dialog history-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{tr('history.title')}</h2>
         {error ? <p className="dialog-msg">{error}</p> : null}

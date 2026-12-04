@@ -23,6 +23,7 @@ import { AudioPlayer } from './AudioPlayer'
 import { PageGlyph, type PageIconData } from '../icons'
 import type { ConfirmRequest } from './ConfirmDialog'
 import { isMobile } from '../platform'
+import { useDialog } from '../dialogs'
 
 type Kind = 'all' | 'images' | 'audio' | 'video' | 'docs' | 'otros'
 type Mode = 'page' | 'all' | 'tree'
@@ -401,8 +402,9 @@ function FilePreview(props: {
     }
   }
   const Icon = KIND_ICON[a.kind] ?? File
+  const dialog = useDialog(onClose)
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('files.title')} onMouseDown={onClose}>
+    <div ref={dialog} className="dialog-overlay" role="dialog" aria-modal="true" aria-label={tr('files.title')} onMouseDown={onClose}>
       <div className="dialog file-preview" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-head">
           <h2 title={a.path}>{a.name}</h2>

@@ -25,7 +25,7 @@ import { editorExtensions } from '../editorExtensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
-import { clickBelowEnd, editorActions, pendingFind, textStats } from '../editorActions'
+import { clickBelowEnd, editorActions, pendingFind, pendingFocus, textStats } from '../editorActions'
 import { foldedIndexes, foldKey, setFoldedIndexes } from '../fold'
 import { codeEditingLabels, unfence } from '../codeEditing'
 import type { CalloutType } from '../callouts'
@@ -34,6 +34,7 @@ import type { QueryActions } from '../queryData'
 import { PageGlyph, type PageIconData } from '../icons'
 import { BlockHandle } from './BlockHandle'
 import { IconPicker } from './IconPicker'
+import { TitleField } from './TitleField'
 import { FormatMenu } from './FormatMenu'
 import { KanbanView } from './KanbanView'
 import { LinkHoverPreview } from './LinkPreview'
@@ -221,7 +222,7 @@ export function NoteEditor(props: Props) {
   )
   const [titleInput, setTitleInput] = useState(() => shownTitle(path))
   useEffect(() => setTitleInput(shownTitle(path)), [path, shownTitle])
-  const titleRef = useRef<HTMLInputElement>(null)
+  const titleRef = useRef<HTMLTextAreaElement>(null)
 
   // ── Slash menu ────────────────────────────────────────────────────────
   interface SlashState {
@@ -951,8 +952,12 @@ export function NoteEditor(props: Props) {
 
   // página recién creada: se escribe el título directamente
   useEffect(() => {
-    if (ready && focusTitle) titleRef.current?.focus()
-  }, [ready, focusTitle])
+    if (!ready) return
+    if (focusTitle) titleRef.current?.focus()
+    // abierta para escribir (recién creada, o Enter en la barra lateral)
+    else if (pendingFocus.body) editor?.commands.focus('end')
+    pendingFocus.body = false
+  }, [ready, focusTitle, editor])
 
   // plantillas: Markdown en el cursor y propiedades nuevas (sin pisar las que hay)
   useEffect(() => {
@@ -1257,14 +1262,12 @@ export function NoteEditor(props: Props) {
               >
                 <PageGlyph icon={pageIcon} fallback={FileText} size={40} strokeWidth={1.5} />
               </button>
-              <input
-                ref={titleRef}
-                className="note-title-input"
+              <TitleField
+                fieldRef={titleRef}
                 readOnly={locked}
-                type="text"
                 placeholder={tr('note.untitled')}
                 value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
+                onText={setTitleInput}
                 onBlur={() => void commitTitle()}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

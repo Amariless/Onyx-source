@@ -60,7 +60,10 @@ export function CommentRail({ editor, compose, onComposeDone, tr }: Props) {
       const r = el?.getBoundingClientRect()
       if (!node || !r || r.height === 0) continue
       const line = node.isTextblock || node.type.name.endsWith('Item') ? 0 : 2
-      out.push({ pos, top: r.top - origin.top + line, left: blockRight(editor.view, pos) - origin.left + 10 })
+      const left = blockRight(editor.view, pos) - origin.left + 10
+      // sin margen a la derecha (móvil): dentro de la pantalla, algo por encima de la línea
+      const max = origin.width - 44
+      out.push({ pos, top: r.top - origin.top + (left > max ? line - 14 : line), left: Math.min(left, max) })
     }
     setSpots(out)
   }, [editor, threads, open])

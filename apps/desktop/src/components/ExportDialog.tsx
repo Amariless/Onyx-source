@@ -6,6 +6,7 @@ import { errorText } from '../api'
 import { directPdf, runExport, type ExportDeps, type ExportFormat, type ExportOutcome } from '../exporter'
 import { exportPlan, flatten } from '../exporter/plan'
 import { isMobile } from '../platform'
+import { useDialog } from '../dialogs'
 
 interface Props {
   /** Lo que se exporta: una página (con sus subpáginas) o todo el proyecto */
@@ -82,8 +83,9 @@ export function ExportDialog({ roots, name, project, deps, onDone, onClose, tr }
     }
   }
 
+  const dialog = useDialog(busy ? null : onClose)
   return (
-    <div className="dialog-overlay" role="dialog" aria-modal="true" aria-label={project ? tr('export.projectTitle', { name }) : tr('export.title', { name })} onClick={busy ? undefined : onClose}>
+    <div ref={dialog} className="dialog-overlay" role="dialog" aria-modal="true" aria-label={project ? tr('export.projectTitle', { name }) : tr('export.title', { name })} onClick={busy ? undefined : onClose}>
       <div className="dialog export-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{project ? tr('export.projectTitle', { name }) : tr('export.title', { name })}</h2>
         <div className="export-formats" role="radiogroup" aria-label={tr('export.format')}>

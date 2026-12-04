@@ -1,19 +1,19 @@
 import { useEffect, useRef } from 'react'
 
-// El último elemento pulsado (y cuándo): al abrirse un menú, es el botón que
-// lo abrió. Se escucha en captura antes que nadie.
-let lastDown: { el: Element; at: number } | null = null
+// El último elemento pulsado: al abrirse un menú, es el botón que lo abrió
+// (por mucho que tarde en abrirse). Se escucha en captura antes que nadie.
+let lastDown: Element | null = null
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', (e) => (lastDown = { el: e.target as Element, at: Date.now() }), true)
+  window.addEventListener('pointerdown', (e) => (lastDown = e.target as Element), true)
+  window.addEventListener('keydown', () => (lastDown = null), true)
 }
 
 /**
  * El botón que acaba de abrir un menú: llamarlo al abrirse (en su efecto).
- * Null si se abrió con el teclado o hace rato.
+ * Null si se abrió con el teclado.
  */
 export function currentOpener(): Element | null {
-  if (!lastDown || Date.now() - lastDown.at > 1000) return null
-  return lastDown.el.closest?.('button, [role="button"], a') ?? null
+  return lastDown?.closest?.('button, [role="button"], a') ?? null
 }
 
 /**

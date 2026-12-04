@@ -196,10 +196,11 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   antes de nada y sus enlaces `.html` se reescriben a `.md`. El tipo de
   comprimido se detecta por la firma, no por la extensión.
 - **Actualizaciones**: `tauri-plugin-updater` con firma. La clave privada vive
-  fuera del repo (`~/.tauri/onyx-updater.key`; en CI, secreto
-  `TAURI_SIGNING_PRIVATE_KEY`) y la pública en `tauri.conf.json`. El canal
-  (`latest.json` de las releases del repositorio) solo se fija en el workflow
-  de publicación: las builds locales no buscan actualizaciones.
+  en `~/.tauri/onyx-updater.key` y nunca sube a GitHub. Onyx busca al abrirse y
+  cada 6 h; *Ajustes › Acerca de › Versiones nuevas* elige entre instalar solas,
+  avisar (por defecto) o no buscar. En Windows el instalador se ejecuta al
+  cerrar. En Linux (AppImage) también vale `onyx update` (`src-tauri/src/cli.rs`).
+  En Android solo hay aviso con el enlace de descarga.
 - **Publicar**: etiqueta `v*` → `.github/workflows/release.yml` crea un
   borrador de release con AppImage/deb y NSIS (ES/EN)/MSI firmados.
 - **E2E**: Playwright sobre la UI con el backend simulado (`pnpm e2e`), en CI.

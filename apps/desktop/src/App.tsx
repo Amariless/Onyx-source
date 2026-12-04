@@ -81,10 +81,11 @@ import { SyncPanel } from './components/SyncPanel'
 import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
 import { UpdateBanner } from './components/UpdateBanner'
-import { autoUpdateCheck, findRelease, findUpdate, type Update } from './updater'
+import { findRelease, findUpdate, installOnClose, prepareUpdate, updateMode, type Update } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
-import { editorActions, pendingFind } from './editorActions'
+import { editorActions, pendingFind, pendingFocus } from './editorActions'
+import { dialogOpen } from './dialogs'
 import { linkSource } from './linkSuggest'
 import { firstStepsNote } from './firstSteps'
 import { PageGlyph, type PageIconData } from './icons'
@@ -94,7 +95,7 @@ import { useOutsideClose } from './components/popover'
 import { useZoom } from './zoom'
 import { isMobile } from './platform'
 import { Welcome } from './components/Welcome'
-import { applyAppearance, loadAppearance, saveAppearance, themeOf, type Appearance } from './appearance'
+import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemLight, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
 import { lazyView } from './lazyView'
@@ -245,6 +246,12 @@ export function App() {
   useEffect(() => {
     applyAppearance(appearance)
     saveAppearance(appearance)
+    // «Sistema»: si cambia a claro u oscuro con Onyx abierto, le sigue
+    if (appearance.theme !== SYSTEM_THEME) return
+    const mq = systemLight()
+    const on = () => applyAppearance(appearance)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
   }, [appearance])
   useEffect(() => {
     localStorage.setItem('onyx.lang', lang)
@@ -459,21 +466,49 @@ export function App() {
   const [update, setUpdate] = useState<Update | null>(null)
   /** Versión nueva sin actualizador integrado (Android): se descarga del repositorio */
   const [release, setRelease] = useState<ReleaseInfo | null>(null)
+  /** Se descargó sola: el aviso solo pide reiniciar */
+  const [updateReady, setUpdateReady] = useState(false)
+  /** Última versión avisada: si se deja para luego, no se repite en esta sesión */
+  const announced = useRef('')
   useEffect(() => {
-    if (!autoUpdateCheck()) return
-    const timer = window.setTimeout(() => {
-      // el escritorio se actualiza solo (firmado); el móvil avisa y abre la descarga
-      const viaRelease = () =>
-        findRelease()
-          .then(setRelease)
-          .catch(() => {})
-      if (isMobile()) void viaRelease()
-      else
-        findUpdate()
-          .then((u) => (u ? setUpdate(u) : null))
-          .catch(viaRelease) // build sin canal de actualizaciones: al menos se avisa
-    }, 6000)
-    return () => window.clearTimeout(timer)
+    // el escritorio se actualiza solo (firmado); el móvil avisa y abre la descarga
+    const viaRelease = async () => {
+      const r = await findRelease()
+      if (!r || announced.current === r.version) return
+      announced.current = r.version
+      setRelease(r)
+    }
+    const look = async () => {
+      const mode = updateMode()
+      if (mode === 'off') return
+      if (isMobile()) return viaRelease()
+      let u: Update | null
+      try {
+        u = await findUpdate()
+      } catch {
+        return viaRelease() // build sin canal de actualizaciones: al menos se avisa
+      }
+      if (!u || announced.current === u.version) return
+      announced.current = u.version
+      let ready = false
+      if (mode === 'auto') {
+        // si no se puede instalar sola (p. ej. sin permiso de escritura), el aviso de siempre
+        ready = await prepareUpdate(u).then(
+          () => true,
+          () => false,
+        )
+      }
+      setUpdateReady(ready)
+      setUpdate(u)
+    }
+    const run = () => void look().catch(() => {})
+    const first = window.setTimeout(run, 6000)
+    // quien deja Onyx abierto días enteros también se entera
+    const again = window.setInterval(run, 6 * 3600_000)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(again)
+    }
   }, [])
 
   // ── navegación (Atrás/Adelante) y páginas recientes ──────────────────
@@ -997,6 +1032,7 @@ export function App() {
         setError(tr('error.saveOnClose', { msg: errorText(lang, e) }))
         return
       }
+      await installOnClose().catch(() => {})
       await win.destroy()
     })
     return () => {
@@ -1804,6 +1840,14 @@ export function App() {
     if (view !== 'note' || !selected) return
     setTrail((prev) => (prev && prev !== selected && chainOf(tree, prev).some((n) => n.path === selected) ? prev : selected))
   }, [view, selected, tree])
+  /** Páginas para buscar y para Inicio: las notas y también las bases de datos. */
+  const pageList = useMemo(
+    () => [
+      ...notes,
+      ...files.filter((f) => /\.base$/i.test(f) && !f.startsWith('_onyx/')).map((path) => ({ path, title: noteName(path).replace(/\.base$/i, ''), updated: null })),
+    ],
+    [notes, files],
+  )
   const folders = useMemo(() => {
     const out = new Set<string>()
     for (const n of notes) {
@@ -1951,7 +1995,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
-      if (!mod || e.altKey) return
+      if (!mod || e.altKey || dialogOpen()) return
       const key = e.key.toLowerCase()
       if (key === 't' && e.shiftKey && !isMobile()) reopenTab()
       else if (key === 't' && !e.shiftKey && !isMobile()) {
@@ -2086,7 +2130,7 @@ export function App() {
   /** Avisos de versión nueva (también en la pantalla de proyectos). */
   const updates = (
     <>
-      {update ? <UpdateBanner update={update} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
+      {update ? <UpdateBanner update={update} ready={updateReady} beforeInstall={flush} onDismiss={() => setUpdate(null)} tr={tr} /> : null}
       {!update && release ? (
         <div className="update-banner" role="status">
           <span>{tr('update.available', { version: release.version })}</span>
@@ -2126,6 +2170,7 @@ export function App() {
       }}
       onUpdateFound={(u) => {
         setSettings(null)
+        setUpdateReady(false)
         setUpdate(u)
       }}
       onPluginsChanged={() => void pluginHost.load()}
@@ -2304,7 +2349,7 @@ export function App() {
           projectDescription={config.project.description}
           onDescribeProject={(d) => void saveProject({ description: d || null })}
           onPickProjectIcon={(anchor) => setIconPick({ target: { kind: 'project' }, anchor })}
-          notes={notes}
+          notes={pageList}
           recent={recent}
           favorites={config.favorites}
           icons={icons}
@@ -2389,7 +2434,7 @@ export function App() {
       style={{ '--sidebar-width': `${sidebarWidth}px`, '--sb-scale': zoom.sidebar / zoom.page } as React.CSSProperties}
     >
       {narrow && navOpen ? <div className="nav-backdrop" onClick={() => setNavOpen(false)} /> : null}
-      <div className="sidebar-slot">
+      <div className="sidebar-slot" inert={sidebarHidden}>
         <Sidebar
           projectName={name}
           projectIcon={config.project.icon}
@@ -2757,7 +2802,7 @@ export function App() {
 
       {showSearch ? (
         <SearchDialog
-          notes={notes}
+          notes={pageList}
           recent={recent}
           icons={icons}
           indexing={indexing}
@@ -2766,7 +2811,10 @@ export function App() {
             else if (find) Object.assign(pendingFind, { path: p, text: find })
             void selectNote(p)
           }}
-          onCreate={(title) => void newNote(title)}
+          onCreate={(title) => {
+            pendingFocus.body = true
+            void newNote(title)
+          }}
           onClose={() => setShowSearch(false)}
           tr={tr}
         />
