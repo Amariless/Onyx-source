@@ -59,16 +59,25 @@ fn update(mut context: tauri::Context) -> anyhow::Result<()> {
             );
         }
         let mut done = 0usize;
+        // en una terminal, el porcentaje en la misma línea; si no (un registro), cada 10 %
+        let tty = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        let mut shown = None;
         update
             .download_and_install(
                 |chunk, total| {
                     done += chunk;
                     if let Some(total) = total.filter(|t| *t > 0) {
-                        print!(
-                            "\rDescargando Onyx {}… {} %",
-                            update.version,
-                            done as u64 * 100 / total
-                        );
+                        let pct = done as u64 * 100 / total;
+                        let step = if tty { pct } else { pct / 10 * 10 };
+                        if shown == Some(step) {
+                            return;
+                        }
+                        shown = Some(step);
+                        if tty {
+                            print!("\rDescargando Onyx {}… {step} %", update.version);
+                        } else {
+                            println!("Descargando Onyx {}… {step} %", update.version);
+                        }
                         let _ = std::io::stdout().flush();
                     }
                 },
