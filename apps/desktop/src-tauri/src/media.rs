@@ -221,6 +221,67 @@ fn latest() -> anyhow::Result<ReleaseInfo> {
 /// Nombre fijo en la caché de la app: es el que abre `installUpdate` (MainActivity.kt).
 #[cfg(target_os = "android")]
 const UPDATE_FILE: &str = "onyx-update.apk";
+/// Al lado del APK: qué versión es (para saber si ya se instaló).
+#[cfg(target_os = "android")]
+const UPDATE_VERSION: &str = "onyx-update.version";
+
+/// ¿`a` es una versión más nueva que `b`? (0.2.10 > 0.2.9)
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> {
+        v.split(['.', '-'])
+            .map(|x| x.parse().unwrap_or(0))
+            .collect()
+    };
+    parts(a) > parts(b)
+}
+
+/// Al abrir Onyx: borra lo que dejó una actualización ya instalada.
+/// - Windows: el actualizador deja el instalador en `%TEMP%\Onyx-<versión>-updater-…`
+///   (la app se cierra para instalar y nadie lo borra).
+/// - Android: el APK descargado, una vez instalado (o si lleva días ahí).
+/// - Linux: la AppImage se cambia en su sitio y la copia de seguridad se borra
+///   sola; no queda nada.
+pub fn clean_update_leftovers(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        let prefix = format!("{}-", app.package_info().name);
+        if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&prefix) && name.contains("-updater-") && e.path().is_dir() {
+                    // si el instalador aún se está cerrando, la próxima vez
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let Ok(dir) = app.path().app_cache_dir() else {
+            return;
+        };
+        let _ = std::fs::remove_file(dir.join(format!("{UPDATE_FILE}.part")));
+        let apk = dir.join(UPDATE_FILE);
+        let Ok(meta) = std::fs::metadata(&apk) else {
+            return;
+        };
+        let pending = std::fs::read_to_string(dir.join(UPDATE_VERSION)).unwrap_or_default();
+        let installed = !newer(pending.trim(), &app.package_info().version.to_string());
+        let stale = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(2 * 24 * 3600));
+        if installed || stale {
+            let _ = std::fs::remove_file(&apk);
+            let _ = std::fs::remove_file(dir.join(UPDATE_VERSION));
+        }
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    let _ = app;
+}
 
 /// Android: descarga la última versión publicada a la caché de la app. La
 /// dirección sale siempre del repositorio oficial. Avisa del progreso (0 a 1).
@@ -234,7 +295,8 @@ pub async fn download_update(
     use tauri::Manager;
     let dir = app.path().app_cache_dir().map_err(anyhow::Error::from)?;
     blocking(move || {
-        let url = latest()?
+        let release = latest()?;
+        let url = release
             .download
             .ok_or_else(|| anyhow!("esta versión no tiene instalador para Android"))?;
         let res = ureq::AgentBuilder::new()
@@ -271,6 +333,7 @@ pub async fn download_update(
         }
         out.sync_all()?;
         std::fs::rename(&part, dir.join(UPDATE_FILE))?;
+        std::fs::write(dir.join(UPDATE_VERSION), &release.version)?;
         Ok(())
     })
     .await
@@ -279,6 +342,14 @@ pub async fn download_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compara_versiones() {
+        assert!(newer("0.3.0", "0.2.0"));
+        assert!(newer("0.2.10", "0.2.9"));
+        assert!(!newer("0.3.0", "0.3.0"));
+        assert!(!newer("", "0.3.0"));
+    }
 
     #[test]
     fn rutas_de_archivos_soltados() {

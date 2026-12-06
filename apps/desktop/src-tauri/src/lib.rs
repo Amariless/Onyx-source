@@ -1854,6 +1854,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             logs::start(&handle);
+            // lo que dejó una actualización ya instalada (instalador, APK)
+            let leftovers = handle.clone();
+            std::thread::spawn(move || media::clean_update_leftovers(&leftovers));
             // tamaño inicial: el de la configuración, sin pasarse de la pantalla
             // (solo la primera vez: luego, el que tenía al cerrarse)
             #[cfg(desktop)]

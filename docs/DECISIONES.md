@@ -201,6 +201,8 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
   avisar (por defecto) o no buscar. En Windows el instalador se ejecuta al
   cerrar. En Linux (AppImage) también vale `onyx update` (`src-tauri/src/cli.rs`).
   En Android descarga el APK y abre el instalador (ver MOVIL.md).
+  Al arrancar la versión nueva se borra lo que dejó la actualización
+  (`clean_update_leftovers`: el instalador de Windows en `%TEMP%`, el APK).
 - **Publicar**: etiqueta `v*` → `.github/workflows/release.yml` crea un
   borrador de release con AppImage/deb y NSIS (ES/EN)/MSI firmados.
 - **E2E**: Playwright sobre la UI con el backend simulado (`pnpm e2e`), en CI.
