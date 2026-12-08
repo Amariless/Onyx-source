@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { lowlight } from './codeLanguages'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createLowlight } from 'lowlight'
+import { grammars } from './codeGrammars'
+import { ensureLanguages, lowlight } from './codeLanguages'
+
+beforeAll(() => ensureLanguages())
 
 const classes = (tree: unknown): string[] => {
   const out: string[] = []
@@ -23,5 +27,8 @@ describe('resaltado de código', () => {
   it('deja el texto de Markdown como está', () => {
     const got = classes(lowlight.highlight('markdown', 'hola (mundo)'))
     expect(got.some((c) => c.includes('punctuation'))).toBe(false)
+  })
+  it('la lista de lenguajes es la de las gramáticas que se cargan', () => {
+    expect([...lowlight.listLanguages()].sort()).toEqual(createLowlight(grammars).listLanguages().sort())
   })
 })

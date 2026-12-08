@@ -2,7 +2,7 @@
 
 Onyx es el mismo programa en el móvil (Tauri 2): el núcleo en Rust y la
 interfaz React no cambian. Por debajo de 760 px la barra lateral es un cajón
-(botón de menú arriba a la izquierda) y los objetivos táctiles miden ≥ 40 px.
+(«Páginas» en la barra de abajo) y los objetivos táctiles miden ≥ 40 px.
 
 ## Instalar el APK en el teléfono
 
@@ -40,8 +40,14 @@ con la misma.
 ## Detalles del móvil
 
 - Actualizar: `tauri-plugin-updater` es solo de escritorio. En Android, la app
-  descarga el APK de la última versión (`download_update`, media.rs) y abre el
-  instalador del sistema (`installUpdate`, MainActivity.kt); hay que aceptarlo.
+  descarga el APK de la última versión (`download_update`, media.rs) y lo
+  instala con `PackageInstaller` (`SelfUpdate.kt`). La primera vez Android
+  pide confirmarlo; desde entonces Onyx es quien la instaló y, con Android 12
+  o más, las versiones nuevas se instalan solas al salir de la app
+  (`installOnLeave`, MainActivity.kt).
+- Interfaz propia del móvil: barra de abajo (`MobileNav`), menús como hojas
+  desde abajo, buscar a pantalla completa y gestos para el cajón. Análisis y
+  pendientes en `docs/ANALISIS-MOVIL.md`.
 - Sin llavero del sistema: el token de GitHub y la clave de la IA van a un
   archivo en los datos privados de la app.
 - Git: `git2` compila OpenSSL dentro; para HTTPS usa los certificados del

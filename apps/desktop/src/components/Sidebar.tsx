@@ -54,7 +54,7 @@ import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
 import { closeOutside, currentOpener, useOutsideClose } from './popover'
 import { blockDrag } from '../blockDrag'
-import { pendingFocus } from '../editorActions'
+import { pendingFocus } from '../editorBridge'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
 

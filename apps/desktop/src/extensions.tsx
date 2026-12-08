@@ -28,7 +28,7 @@ import { MEDIA_ACTION, MediaBlock, type MediaAction, type MediaKind } from './co
 import { isMediaLine } from './blockLinks'
 import { joinAlt, joinCrop, parseSize, sizeText, splitAlt, splitCrop } from './media'
 import { wideMax } from './pageLayout'
-import { languageId, languageList, languageName, lowlight, rememberLanguage } from './codeLanguages'
+import { languageId, languageList, languageName, lowlight, onLanguagesLoaded, rememberLanguage } from './codeLanguages'
 import { safeNodeView } from './safeNodeView'
 
 declare module '@tiptap/core' {
@@ -58,6 +58,9 @@ export const OnyxHardBreak = HardBreak.extend({
  * y resaltado de sintaxis. En disco: ```lang title="x" … ``` (el resto del
  * "meta" se conserva tal cual en `meta`).
  */
+/** Marca de la transacción que solo repinta el código (no es un cambio). */
+export const RELIGHT = 'onyxRelight'
+
 export const OnyxCodeBlock = CodeBlockLowlight.extend({
   addAttributes() {
     return {
@@ -78,6 +81,25 @@ export const OnyxCodeBlock = CodeBlockLowlight.extend({
   addProseMirrorPlugins() {
     return [
       ...(this.parent?.() ?? []),
+      // las gramáticas llegan después: al llegar, se repinta el código (el
+      // resaltado solo se recalcula cuando cambia una caja de código, así que
+      // se «toca» la primera sin cambiar nada ni guardarlo en el historial)
+      new Plugin({
+        key: new PluginKey('onyxRelight'),
+        view: (view) => ({
+          destroy: onLanguagesLoaded(() => {
+            if (view.isDestroyed) return
+            let at = -1
+            view.state.doc.descendants((node, pos) => {
+              if (at < 0 && node.type.name === this.name) at = pos
+              return at < 0
+            })
+            if (at < 0) return
+            const node = view.state.doc.nodeAt(at)!
+            view.dispatch(view.state.tr.setNodeMarkup(at, undefined, node.attrs).setMeta('addToHistory', false).setMeta(RELIGHT, true))
+          }),
+        }),
+      }),
       // una caja (destacado, cita) con una caja de código ensanchada dentro
       // crece con ella, hasta el ancho de la vista
       new Plugin({

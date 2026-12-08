@@ -71,7 +71,7 @@ import { FilesPanel } from './components/FilesPanel'
 import { HomeView } from './components/HomeView'
 import { IconPicker, prepareIconFile } from './components/IconPicker'
 import type { JournalSave } from './components/JournalSettings'
-import { CURSOR_MARK, NoteEditor, type EditorStatus, type InsertTemplate } from './components/NoteEditor'
+import type { EditorStatus, InsertTemplate } from './components/NoteEditor'
 import { ProjectDialog } from './components/ProjectDialog'
 import { SearchDialog } from './components/SearchDialog'
 import type { SettingsSection } from './components/SettingsMenu'
@@ -80,12 +80,11 @@ import { SyncPanel } from './components/SyncPanel'
 import { Topbar, type Crumb } from './components/Topbar'
 import { useSync } from './useSync'
 import { UpdateDialog } from './components/UpdateDialog'
-import { findNewVersion, installOnClose, prepareUpdate, updateMode, type NewVersion } from './updater'
+import { canInstall, findNewVersion, installOnClose, installWhenLeaving, prepareUpdate, updateMode, type NewVersion } from './updater'
 import { pluginHost, usePlugins } from './plugins/host'
 import { aiEnabled, useAiEnabled, type AiBridge } from './ai'
-import { editorActions, pendingFind, pendingFocus } from './editorActions'
+import { editorActions, linkSource, pendingFind, pendingFocus } from './editorBridge'
 import { dialogOpen } from './dialogs'
-import { linkSource } from './linkSuggest'
 import { firstStepsNote } from './firstSteps'
 import { PageGlyph, type PageIconData } from './icons'
 import { TagView } from './components/TagView'
@@ -97,12 +96,14 @@ import { Welcome } from './components/Welcome'
 import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemLight, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
-import { lazyView } from './lazyView'
+import { deferredView, lazyView } from './lazyView'
 import { MoveToDialog } from './components/MoveToDialog'
+import { MobileNav } from './components/MobileNav'
 import { TabBar } from './components/TabBar'
 import { ViewBoundary } from './components/ErrorBoundary'
 
 // vistas y diálogos que no hacen falta al abrir: se descargan al usarlos
+const NoteEditor = deferredView(() => import('./components/NoteEditor').then((m) => m.NoteEditor))
 const PdfView = lazyView(() => import('./components/PdfView').then((m) => m.PdfView))
 const HistoryDialog = lazyView(() => import('./components/HistoryDialog').then((m) => m.HistoryDialog))
 const SettingsMenu = lazyView(() => import('./components/SettingsMenu').then((m) => m.SettingsMenu))
@@ -474,8 +475,13 @@ export function App() {
       last = Date.now()
       const found = await findNewVersion()
       if (!found) return
-      // si no se puede instalar sola (p. ej. sin permiso de escritura), el aviso de siempre
-      const ready = mode === 'auto' && !!found.update && (await prepareUpdate(found).then(() => true, () => false))
+      // «Instalar solas»: se descarga ya; si no se puede (p. ej. sin permiso de escritura), el aviso de siempre
+      const ready = mode === 'auto' && canInstall(found) && (await prepareUpdate(found).then(() => true, () => false))
+      // Android: si no hace falta preguntar, se instala al salir de Onyx, sin ventana
+      if (ready && found.release && installWhenLeaving()) {
+        flash(tr('update.onLeave', { version: found.version }))
+        return
+      }
       setUpdateReady(ready)
       setUpdate(found)
     }
@@ -493,6 +499,8 @@ export function App() {
       window.removeEventListener('focus', run)
       document.removeEventListener('visibilitychange', run)
     }
+    // solo al abrir: flash y tr no cambian de forma que importe
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // ── navegación (Atrás/Adelante) y páginas recientes ──────────────────
@@ -631,11 +639,40 @@ export function App() {
     },
     [move],
   )
+  const navOpenRef = useRef(navOpen)
+  navOpenRef.current = navOpen
+  // Móvil: deslizar desde el borde izquierdo abre las páginas; hacia la
+  // izquierda, las cierra (como el cajón de cualquier app de Android)
+  useEffect(() => {
+    if (!narrow || !isMobile()) return
+    let start: { x: number; y: number; open: boolean } | null = null
+    const down = (e: TouchEvent) => {
+      const t = e.touches[0]
+      if (e.touches.length !== 1 || !t) return
+      const open = navOpenRef.current
+      start = open || t.clientX < 24 ? { x: t.clientX, y: t.clientY, open } : null
+    }
+    const up = (e: TouchEvent) => {
+      const t = e.changedTouches[0]
+      if (!start || !t) return
+      const dx = t.clientX - start.x
+      const dy = Math.abs(t.clientY - start.y)
+      if (dy < Math.abs(dx) * 0.7) {
+        if (!start.open && dx > 60) setNavOpen(true)
+        else if (start.open && dx < -60) setNavOpen(false)
+      }
+      start = null
+    }
+    window.addEventListener('touchstart', down, { passive: true })
+    window.addEventListener('touchend', up, { passive: true })
+    return () => {
+      window.removeEventListener('touchstart', down)
+      window.removeEventListener('touchend', up)
+    }
+  }, [narrow])
   // Botón Atrás de Android: primero cierra lo que esté encima (barra lateral,
   // diálogo, menú); si no, vuelve a la página anterior; si no queda nada,
   // guarda y sale. Sin esto, con un diálogo abierto se navegaba por debajo.
-  const navOpenRef = useRef(navOpen)
-  navOpenRef.current = navOpen
   useEffect(() => {
     if (!isMobile()) return
     const closeTopLayer = (): boolean => {
@@ -1507,7 +1544,7 @@ export function App() {
       if (!path || !insertRef.current) return
       try {
         const out = await renderTemplate(tplPath, path)
-        const text = out.cursor === null ? out.text : out.text.slice(0, out.cursor) + CURSOR_MARK + out.text.slice(out.cursor)
+        const text = out.cursor === null ? out.text : out.text.slice(0, out.cursor) + '\uE002' + out.text.slice(out.cursor)
         const parsed = await api.parseFrontmatter(text)
         insertRef.current(parsed.body, parsed.frontmatter)
       } catch (e) {
@@ -2500,7 +2537,8 @@ export function App() {
       </div>
       <main className="main">
         <Topbar
-          sidebarHidden={sidebarHidden}
+          // en el móvil la barra de abajo ya lleva a las páginas
+          sidebarHidden={sidebarHidden && !(narrow && isMobile())}
           onShowSidebar={() => (narrow ? setNavOpen(true) : setCollapsed(false))}
           canBack={nav.at > 0}
           canForward={nav.at < nav.stack.length - 1}
@@ -2572,6 +2610,29 @@ export function App() {
           </div>
         ) : null}
       </main>
+      {narrow && isMobile() ? (
+        <MobileNav
+          active={navOpen ? 'pages' : view === 'home' ? 'home' : view === 'tasks' ? 'tasks' : null}
+          onHome={() => {
+            setNavOpen(false)
+            void go({ view: 'home', path: null, tag: null })
+          }}
+          onPages={() => setNavOpen((o) => !o)}
+          onNew={() => {
+            setNavOpen(false)
+            void newNote()
+          }}
+          onSearch={() => {
+            setNavOpen(false)
+            setShowSearch(true)
+          }}
+          onTasks={() => {
+            setNavOpen(false)
+            openView('tasks')
+          }}
+          tr={tr}
+        />
+      ) : null}
 
       {toast ? (
         <div className={`toast ${toast.action ? 'has-action' : ''}`} role="status">
@@ -2638,7 +2699,8 @@ export function App() {
                   return [
                     'sep' as const,
                     { icon: <Lock size={15} />, label: tr('page.lock'), checked: locked, run: () => editorActions.setLocked(!locked) },
-                    { icon: <MoveHorizontal size={15} />, label: tr('page.fullWidth'), checked: wide, run: () => editorActions.setCssClass('wide', !wide, ['wide-page']) },
+                    // en el móvil la página ya ocupa todo el ancho
+                    ...(isMobile() ? [] : [{ icon: <MoveHorizontal size={15} />, label: tr('page.fullWidth'), checked: wide, run: () => editorActions.setCssClass('wide', !wide, ['wide-page']) }]),
                     { icon: <ALargeSmall size={15} />, label: tr('page.smallText'), checked: small, run: () => editorActions.setCssClass('small-text', !small) },
                   ]
                 })()

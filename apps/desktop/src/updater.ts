@@ -26,7 +26,10 @@ export interface NewVersion {
 }
 
 interface AndroidBridge {
-  installUpdate?(): boolean
+  /** "started" · "permission" (se abrió el ajuste para permitirlo) · "missing" */
+  installUpdate?(): string
+  canUpdateSilently?(): boolean
+  installOnLeave?(on: boolean): void
 }
 const android = () => (window as { OnyxAndroid?: AndroidBridge }).OnyxAndroid
 
@@ -81,14 +84,33 @@ export async function prepareUpdate(v: NewVersion, onProgress: (p: number | null
   pending = update
 }
 
-/** Aplica la versión ya preparada: reinicia Onyx o, en Android, abre el instalador del sistema. */
-export async function applyUpdate(): Promise<void> {
+/**
+ * Aplica la versión ya preparada: reinicia Onyx o, en Android, la instala
+ * (Onyx se cierra y vuelve con la nueva). `permission`: antes hay que dejar
+ * que Onyx instale apps (se abrió ese ajuste de Android).
+ */
+export async function applyUpdate(): Promise<'started' | 'permission'> {
   if (apk) {
-    android()?.installUpdate?.()
-    return
+    const r = android()?.installUpdate?.()
+    if (r === 'permission') return 'permission'
+    if (r !== 'started') throw new Error('missing')
+    return 'started'
   }
   if (pending && installsOnClose()) await pending.install()
   else await relaunch()
+  return 'started'
+}
+
+/**
+ * Android, modo «Instalar solas»: si la versión descargada se instalará sin
+ * preguntar, se deja para cuando el usuario salga de Onyx. False si hace
+ * falta preguntar (entonces, la ventana de aviso).
+ */
+export function installWhenLeaving(): boolean {
+  const bridge = android()
+  if (!apk || !bridge?.canUpdateSilently?.() || !bridge.installOnLeave) return false
+  bridge.installOnLeave(true)
+  return true
 }
 
 /** Al cerrar Onyx: instala lo que quedó listo, sin volver a abrir la app. */
@@ -114,9 +136,9 @@ export function updateMode(): UpdateMode {
     const mode = localStorage.getItem(MODE_KEY)
     if (mode === 'auto' || mode === 'ask' || mode === 'off') return mode
     // antes solo se podía apagar
-    return localStorage.getItem('onyx.updates.auto.off') === '1' ? 'off' : 'ask'
+    return localStorage.getItem('onyx.updates.auto.off') === '1' ? 'off' : 'auto'
   } catch {
-    return 'ask'
+    return 'auto'
   }
 }
 

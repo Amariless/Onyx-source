@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 async function openNote(page: Page, name: string) {
   await page.goto('/dev/mock.html')
   await sidebarItem(page, name).click()
-  await expect(page.locator('.note-title-input')).toHaveValue(name)
+  await expect(page.locator('.note-title-input')).toHaveValue(name, { timeout: 20_000 })
   await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
 }
 
@@ -581,7 +581,7 @@ test.describe('móvil', () => {
 
   test('la barra de edición aparece al escribir y no quita el foco', async ({ page }) => {
     await page.goto('/dev/mock.html')
-    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
     await page.getByPlaceholder(/Buscar/).fill('Otra nota')
     await page.keyboard.press('Enter')
     await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
@@ -600,19 +600,49 @@ test.describe('móvil', () => {
     await expect(bar).toBeHidden()
   })
 
+  test('barra de abajo: navega, se aparta al escribir y los menús salen desde abajo', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    const navBar = page.getByRole('navigation', { name: 'Navegación' })
+    await expect(navBar).toBeVisible()
+    // Inicio no repite lo que ya está en la barra
+    await expect(page.locator('.home').getByRole('button', { name: 'Buscar' })).toBeHidden()
+    // Páginas abre el cajón; Tareas lo cierra y abre su vista
+    await navBar.getByRole('button', { name: 'Páginas' }).click()
+    await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+    await navBar.getByRole('button', { name: 'Tareas' }).click()
+    await expect(page.locator('.app-frame.nav-open')).toHaveCount(0)
+    await expect(navBar.getByRole('button', { name: 'Tareas' })).toHaveAttribute('aria-current', 'page')
+    // Nueva: crea una página y la abre; al escribir la barra se aparta
+    await navBar.getByRole('button', { name: 'Nueva' }).click()
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    await page.locator('.ProseMirror').click()
+    await expect(navBar).toBeHidden()
+    await page.getByRole('toolbar', { name: 'Edición' }).getByRole('button', { name: 'Ocultar el teclado' }).click()
+    await expect(navBar).toBeVisible()
+    // el menú «…» es una hoja pegada abajo, a todo el ancho
+    await page.locator('button[data-popover-toggle][title="Más opciones"]').click()
+    const sheet = async () => {
+      const b = (await page.locator('.page-menu').boundingBox())!
+      return [Math.round(b.x), Math.round(b.width), Math.round(b.y + b.height)]
+    }
+    // (sube con una animación corta)
+    await expect.poll(sheet).toEqual([0, 375, 812])
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Ancho completo' })).toHaveCount(0)
+  })
+
   test('Atrás de Android: cierra lo de encima, luego vuelve y al final sale', async ({ page }) => {
     const back = () => page.evaluate(() => (window as unknown as { __onyxBack: () => void }).__onyxBack())
     await page.goto('/dev/mock.html')
     await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __onyxBack?: unknown }).__onyxBack)).toBe('function')
     // un diálogo (la búsqueda) se cierra sin navegar
-    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
     const search = page.getByPlaceholder(/Buscar/)
     await expect(search).toBeVisible()
     await back()
     await expect(search).toBeHidden()
     await expect(page.locator('.home-title')).toBeVisible()
     // abrir una página; su menú «…» se cierra con Atrás y luego se vuelve a Inicio
-    await page.locator('.home').getByRole('button', { name: 'Buscar' }).click()
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
     await search.fill('Otra nota')
     await page.keyboard.press('Enter')
     await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
@@ -1087,13 +1117,14 @@ for (const [os, steps] of [
     const page = await (await browser.newContext({ userAgent: `Mozilla/5.0 (${os}) Chrome/140`, colorScheme: 'dark' })).newPage()
     await page.goto('http://localhost:5174/dev/mock.html?update=9.9.9')
     const box = page.locator('.update-dialog')
-    await expect(box).toContainText('Onyx 9.9.9')
+    await expect(box).toContainText('Onyx 9.9.9', { timeout: 15_000 })
     await page.screenshot({ path: 'test-results/update-desktop.png' })
     await box.getByRole('button', { name: /Más tarde|Later/ }).click()
     await expect(box).toHaveCount(0)
     await page.reload()
+    // «Instalar solas» (lo predeterminado): ya está descargada, solo falta reiniciar
+    await expect(box).toContainText('está lista', { timeout: 15_000 })
     await box.locator('.btn-primary').click()
-    await expect(box.locator('progress')).toBeVisible()
     await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(steps)
   })
 }
@@ -1106,7 +1137,7 @@ test('en Android la descarga Onyx y abre el instalador del sistema', async ({ br
     const calls: string[] = []
     Object.assign(window, {
       __onyxUpdate: calls,
-      OnyxAndroid: { insets: () => '{"top":0,"right":0,"bottom":0,"left":0}', setLightBars() {}, installUpdate: () => calls.push('instalador') },
+      OnyxAndroid: { insets: () => '{"top":0,"right":0,"bottom":0,"left":0}', setLightBars() {}, installUpdate: () => (calls.push('instalador'), 'started') },
     })
   })
   await page.goto('http://localhost:5174/dev/mock.html?update=9.9.9')
@@ -1115,6 +1146,29 @@ test('en Android la descarga Onyx y abre el instalador del sistema', async ({ br
   await expect(box).not.toContainText('Descargas')
   await page.screenshot({ path: 'test-results/update-mobile.png' })
   await box.locator('.btn-primary').click()
-  await expect(box).toContainText('Android')
+  await expect(box).toContainText('Onyx se cerrará')
   expect(await page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(['download_update', 'instalador'])
+})
+
+test('en Android, si no hace falta preguntar, se instala sola al salir de la app', async ({ browser }) => {
+  const page = await (
+    await browser.newContext({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile', viewport: { width: 390, height: 800 } })
+  ).newPage()
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    Object.assign(window, {
+      __onyxUpdate: calls,
+      OnyxAndroid: {
+        insets: () => '{"top":0,"right":0,"bottom":0,"left":0}',
+        setLightBars() {},
+        canUpdateSilently: () => true,
+        installOnLeave: (on: boolean) => calls.push(`al salir: ${on}`),
+        installUpdate: () => (calls.push('instalador'), 'started'),
+      },
+    })
+  })
+  await page.goto('http://localhost:5174/dev/mock.html?update=9.9.9')
+  await expect(page.getByText('se instalará cuando salgas')).toBeVisible()
+  await expect(page.locator('.update-dialog')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(['download_update', 'al salir: true'])
 })

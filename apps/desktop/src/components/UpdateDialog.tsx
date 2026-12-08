@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isMobile } from '../platform'
 import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
 import { useDialog } from '../dialogs'
@@ -21,8 +22,21 @@ export function UpdateDialog({ found, ready, beforeInstall, onClose, tr }: Props
   /** undefined: parada · null: sin saber cuánto falta · 0..1 */
   const [progress, setProgress] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
-  /** Android: el instalador del sistema está abierto (o se canceló) */
-  const [waiting, setWaiting] = useState(false)
+  /** Android: en qué va la instalación */
+  const [android, setAndroid] = useState<'permission' | 'started' | 'confirm' | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { status, message } = (e as CustomEvent<{ status: string; message: string }>).detail ?? {}
+      if (status === 'confirm') setAndroid('confirm')
+      else if (status === 'cancelled' || status === 'pending') setAndroid(null)
+      else if (status === 'failed') {
+        setAndroid(null)
+        setError(message || 'error')
+      }
+    }
+    window.addEventListener('onyx-update', on)
+    return () => window.removeEventListener('onyx-update', on)
+  }, [])
   const busy = progress !== undefined
   const dialog = useDialog(busy ? null : onClose)
   const own = canInstall(found)
@@ -39,8 +53,8 @@ export function UpdateDialog({ found, ready, beforeInstall, onClose, tr }: Props
     try {
       await prepareUpdate(found, setProgress)
       await beforeInstall()
-      await applyUpdate()
-      setWaiting(true)
+      setAndroid(found.release ? await applyUpdate() : null)
+      if (!found.release) await applyUpdate()
     } catch (e) {
       setError(e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e))
     }
@@ -59,7 +73,11 @@ export function UpdateDialog({ found, ready, beforeInstall, onClose, tr }: Props
             <span>{progress === null ? tr('update.downloading') : `${Math.round(progress * 100)} %`}</span>
           </div>
         ) : null}
-        {waiting && found.release ? <p className="update-notes">{tr('update.acceptAndroid')}</p> : null}
+        {android ? (
+          <p className="update-notes" role="status">
+            {tr(android === 'permission' ? 'update.androidPermission' : android === 'confirm' ? 'update.androidConfirm' : 'update.androidInstalling')}
+          </p>
+        ) : null}
         {error ? (
           <p className="error-text" role="alert">
             {tr('update.failed', { error })}{' '}
@@ -72,8 +90,8 @@ export function UpdateDialog({ found, ready, beforeInstall, onClose, tr }: Props
           <button type="button" className="btn-ghost" disabled={busy} onClick={onClose}>
             {tr('update.later')}
           </button>
-          <button type="button" className="btn-primary" disabled={busy} autoFocus onClick={() => void go()}>
-            {tr(busy ? 'update.installing' : ready ? 'update.restart' : own ? 'update.install' : 'update.download')}
+          <button type="button" className="btn-primary" disabled={busy || android === 'started'} autoFocus onClick={() => void go()}>
+            {tr(busy || android === 'started' ? 'update.installing' : ready && !isMobile() ? 'update.restart' : own ? 'update.install' : 'update.download')}
           </button>
         </div>
       </div>

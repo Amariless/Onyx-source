@@ -5867,3 +5867,160 @@ button.settings-callout-icon:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Móvil: barra de abajo ───────────────────────────────────── */
+
+.mobile-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 65;
+  display: flex;
+  height: calc(58px + var(--sa-bottom));
+  padding: 0 var(--sa-right) var(--sa-bottom) var(--sa-left);
+  border-top: 1px solid var(--onyx-divider);
+  background: var(--onyx-sidebar-bg, var(--onyx-bg));
+}
+.mnav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  color: var(--onyx-text-dim);
+  font-size: 11.5px;
+  font-weight: 550;
+  -webkit-tap-highlight-color: transparent;
+}
+.mnav-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 28px;
+  border-radius: 14px;
+  transition: background 0.15s var(--onyx-ease);
+}
+.mnav-item:active .mnav-icon {
+  background: var(--onyx-press);
+}
+.mnav-item.is-active {
+  color: var(--onyx-text);
+}
+.mnav-item.is-active .mnav-icon {
+  background: color-mix(in srgb, var(--onyx-accent) 18%, transparent);
+  color: var(--onyx-accent);
+}
+.mnav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* lo de la página no queda detrás de la barra; el cajón tampoco */
+.has-mobile-nav .main,
+.has-mobile-nav .app-frame.is-narrow .sidebar-slot {
+  padding-bottom: 58px;
+}
+.has-mobile-nav[data-platform='mobile'] .app-frame.is-narrow .sidebar-slot {
+  padding-bottom: calc(58px + var(--sa-bottom));
+}
+
+/* ── Móvil: los menús salen desde abajo, al alcance del pulgar ── */
+
+@keyframes onyx-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+[data-platform='mobile'] .context-menu,
+[data-platform='mobile'] .project-menu {
+  position: fixed;
+  inset: auto 0 0 0 !important;
+  width: auto !important;
+  max-height: 78vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px calc(10px + var(--sa-right)) calc(12px + var(--sa-bottom)) calc(10px + var(--sa-left));
+  border-radius: 18px 18px 0 0;
+  /* el resto de la pantalla, oscurecido: tocarlo cierra el menú */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  z-index: 210;
+  animation: onyx-sheet-in 0.2s var(--onyx-ease);
+}
+[data-platform='mobile'] .context-menu::before,
+[data-platform='mobile'] .project-menu::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--onyx-divider-strong, var(--onyx-text-faint));
+  opacity: 0.6;
+}
+[data-platform='mobile'] .context-menu button,
+[data-platform='mobile'] .context-menu .menu-item {
+  min-height: 48px;
+  padding: 0 14px;
+  gap: 14px;
+  font-size: 15.5px;
+  border-radius: 10px;
+}
+[data-platform='mobile'] .context-menu button .lucide {
+  width: 19px;
+  height: 19px;
+}
+[data-platform='mobile'] .context-sep {
+  margin: 6px 14px;
+}
+
+/* Inicio en el móvil: «nueva página» y «buscar» ya están en la barra de abajo */
+[data-platform='mobile'] .app-frame.is-narrow .home-action.is-in-mobile-nav {
+  display: none;
+}
+
+/* Buscar en el móvil: pantalla completa, como el buscador de cualquier app */
+[data-platform='mobile'] .palette-overlay:has(.search-dialog) {
+  padding: var(--sa-top) var(--sa-right) 0 var(--sa-left);
+  background: var(--onyx-bg);
+}
+[data-platform='mobile'] .search-dialog {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--onyx-bg);
+  animation: none;
+}
+[data-platform='mobile'] .search-dialog .search-input-row {
+  flex: none;
+  height: 46px;
+  margin: 10px 12px 6px;
+  padding-right: 4px;
+  border-radius: 12px;
+}
+[data-platform='mobile'] .search-dialog .palette-list {
+  flex: 1;
+  max-height: none;
+  padding-bottom: var(--sa-bottom);
+}
+[data-platform='mobile'] .search-dialog .palette-row {
+  min-height: 52px;
+}
+[data-platform='mobile'] .search-dialog .search-enter {
+  display: none;
+}
+.search-cancel {
+  flex: none;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--onyx-accent);
+  font-size: 15px;
+  font-weight: 550;
+}

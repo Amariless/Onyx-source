@@ -5,6 +5,7 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { logError } from './api'
 import { preloadIconPicker } from './icons'
+import { isMobile } from './platform'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
 import './styles.css'
@@ -55,7 +56,8 @@ window.addEventListener('unhandledrejection', (e) => logError('promesa rechazada
 
 // webview demasiado antiguo: `public/compat.js` ya lo explica en pantalla
 const tooOld = !!(window as { __onyxTooOld?: boolean }).__onyxTooOld
-if (!tooOld) preloadIconPicker()
+// en el móvil no: son ~16 MB de memoria para un selector que se abre poco
+if (!tooOld && !isMobile()) preloadIconPicker()
 if (!tooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* iconos de Lucide (ISC): trazo fino y tamaño de la interfaz */}
@@ -66,3 +68,11 @@ if (!tooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
     </LucideProvider>
   </React.StrictMode>,
 )
+
+// El editor va aparte para que la ventana aparezca antes; se trae en cuanto
+// la app queda ociosa, así abrir la primera página no espera a nadie.
+if (!tooOld) {
+  const editor = () => void import('./components/NoteEditor').catch(() => {})
+  if ('requestIdleCallback' in window) window.requestIdleCallback(editor, { timeout: 2000 })
+  else setTimeout(editor, 500)
+}

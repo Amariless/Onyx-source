@@ -158,11 +158,11 @@ export function HomeView(props: Props) {
         </div>
 
         <div className="home-actions">
-          <button type="button" className="home-action" onClick={onNew}>
+          <button type="button" className="home-action is-in-mobile-nav" onClick={onNew}>
             <Plus size={18} />
             <span>{tr('sidebar.new')}</span>
           </button>
-          <button type="button" className="home-action" onClick={onSearch}>
+          <button type="button" className="home-action is-in-mobile-nav" onClick={onSearch}>
             <Search size={18} />
             <span>{tr('sidebar.search')}</span>
           </button>

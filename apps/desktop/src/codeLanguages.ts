@@ -1,52 +1,36 @@
-import { common, createLowlight } from 'lowlight'
-import clojure from 'highlight.js/lib/languages/clojure'
-import cmake from 'highlight.js/lib/languages/cmake'
-import dart from 'highlight.js/lib/languages/dart'
-import dockerfile from 'highlight.js/lib/languages/dockerfile'
-import elixir from 'highlight.js/lib/languages/elixir'
-import erlang from 'highlight.js/lib/languages/erlang'
-import fsharp from 'highlight.js/lib/languages/fsharp'
-import groovy from 'highlight.js/lib/languages/groovy'
-import haskell from 'highlight.js/lib/languages/haskell'
-import julia from 'highlight.js/lib/languages/julia'
-import latex from 'highlight.js/lib/languages/latex'
-import matlab from 'highlight.js/lib/languages/matlab'
-import nginx from 'highlight.js/lib/languages/nginx'
-import nix from 'highlight.js/lib/languages/nix'
-import ocaml from 'highlight.js/lib/languages/ocaml'
-import powershell from 'highlight.js/lib/languages/powershell'
-import protobuf from 'highlight.js/lib/languages/protobuf'
-import scala from 'highlight.js/lib/languages/scala'
-import vim from 'highlight.js/lib/languages/vim'
+import { createLowlight } from 'lowlight'
 
 /**
  * Lenguajes de las cajas de código: los de uso común de highlight.js más
  * otros frecuentes. El nombre que va en el archivo (```python) es el id o
  * cualquiera de sus alias (```py); aquí está su nombre visible, cómo se
  * comenta una línea y cuánto se sangra.
+ *
+ * Las gramáticas (~250 KB) se cargan la primera vez que una página tiene
+ * código: hasta entonces el código se ve sin colores y, al llegar, se
+ * vuelve a pintar (ver `onLanguagesLoaded`).
  */
-const base = createLowlight({
-  ...common,
-  clojure,
-  cmake,
-  dart,
-  dockerfile,
-  elixir,
-  erlang,
-  fsharp,
-  groovy,
-  haskell,
-  julia,
-  latex,
-  matlab,
-  nginx,
-  nix,
-  ocaml,
-  powershell,
-  protobuf,
-  scala,
-  vim,
-})
+const base = createLowlight()
+
+let loading: Promise<void> | null = null
+const loadedListeners = new Set<() => void>()
+
+/** Carga las gramáticas (una sola vez). */
+export function ensureLanguages(): Promise<void> {
+  loading ??= import('./codeGrammars').then(({ grammars }) => {
+    base.register(grammars)
+    for (const fn of loadedListeners) fn()
+  })
+  return loading
+}
+
+/** Avisa cuando llegan las gramáticas; devuelve cómo dejar de escuchar. */
+export function onLanguagesLoaded(fn: () => void): () => void {
+  loadedListeners.add(fn)
+  return () => loadedListeners.delete(fn)
+}
+
+const languagesReady = () => base.listLanguages().length > 0
 
 // ── resaltado más completo ──────────────────────────────────────────────
 //
@@ -107,14 +91,21 @@ function enrich(nodes: HastNode[]): HastNode[] {
 const enriched = <T extends HastRoot>(tree: T, language: string | undefined): T =>
   language && PROSE.has(language) ? tree : { ...tree, children: enrich(tree.children) }
 
+const plain = (value: string) => ({ type: 'root', children: [{ type: 'text', value }], data: {} }) as unknown as HastRoot
+
 export const lowlight: typeof base = {
   ...base,
-  highlight: ((language: string, value: string, options?: unknown) =>
-    enriched(base.highlight(language, value, options as never) as unknown as HastRoot, base.registered(language) ? language : undefined)) as unknown as typeof base.highlight,
+  highlight: ((language: string, value: string, options?: unknown) => {
+    if (!languagesReady()) return void ensureLanguages(), plain(value)
+    return enriched(base.highlight(language, value, options as never) as unknown as HastRoot, base.registered(language) ? language : undefined)
+  }) as unknown as typeof base.highlight,
   highlightAuto: ((value: string, options?: unknown) => {
+    if (!languagesReady()) return void ensureLanguages(), plain(value)
     const tree = base.highlightAuto(value, options as never) as unknown as HastRoot & { data?: { language?: string } }
     return enriched(tree, tree.data?.language)
   }) as unknown as typeof base.highlightAuto,
+  registered: (language: string) => KNOWN.has(language) || base.registered(language),
+  listLanguages: () => [...KNOWN],
 }
 
 /** Nombres visibles (los que no están aquí se muestran tal cual). */
@@ -176,6 +167,9 @@ const NAMES: Record<string, string> = {
   xml: 'HTML / XML',
   yaml: 'YAML',
 }
+
+/** Todos los lenguajes que hay (los mismos que registra `codeGrammars`). */
+const KNOWN = new Set(Object.keys(NAMES))
 
 /** Alias habituales en Markdown → id del lenguaje. */
 const ALIASES: Record<string, string> = {

@@ -15,18 +15,8 @@ import { dateHits } from './mentionDates'
  * queda apuntando a una nota nueva, como en Obsidian).
  */
 
-/** Fuente de datos: la actualiza el editor de la nota abierta. */
-export const linkSource = {
-  files: [] as readonly string[],
-  notePath: '',
-  createLabel: (name: string) => `+ ${name}`,
-  emptyLabel: '…',
-  lang: 'es' as 'es' | 'en',
-  /** Enlace a la nota del diario de ese día (sin `.md`), o null sin diario */
-  dailyTarget: (_date: Date): string | null => null,
-  /** La fecha como texto («18 nov 2026») */
-  dateText: (date: Date) => date.toLocaleDateString(),
-}
+export { linkSource } from './editorBridge'
+import { linkSource } from './editorBridge'
 
 interface Item {
   kind: 'note' | 'file' | 'create' | 'date'

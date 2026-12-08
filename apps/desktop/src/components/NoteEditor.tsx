@@ -22,6 +22,7 @@ import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import { api, currentVaultRoot, errorText } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
+import { RELIGHT } from '../extensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
 import { filterSlash, SlashMenuView, slashEntries, type SlashEntry } from '../slashMenu'
@@ -832,9 +833,9 @@ export function NoteEditor(props: Props) {
   // Autoguardado con debounce.
   useEffect(() => {
     if (!editor) return
-    const onUpdate = () => {
+    const onUpdate = ({ transaction }: EditorEvents['update']) => {
       latestDoc.current = editor.state.doc
-      if (suppressUpdate.current) return
+      if (suppressUpdate.current || transaction.getMeta(RELIGHT)) return
       scheduleSave()
     }
     editor.on('update', onUpdate)

@@ -605,13 +605,13 @@ export function SettingsMenu(props: Props) {
               </button>
             </Row>
             {updateMsg ? <p className="field-hint">{updateMsg}</p> : null}
-            <Row label={tr('about.updates')} hint={tr(isMobile() ? 'about.updatesHintMobile' : `about.updatesHint.${updates}`)}>
+            <Row label={tr('about.updates')} hint={tr(isMobile() && updates === 'auto' ? 'about.updatesHintMobile' : `about.updatesHint.${updates}`)}>
               <div className="seg seg-inline">
-                {((isMobile() ? ['ask', 'off'] : ['auto', 'ask', 'off']) as UpdateMode[]).map((m) => (
+                {(['auto', 'ask', 'off'] as UpdateMode[]).map((m) => (
                   <button
                     key={m}
                     type="button"
-                    className={(isMobile() && updates === 'auto' ? 'ask' : updates) === m ? 'is-active' : ''}
+                    className={updates === m ? 'is-active' : ''}
                     aria-pressed={updates === m}
                     onClick={() => {
                       setUpdateMode(m)

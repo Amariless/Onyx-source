@@ -5,6 +5,7 @@ import type { I18nKey } from '@onyx/i18n'
 import { api } from '../api'
 import { fuzzyFilter } from '../fuzzy'
 import { PageGlyph, type PageIconData } from '../icons'
+import { isMobile } from '../platform'
 
 interface Props {
   notes: NoteSummary[]
@@ -122,6 +123,11 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
               }
             }}
           />
+          {isMobile() ? (
+            <button type="button" className="search-cancel" onClick={onClose}>
+              {tr('close.cancel')}
+            </button>
+          ) : null}
         </div>
         <div className="palette-list" ref={listRef} role="listbox">
           {!q && rows.length > 0 ? (
@@ -162,7 +168,7 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
             </div>
           ))}
         </div>
-        <div className="palette-hint">{indexing ? tr('search.indexing') : tr('palette.hint')}</div>
+        {indexing || !isMobile() ? <div className="palette-hint">{indexing ? tr('search.indexing') : tr('palette.hint')}</div> : null}
       </div>
     </div>
   )

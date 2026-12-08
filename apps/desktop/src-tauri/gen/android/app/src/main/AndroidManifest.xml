@@ -26,6 +26,9 @@
             </intent-filter>
         </activity>
 
+        <!-- resultado de las actualizaciones que instala Onyx (SelfUpdate.kt) -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

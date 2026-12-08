@@ -17,7 +17,7 @@ import {
 } from '@onyx/format'
 import type { Lang } from '@onyx/i18n'
 import { editorExtensions } from '../editorExtensions'
-import { languageId, languageName, lowlight } from '../codeLanguages'
+import { ensureLanguages, languageId, languageName, lowlight } from '../codeLanguages'
 import { isImageIcon, loadIconSet, loadPack, lucideName, packSvg, pascalName, type LoadedPack, type PackId, type PageIconData } from '../icons'
 import { asideColor, type CalloutType } from '../callouts'
 import { asset, hrefTarget, pageTarget, slug, wikiLabel, wikiTarget, type LinkEnv, type Target } from './links'
@@ -57,7 +57,7 @@ export async function prepareKit(
   icons: (PageIconData | null)[],
   opts: { lang: Lang; callouts: CalloutType[]; dataset: () => Promise<Dataset>; labels: HtmlKit['labels'] },
 ): Promise<HtmlKit> {
-  const [set, server] = await Promise.all([loadIconSet(), import('react-dom/server')])
+  const [set, server] = await Promise.all([loadIconSet(), import('react-dom/server'), ensureLanguages()])
   const lucideCache = new Map<string, string>()
   const lucide = (name: string) => {
     let svg = lucideCache.get(name)
