@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- atajos al mantener pulsado el icono de Onyx (los recibe MainActivity) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new" android:enabled="true" android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new">
+        <intent android:action="com.onyx.notes.NEW_PAGE" android:targetPackage="com.onyx.notes"
+            android:targetClass="com.onyx.notes.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="today" android:enabled="true" android:icon="@drawable/ic_shortcut_today"
+        android:shortcutShortLabel="@string/shortcut_today" android:shortcutLongLabel="@string/shortcut_today_long">
+        <intent android:action="com.onyx.notes.TODAY" android:targetPackage="com.onyx.notes"
+            android:targetClass="com.onyx.notes.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="search" android:enabled="true" android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent android:action="com.onyx.notes.SEARCH" android:targetPackage="com.onyx.notes"
+            android:targetClass="com.onyx.notes.MainActivity" />
+    </shortcut>
+</shortcuts>

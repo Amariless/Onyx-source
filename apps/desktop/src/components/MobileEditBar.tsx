@@ -1,6 +1,33 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
-import { AtSign, Bold, Heading, IndentDecrease, IndentIncrease, Italic, KeyboardOff, List, ListTodo, Redo2, Slash, Strikethrough, Undo2 } from 'lucide-react'
+import {
+  AtSign,
+  Bold,
+  Code,
+  Heading,
+  Heading1,
+  Heading2,
+  Heading3,
+  Highlighter,
+  IndentDecrease,
+  IndentIncrease,
+  Info,
+  Italic,
+  Keyboard,
+  KeyboardOff,
+  List,
+  ListOrdered,
+  ListTodo,
+  Pilcrow,
+  Quote,
+  Redo2,
+  Slash,
+  SquareCode,
+  Strikethrough,
+  Type,
+  Underline,
+  Undo2,
+} from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
 
 interface Props {
@@ -13,6 +40,54 @@ function keyboardInset() {
   const vv = window.visualViewport
   return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0
 }
+
+/**
+ * Alto del teclado, para que el panel de formato ocupe su hueco exacto (como
+ * AppFlowy). Con `adjustResize` la ventana encoge al salir el teclado: el alto
+ * es lo que encogió respecto a la ventana sin teclado.
+ */
+let fullHeight = 0
+let keyboardHeight = 0
+function measureKeyboard() {
+  const h = window.visualViewport?.height ?? window.innerHeight
+  if (h > fullHeight) fullHeight = h
+  const kb = fullHeight - h
+  if (kb > 150) keyboardHeight = kb
+}
+const panelHeight = () => Math.min(Math.max(keyboardHeight || 280, 220), Math.round(window.innerHeight * 0.55))
+
+/** El primer antepasado que se desplaza (la página). */
+function scroller(el: Element | null): HTMLElement | null {
+  for (let n = el?.parentElement ?? null; n; n = n.parentElement) {
+    const { overflowY } = getComputedStyle(n)
+    if ((overflowY === 'auto' || overflowY === 'scroll') && n.scrollHeight > n.clientHeight) return n
+  }
+  return null
+}
+
+/**
+ * Como Notesnook (`KeepInView`): la línea en la que se escribe no queda
+ * nunca detrás de la barra de edición ni del teclado, ni bajo la barra de
+ * arriba. Se desplaza lo justo, sin animación (se está escribiendo).
+ */
+function keepCaretInView(editor: Editor, bar: HTMLElement | null) {
+  if (!editor.view || editor.isDestroyed || !editor.isFocused) return
+  const view = editor.view
+  let caret: { top: number; bottom: number }
+  try {
+    caret = view.coordsAtPos(editor.state.selection.head)
+  } catch {
+    return
+  }
+  const box = scroller(view.dom)
+  if (!box) return
+  const vv = window.visualViewport
+  const bottom = (bar?.getBoundingClientRect().top ?? (vv ? vv.height + vv.offsetTop : window.innerHeight)) - MARGIN
+  const top = box.getBoundingClientRect().top + MARGIN
+  if (caret.bottom > bottom) box.scrollTop += caret.bottom - bottom
+  else if (caret.top < top) box.scrollTop -= top - caret.top
+}
+const MARGIN = 24
 
 /** Elemento de lista en el que está el cursor (para sangrar). */
 function listItemType(editor: Editor) {
@@ -57,6 +132,54 @@ export function MobileEditBar({ editor, tr }: Props) {
   }, [])
 
   // hueco bajo la página: lo último escrito no queda detrás de la barra
+  // panel de formato en el sitio del teclado: el editor conserva el foco y
+  // el cursor, pero con `inputmode="none"` Android esconde el teclado
+  const [panel, setPanel] = useState(false)
+  useEffect(() => {
+    const dom = editor.view.dom as HTMLElement
+    if (!panel) return
+    dom.inputMode = 'none'
+    return () => {
+      dom.inputMode = ''
+    }
+  }, [editor, panel])
+  useEffect(() => {
+    if (!focused) setPanel(false)
+  }, [focused])
+  useEffect(() => {
+    measureKeyboard()
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', measureKeyboard)
+    window.addEventListener('resize', measureKeyboard)
+    return () => {
+      vv?.removeEventListener('resize', measureKeyboard)
+      window.removeEventListener('resize', measureKeyboard)
+    }
+  }, [])
+
+  // el cursor, siempre a la vista
+  const barRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focused) return
+    let frame = 0
+    const keep = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => keepCaretInView(editor, barRef.current))
+    }
+    editor.on('selectionUpdate', keep)
+    editor.on('update', keep)
+    window.visualViewport?.addEventListener('resize', keep)
+    window.addEventListener('resize', keep)
+    keep()
+    return () => {
+      cancelAnimationFrame(frame)
+      editor.off('selectionUpdate', keep)
+      editor.off('update', keep)
+      window.visualViewport?.removeEventListener('resize', keep)
+      window.removeEventListener('resize', keep)
+    }
+  }, [editor, focused])
+
   useEffect(() => {
     document.documentElement.classList.toggle('has-edit-bar', focused)
     return () => document.documentElement.classList.remove('has-edit-bar')
@@ -69,6 +192,20 @@ export function MobileEditBar({ editor, tr }: Props) {
   const buttons: { icon: ReactNode; label: string; active?: boolean; disabled?: boolean; run: () => void }[] = [
     { icon: <Undo2 size={19} />, label: tr('mobile.undo'), disabled: !can.undo(), run: () => editor.chain().focus().undo().run() },
     { icon: <Redo2 size={19} />, label: tr('mobile.redo'), disabled: !can.redo(), run: () => editor.chain().focus().redo().run() },
+    {
+      icon: panel ? <Keyboard size={19} /> : <Type size={19} />,
+      label: tr(panel ? 'mobile.keyboard' : 'mobile.format'),
+      active: panel,
+      run: () => {
+        if (!panel) return setPanel(true)
+        setPanel(false)
+        // vuelve el teclado: Android lo enseña al volver a enfocar
+        const dom = editor.view.dom as HTMLElement
+        dom.inputMode = ''
+        dom.blur()
+        editor.commands.focus()
+      },
+    },
     {
       icon: <Slash size={19} />,
       label: tr('mobile.insert'),
@@ -119,8 +256,54 @@ export function MobileEditBar({ editor, tr }: Props) {
     },
   ]
 
+  const kinds: { icon: ReactNode; label: string; active: boolean; run: () => void }[] = [
+    { icon: <Pilcrow size={20} />, label: tr('mobile.text'), active: editor.isActive('paragraph'), run: () => editor.chain().focus().setParagraph().run() },
+    ...([1, 2, 3] as const).map((level) => ({
+      icon: [<Heading1 size={20} key={1} />, <Heading2 size={20} key={2} />, <Heading3 size={20} key={3} />][level - 1],
+      label: tr(`toolbar.h${level}`),
+      active: editor.isActive('heading', { level }),
+      run: () => editor.chain().focus().toggleHeading({ level }).run(),
+    })),
+    { icon: <List size={20} />, label: tr('toolbar.bullet'), active: editor.isActive('bulletList'), run: () => editor.chain().focus().toggleBulletList().run() },
+    { icon: <ListOrdered size={20} />, label: tr('toolbar.ordered'), active: editor.isActive('orderedList'), run: () => editor.chain().focus().toggleOrderedList().run() },
+    { icon: <ListTodo size={20} />, label: tr('slash.tasks'), active: editor.isActive('taskList'), run: () => editor.chain().focus().toggleTaskList().run() },
+    { icon: <Quote size={20} />, label: tr('toolbar.quote'), active: editor.isActive('blockquote'), run: () => editor.chain().focus().toggleBlockquote().run() },
+    { icon: <SquareCode size={20} />, label: tr('slash.codebox'), active: editor.isActive('codeBlock'), run: () => editor.chain().focus().toggleCodeBlock().run() },
+    { icon: <Info size={20} />, label: tr('slash.calloutInfo'), active: false, run: () => editor.chain().focus().insertCallout({ variant: 'note' }).run() },
+  ]
+  const marks: { icon: ReactNode; label: string; active: boolean; run: () => void }[] = [
+    { icon: <Bold size={19} />, label: tr('toolbar.bold'), active: editor.isActive('bold'), run: () => editor.chain().focus().toggleBold().run() },
+    { icon: <Italic size={19} />, label: tr('toolbar.italic'), active: editor.isActive('italic'), run: () => editor.chain().focus().toggleItalic().run() },
+    { icon: <Underline size={19} />, label: tr('toolbar.underline'), active: editor.isActive('underline'), run: () => editor.chain().focus().toggleUnderline().run() },
+    { icon: <Strikethrough size={19} />, label: tr('toolbar.strike'), active: editor.isActive('strike'), run: () => editor.chain().focus().toggleStrike().run() },
+    { icon: <Code size={19} />, label: tr('toolbar.code'), active: editor.isActive('code'), run: () => editor.chain().focus().toggleCode().run() },
+    { icon: <Highlighter size={19} />, label: tr('toolbar.highlight'), active: editor.isActive('highlight'), run: () => editor.chain().focus().toggleHighlight().run() },
+  ]
+  const keep = { onPointerDown: (e: React.PointerEvent) => e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() }
+  const height = panel ? panelHeight() : 0
+
   return (
-    <div className="mobile-edit-bar" role="toolbar" aria-label={tr('mobile.toolbar')} style={{ bottom: inset }}>
+    <>
+    {panel ? (
+      <div className="mobile-format-panel" role="group" aria-label={tr('mobile.format')} style={{ height }}>
+        <div className="mfp-marks">
+          {marks.map((m) => (
+            <button key={m.label} type="button" className={m.active ? 'is-active' : ''} aria-label={m.label} aria-pressed={m.active} {...keep} onClick={m.run}>
+              {m.icon}
+            </button>
+          ))}
+        </div>
+        <div className="mfp-kinds">
+          {kinds.map((k) => (
+            <button key={k.label} type="button" className={k.active ? 'is-active' : ''} aria-pressed={k.active} {...keep} onClick={k.run}>
+              {k.icon}
+              <span>{k.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : null}
+    <div ref={barRef} className="mobile-edit-bar" role="toolbar" aria-label={tr('mobile.toolbar')} style={{ bottom: panel ? height : inset }}>
       <div className="mobile-edit-scroll">
         {buttons.map((b) => (
           <button
@@ -152,5 +335,6 @@ export function MobileEditBar({ editor, tr }: Props) {
         <KeyboardOff size={19} />
       </button>
     </div>
+    </>
   )
 }

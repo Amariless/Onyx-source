@@ -9,6 +9,11 @@ export const en: Record<keyof typeof es, string> = {
   'welcome.choose': 'Choose project folder',
 
   'sidebar.search': 'Search',
+  'search.operators': 'Refine with "exact phrase", -word, tag:tag, in:folder or title:word',
+  'search.scope': 'In {name}',
+  'search.scopeClear': 'Search the whole project',
+  'hoist.enter': 'Focus on this page',
+  'hoist.exit': 'Show all',
   'sidebar.notes': 'Pages',
   'sidebar.new': 'New page',
   'sidebar.empty': 'No pages yet. Create the first one.',
@@ -26,6 +31,9 @@ export const en: Record<keyof typeof es, string> = {
   'toolbar.quote': 'Quote',
   'toolbar.hr': 'Divider',
 
+  'mobile.format': 'Format',
+  'mobile.keyboard': 'Back to the keyboard',
+  'mobile.text': 'Text',
   'mobile.toolbar': 'Editing',
   'mobile.undo': 'Undo',
   'mobile.redo': 'Redo',

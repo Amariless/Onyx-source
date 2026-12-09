@@ -1,5 +1,6 @@
 package com.onyx.notes
 
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -20,6 +21,8 @@ class MainActivity : TauriActivity() {
   @Volatile private var insetsJson = """{"top":0,"right":0,"bottom":0,"left":0}"""
   private var web: WebView? = null
   @Volatile private var installOnLeave = false
+  /** Lo que se pidió al abrir (atajo, compartir…) y la página aún no recogió (ver Launch.kt) */
+  @Volatile private var pendingAction: String? = null
 
   companion object {
     /** La actividad que se ve ahora (para avisar a la página del estado de la actualización). */
@@ -56,6 +59,8 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // al recrearse (girar, tema) el intent es el mismo de antes: no se repite
+    if (savedInstanceState == null) handle(intent)
     ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
       val zone = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
       val d = resources.displayMetrics.density
@@ -68,6 +73,23 @@ class MainActivity : TauriActivity() {
       }
       ViewCompat.onApplyWindowInsets(view, insets)
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handle(intent)
+  }
+
+  /** Lee el intent (copiando archivos compartidos fuera del hilo principal) y avisa a la página. */
+  private fun handle(intent: Intent?) {
+    Thread {
+      val action = Launch.read(this, intent) ?: return@Thread
+      pendingAction = action
+      web?.post {
+        web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('onyx-action'))", null)
+      }
+    }.start()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -104,6 +126,14 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun installOnLeave(on: Boolean) {
       installOnLeave = on
+    }
+
+    /** Lo pedido desde fuera (JSON de Launch.kt), una sola vez; "" si no hay nada. */
+    @JavascriptInterface
+    fun takeAction(): String {
+      val action = pendingAction ?: return ""
+      pendingAction = null
+      return action
     }
 
     /** Tema claro: iconos oscuros en las barras del sistema (y al revés). */

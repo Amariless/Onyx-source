@@ -1,4 +1,12 @@
 <resources>
     <string name="app_name">"Onyx"</string>
     <string name="main_activity_title">"Onyx"</string>
+    <string name="shortcut_new">New page</string>
+    <string name="shortcut_today">Today\'s journal</string>
+    <string name="shortcut_today_long">Open today\'s journal</string>
+    <string name="shortcut_search">Search</string>
+    <string name="share_label">Save to Onyx</string>
+    <string name="tile_label">New page</string>
+    <string name="widget_label">Onyx: new page</string>
+    <string name="widget_description">New page and today\'s journal</string>
 </resources>

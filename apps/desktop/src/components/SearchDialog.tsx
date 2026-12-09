@@ -8,6 +8,8 @@ import { PageGlyph, type PageIconData } from '../icons'
 import { isMobile } from '../platform'
 
 interface Props {
+  /** Rama enfocada en la barra lateral: se busca solo dentro (se puede quitar) */
+  scope?: { page: string; dir: string; name: string } | null
   notes: NoteSummary[]
   recent: string[]
   icons: ReadonlyMap<string, PageIconData>
@@ -31,14 +33,19 @@ interface Row {
   find?: string
 }
 
+/** ¿Usa operadores de búsqueda? (ver `SearchIndex::search` en onyx-search) */
+const OPERATORS = /(^|\s)(-\S|"|(tag|etiqueta|en|in|path|ruta|carpeta|folder|t[ií]tulo|titulo|title):\S)/i
+
 const dirLabel = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
 
 /**
  * Búsqueda (Ctrl+K): por título mientras se escribe y, debajo, en el texto
  * de todas las páginas (índice FTS del núcleo). Sin texto, lo visto hace poco.
  */
-export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate, onClose, tr }: Props) {
+export function SearchDialog({ scope: scopeProp = null, notes, recent, icons, indexing, onOpen, onCreate, onClose, tr }: Props) {
   const [query, setQuery] = useState('')
+  const [scope, setScope] = useState(scopeProp)
+  const inScope = (path: string) => !scope || path === scope.page || path.startsWith(`${scope.dir}/`)
   const [content, setContent] = useState<Row[]>([])
   const [selected, setSelected] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -52,23 +59,26 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
     const timer = window.setTimeout(async () => {
       try {
         const hits = await api.searchNotes(q, 30)
-        setContent(hits.map((h) => ({ key: `c:${h.path}`, path: h.path, title: h.title, detail: dirLabel(h.path), snippet: h.snippet, find: matchOf(h.snippet) })))
+        setContent(hits.filter((h) => inScope(h.path)).map((h) => ({ key: `c:${h.path}`, path: h.path, title: h.title, detail: dirLabel(h.path), snippet: h.snippet, find: matchOf(h.snippet) })))
       } catch {
         setContent([])
       }
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [q])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, scope])
 
   const rows = useMemo<Row[]>(() => {
     if (!q) {
       const known = new Set(notes.map((n) => n.path))
       return recent
-        .filter((p) => known.has(p))
+        .filter((p) => known.has(p) && inScope(p))
         .slice(0, 10)
         .map((p) => ({ key: `r:${p}`, path: p, title: noteName(p).replace(/\.base$/i, ''), detail: dirLabel(p) }))
     }
-    const titles: Row[] = fuzzyFilter(q, notes, (n) => n.title, 8).map(({ item, positions }) => ({
+    // con operadores («tag:x», «-palabra», "frase") solo cuenta lo que dice el núcleo
+    const advanced = OPERATORS.test(q)
+    const titles: Row[] = (advanced ? [] : fuzzyFilter(q, scope ? notes.filter((n) => inScope(n.path)) : notes, (n) => n.title, 8)).map(({ item, positions }) => ({
       key: `t:${item.path}`,
       path: item.path,
       title: item.title,
@@ -78,11 +88,12 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
     const shown = new Set(titles.map((r) => r.path))
     const body = content.filter((r) => !shown.has(r.path))
     const out = [...titles, ...body]
-    if (!notes.some((n) => n.title.toLowerCase() === q.toLowerCase())) {
+    if (!advanced && !notes.some((n) => n.title.toLowerCase() === q.toLowerCase())) {
       out.push({ key: '__create__', path: null, title: q })
     }
     return out
-  }, [q, notes, recent, content])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, notes, recent, content, scope])
 
   useEffect(() => setSelected(0), [q])
   useEffect(() => {
@@ -123,6 +134,11 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
               }
             }}
           />
+          {scope ? (
+            <button type="button" className="search-scope" onClick={() => setScope(null)} title={tr('search.scopeClear')}>
+              {tr('search.scope', { name: scope.name })} ×
+            </button>
+          ) : null}
           {isMobile() ? (
             <button type="button" className="search-cancel" onClick={onClose}>
               {tr('close.cancel')}
@@ -168,7 +184,9 @@ export function SearchDialog({ notes, recent, icons, indexing, onOpen, onCreate,
             </div>
           ))}
         </div>
-        {indexing || !isMobile() ? <div className="palette-hint">{indexing ? tr('search.indexing') : tr('palette.hint')}</div> : null}
+        {indexing || !q || !isMobile() ? (
+          <div className="palette-hint">{indexing ? tr('search.indexing') : !q ? tr('search.operators') : tr('palette.hint')}</div>
+        ) : null}
       </div>
     </div>
   )

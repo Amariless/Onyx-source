@@ -576,6 +576,26 @@ test('el menú de la página cuenta palabras y minutos de lectura', async ({ pag
   await expect(page.locator('.page-menu-stats')).toHaveText(/^\d+ palabras · \d+ caracteres · 1 min de lectura$/)
 })
 
+test('sincroniza sola poco después de editar, sin esperar al intervalo', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/dev/mock.html?autosync=1')
+  const syncs = () => page.evaluate(() => (window as unknown as { __onyxSyncs?: number }).__onyxSyncs ?? 0)
+  // al abrir (el reloj simulado solo avanza cuando se le pide)
+  const tick = (fn: () => Promise<number>) => async () => (await page.clock.runFor(500), fn())
+  await expect.poll(tick(syncs), { timeout: 20_000 }).toBe(1)
+  await sidebarItem(page, 'Otra nota').click()
+  await expect.poll(tick(() => page.locator('.editor-wrap.is-ready').count()), { timeout: 20_000 }).toBe(1)
+  await page.locator('.ProseMirror p').first().click()
+  await page.keyboard.type(' cambio')
+  await expect.poll(tick(async () => (await writes(page)).length)).toBeGreaterThan(0)
+  expect(await syncs()).toBe(1)
+  await page.clock.runFor(31_000)
+  await expect.poll(syncs).toBe(2)
+  // sin más cambios no vuelve a sincronizar antes del intervalo
+  await page.clock.runFor(60_000)
+  expect(await syncs()).toBe(2)
+})
+
 test.describe('móvil', () => {
   test.use({ viewport: { width: 375, height: 812 }, userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', hasTouch: true })
 
@@ -598,6 +618,51 @@ test.describe('móvil', () => {
     expect(menu!.x + menu!.width).toBeLessThanOrEqual(375)
     await bar.getByRole('button', { name: 'Ocultar el teclado' }).click()
     await expect(bar).toBeHidden()
+  })
+
+  test('al escribir, la línea del cursor no queda detrás de la barra de edición', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    await page.locator('.ProseMirror p').last().click()
+    await page.keyboard.press('End')
+    for (let i = 0; i < 40; i++) await page.keyboard.press('Enter')
+    await page.keyboard.type('aquí')
+    const bar = page.getByRole('toolbar', { name: 'Edición' })
+    await expect
+      .poll(async () => {
+        const caret = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().bottom)
+        return caret <= (await bar.boundingBox())!.y
+      })
+      .toBe(true)
+  })
+
+  test('el panel de formato ocupa el sitio del teclado y aplica sin perder el cursor', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    await page.locator('.ProseMirror p', { hasText: 'Una frase clave' }).click()
+    const bar = page.getByRole('toolbar', { name: 'Edición' })
+    await bar.getByRole('button', { name: 'Formato' }).click()
+    const panel = page.getByRole('group', { name: 'Formato' })
+    await expect(panel).toBeVisible()
+    // el teclado se esconde (inputmode) pero el editor sigue con el foco
+    await expect(page.locator('.ProseMirror')).toHaveAttribute('inputmode', 'none')
+    await expect(page.locator('.ProseMirror')).toBeFocused()
+    // la barra queda justo encima del panel
+    const [b, p] = [(await bar.boundingBox())!, (await panel.boundingBox())!]
+    expect(Math.round(b.y + b.height)).toBe(Math.round(p.y))
+    await panel.getByRole('button', { name: 'Título 2' }).click()
+    await expect(page.locator('.ProseMirror h2', { hasText: 'Una frase clave' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Título 2' })).toHaveAttribute('aria-pressed', 'true')
+    await bar.getByRole('button', { name: 'Volver al teclado' }).click()
+    await expect(panel).toBeHidden()
+    await expect(page.locator('.ProseMirror')).not.toHaveAttribute('inputmode', 'none')
+    await expect(page.locator('.ProseMirror')).toBeFocused()
   })
 
   test('barra de abajo: navega, se aparta al escribir y los menús salen desde abajo', async ({ page }) => {
@@ -1171,4 +1236,54 @@ test('en Android, si no hace falta preguntar, se instala sola al salir de la app
   await expect(page.getByText('se instalará cuando salgas')).toBeVisible()
   await expect(page.locator('.update-dialog')).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { __onyxUpdate?: string[] }).__onyxUpdate)).toEqual(['download_update', 'al salir: true'])
+})
+
+test('Android: «Compartir con Onyx» crea una página con el enlace y la imagen, y los atajos del icono', async ({ browser }) => {
+  const page = await (
+    await browser.newContext({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile', viewport: { width: 390, height: 800 } })
+  ).newPage()
+  await page.addInitScript(() => {
+    const queue = [JSON.stringify({ kind: 'share', text: 'https://www.ejemplo.org/articulo', files: ['/cache/shared/foto playa.jpg'] })]
+    Object.assign(window, {
+      __onyxQueue: queue,
+      OnyxAndroid: { insets: () => '{"top":0,"right":0,"bottom":0,"left":0}', setLightBars() {}, takeAction: () => queue.shift() ?? '' },
+    })
+  })
+  await page.goto('http://localhost:5174/dev/mock.html')
+  await expect(page.locator('.note-title-input')).toHaveValue('ejemplo.org', { timeout: 20_000 })
+  await expect.poll(async () => (await writes(page)).find((w) => w.path === 'ejemplo.org.md')?.body ?? '').toBe(
+    '<https://www.ejemplo.org/articulo>\n\n![foto playa.jpg](<_onyx/assets/images/foto playa.jpg>)\n',
+  )
+  await expect(page.locator('.ProseMirror img[alt="foto playa.jpg"]')).toHaveCount(1)
+  // un atajo con la app ya abierta (llega el evento)
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxQueue: string[] }).__onyxQueue.push(JSON.stringify({ kind: 'search' }))
+    window.dispatchEvent(new CustomEvent('onyx-action'))
+  })
+  await expect(page.getByPlaceholder(/Buscar/)).toBeVisible()
+})
+
+test('enfocar una página: la barra lateral y la búsqueda se quedan en su rama, y se recuerda', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await sidebarItem(page, 'Proyecto Onyx').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Enfocar esta página' }).click()
+  const hoist = page.locator('.sb-hoist')
+  await expect(hoist).toContainText('Proyecto Onyx')
+  await expect(sidebarItem(page, 'Diseño')).toBeVisible()
+  await expect(sidebarItem(page, 'Otra nota')).toHaveCount(0)
+  // la búsqueda empieza dentro de la rama
+  await page.keyboard.press('Control+k')
+  const input = page.getByPlaceholder(/Buscar/)
+  await input.fill('nota')
+  await expect(page.locator('.search-scope')).toHaveText('En Proyecto Onyx ×')
+  await expect(page.locator('.search-row', { hasText: 'Otra nota' })).toHaveCount(0)
+  await page.locator('.search-scope').click()
+  await expect(page.locator('.search-row', { hasText: 'Otra nota' }).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  // se recuerda al volver a abrir
+  await page.reload()
+  await expect(page.locator('.sb-hoist')).toContainText('Proyecto Onyx')
+  await page.getByRole('button', { name: 'Ver todo' }).click()
+  await expect(page.locator('.sb-hoist')).toHaveCount(0)
+  await expect(sidebarItem(page, 'Otra nota')).toBeVisible()
 })

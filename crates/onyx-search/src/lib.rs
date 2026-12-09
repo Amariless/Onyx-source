@@ -198,43 +198,89 @@ impl SearchIndex {
     /// Búsqueda de todos los términos (AND) por prefijo, insensible a acentos
     /// y mayúsculas: "rus edi" encuentra "Rust en el editor". Cada término se
     /// cita para que la consulta nunca rompa la sintaxis de FTS5.
+    ///
+    /// Operadores (como Obsidian y Joplin): `"frase exacta"`, `-excluir`,
+    /// `tag:proyecto` (también sus subetiquetas), `en:carpeta` y
+    /// `título:palabra`; los de filtro también con `-` delante.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
-        let fts_query: String = query
-            .split_whitespace()
-            .map(|term| term.replace('"', ""))
-            .filter(|term| !term.is_empty())
-            .map(|term| format!("\"{term}\"*"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        if fts_query.is_empty() {
+        let q = parse_query(query);
+        let mut matches: Vec<String> = q.terms.clone();
+        if !matches.is_empty() {
+            for n in &q.not_terms {
+                matches.push(format!("NOT {n}"));
+            }
+        }
+        let mut filters: Vec<String> = Vec::new();
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+        let arg = |v: String, args: &mut Vec<rusqlite::types::Value>| {
+            args.push(v.into());
+            format!("?{}", args.len() + 4)
+        };
+        for (tag, keep) in &q.tags {
+            let a = arg(tag.clone(), &mut args);
+            filters.push(format!(
+                "{} EXISTS (SELECT 1 FROM tags t WHERE t.path = notes_fts.path
+                   AND (t.tag = {a} COLLATE NOCASE OR t.tag LIKE {a} || '/%'))",
+                if *keep { "" } else { "NOT" }
+            ));
+        }
+        for (dir, keep) in &q.dirs {
+            let a = arg(dir.clone(), &mut args);
+            filters.push(format!(
+                "('/' || notes_fts.path) {} LIKE '%/' || {a} || '%/%'",
+                if *keep { "" } else { "NOT" }
+            ));
+        }
+        // solo exclusiones de texto (con algún filtro): fuera las que las tienen
+        if q.terms.is_empty() && !q.not_terms.is_empty() {
+            let a = arg(q.not_terms.join(" OR "), &mut args);
+            filters.push(format!(
+                "notes_fts.rowid NOT IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH {a})"
+            ));
+        }
+        if matches.is_empty() && filters.is_empty() {
             return Ok(Vec::new());
         }
+        let has_match = !matches.is_empty();
+        let mut conds = filters;
+        if has_match {
+            conds.insert(0, "notes_fts MATCH ?1".into());
+        }
+        let sql = format!(
+            "SELECT path, title, {} FROM notes_fts WHERE {} ORDER BY {} LIMIT ?2",
+            if has_match {
+                "snippet(notes_fts, 2, ?3, ?4, '…', 14)"
+            } else {
+                "'' || ?3 || ?4"
+            },
+            conds.join(" AND "),
+            if has_match {
+                "bm25(notes_fts, 0.0, 8.0, 1.0)"
+            } else {
+                "title COLLATE NOCASE"
+            },
+        );
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT path, title, snippet(notes_fts, 2, ?3, ?4, '…', 14)
-                 FROM notes_fts
-                 WHERE notes_fts MATCH ?1
-                 ORDER BY bm25(notes_fts, 0.0, 8.0, 1.0)
-                 LIMIT ?2",
-            )
+            .prepare(&sql)
             .context("consulta de búsqueda inválida")?;
+        let mut all: Vec<rusqlite::types::Value> = vec![
+            matches.join(" ").into(),
+            (limit as i64).into(),
+            MATCH_START.to_string().into(),
+            MATCH_END.to_string().into(),
+        ];
+        all.extend(args);
         let hits = stmt
-            .query_map(
-                params![
-                    fts_query,
-                    limit as i64,
-                    MATCH_START.to_string(),
-                    MATCH_END.to_string()
-                ],
-                |row| {
-                    Ok(SearchHit {
-                        path: row.get(0)?,
-                        title: row.get(1)?,
-                        snippet: row.get(2)?,
-                    })
-                },
-            )
+            .query_map(rusqlite::params_from_iter(all), |row| {
+                let snippet: String = row.get(2)?;
+                Ok(SearchHit {
+                    path: row.get(0)?,
+                    title: row.get(1)?,
+                    // sin texto que buscar no hay fragmento
+                    snippet: if has_match { snippet } else { String::new() },
+                })
+            })
             .context("no se pudo ejecutar la búsqueda")?
             .collect::<std::result::Result<Vec<_>, _>>()
             .context("error leyendo resultados")?;
@@ -566,6 +612,113 @@ fn write_note(
     Ok(())
 }
 
+/// Consulta del buscador ya separada en partes (ver `SearchIndex::search`).
+#[derive(Debug, Default, PartialEq)]
+struct ParsedQuery {
+    /// Expresiones FTS5 que deben coincidir (todas)
+    terms: Vec<String>,
+    /// Expresiones FTS5 que no deben aparecer
+    not_terms: Vec<String>,
+    /// Etiquetas (sin `#`) y si se piden (true) o se excluyen
+    tags: Vec<(String, bool)>,
+    /// Carpetas (inicio del nombre) y si se piden o se excluyen
+    dirs: Vec<(String, bool)>,
+}
+
+fn parse_query(query: &str) -> ParsedQuery {
+    let mut out = ParsedQuery::default();
+    let chars: Vec<char> = query.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let negate = chars[i] == '-' && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
+        if negate {
+            i += 1;
+        }
+        // `clave:` delante (sin comillas)
+        let mut key = String::new();
+        let mut j = i;
+        while j < chars.len() && chars[j].is_alphabetic() {
+            j += 1;
+        }
+        if j < chars.len()
+            && chars[j] == ':'
+            && j > i
+            && j + 1 < chars.len()
+            && !chars[j + 1].is_whitespace()
+        {
+            key = chars[i..j].iter().collect::<String>().to_lowercase();
+            i = j + 1;
+        }
+        // el valor: entre comillas o hasta el siguiente espacio
+        let (value, quoted) = if chars[i] == '"' {
+            let end = chars[i + 1..]
+                .iter()
+                .position(|&c| c == '"')
+                .map(|p| i + 1 + p);
+            let v: String = chars[i + 1..end.unwrap_or(chars.len())].iter().collect();
+            i = end.map_or(chars.len(), |e| e + 1);
+            (v, true)
+        } else {
+            let start = i;
+            while i < chars.len() && !chars[i].is_whitespace() {
+                i += 1;
+            }
+            (chars[start..i].iter().collect::<String>(), false)
+        };
+        let value = value.replace('"', "");
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let fts = |v: &str| {
+            if quoted {
+                format!("\"{v}\"")
+            } else {
+                format!("\"{v}\"*")
+            }
+        };
+        match key.as_str() {
+            "tag" | "etiqueta" => out
+                .tags
+                .push((value.trim_start_matches('#').to_string(), !negate)),
+            "en" | "in" | "path" | "ruta" | "carpeta" | "folder" => out
+                .dirs
+                .push((value.trim_matches('/').to_string(), !negate)),
+            "título" | "titulo" | "title" => {
+                let e = format!("title : {}", fts(value));
+                if negate {
+                    out.not_terms.push(e)
+                } else {
+                    out.terms.push(e)
+                }
+            }
+            // una clave desconocida («hora:12») es texto normal
+            _ => {
+                let text = if key.is_empty() {
+                    value.to_string()
+                } else {
+                    format!("{key} {value}")
+                };
+                let e = if key.is_empty() {
+                    fts(&text)
+                } else {
+                    format!("\"{text}\"")
+                };
+                if negate {
+                    out.not_terms.push(e)
+                } else {
+                    out.terms.push(e)
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -837,6 +990,74 @@ mod tests {
     fn exportar_bindings_ts() -> Result<()> {
         SearchHit::export_all()?;
         TagCount::export_all()?;
+        Ok(())
+    }
+
+    #[test]
+    fn operadores_de_busqueda() -> Result<()> {
+        let t = index()?;
+        let tagged = |tags: &[&str]| NoteFacts {
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            ..F.clone()
+        };
+        t.idx.update_note(
+            "Trabajo/Plan.md",
+            "Plan",
+            "la reunión de los lunes y el café",
+            &tagged(&["proyecto/onyx"]),
+            S,
+        )?;
+        t.idx.update_note(
+            "Casa/Compra.md",
+            "Compra",
+            "comprar café y leche",
+            &tagged(&["casa"]),
+            S,
+        )?;
+        t.idx.update_note(
+            "Trabajo/Ideas.md",
+            "Ideas para el lunes",
+            "café de especialidad",
+            &F,
+            S,
+        )?;
+        let paths = |q: &str| -> Result<Vec<String>> {
+            let mut p: Vec<String> = t.idx.search(q, 10)?.into_iter().map(|h| h.path).collect();
+            p.sort();
+            Ok(p)
+        };
+        // frase exacta (sin prefijo)
+        assert_eq!(paths("\"comprar café\"")?, ["Casa/Compra.md"]);
+        assert_eq!(paths("\"café y\"")?, ["Casa/Compra.md"]);
+        // excluir
+        assert_eq!(
+            paths("café -leche")?,
+            ["Trabajo/Ideas.md", "Trabajo/Plan.md"]
+        );
+        // etiqueta (y sus subetiquetas), solo filtros
+        assert_eq!(paths("tag:proyecto")?, ["Trabajo/Plan.md"]);
+        assert_eq!(paths("#casa")?.len(), 0, "sin tag: es texto");
+        assert_eq!(
+            paths("café -tag:casa")?,
+            ["Trabajo/Ideas.md", "Trabajo/Plan.md"]
+        );
+        // carpeta
+        assert_eq!(
+            paths("café en:trab")?,
+            ["Trabajo/Ideas.md", "Trabajo/Plan.md"]
+        );
+        assert_eq!(paths("café -en:Trabajo")?, ["Casa/Compra.md"]);
+        // título
+        assert_eq!(paths("título:lunes")?, ["Trabajo/Ideas.md"]);
+        // solo exclusiones con filtro
+        assert_eq!(paths("en:trabajo -reunión")?, ["Trabajo/Ideas.md"]);
+        // nada que buscar
+        assert!(paths("-café")?.is_empty());
+        assert!(paths("\"")?.is_empty());
+        // los snippets siguen marcando la coincidencia
+        assert!(t.idx.search("especialidad en:trabajo", 10)?[0]
+            .snippet
+            .contains(MATCH_START));
         Ok(())
     }
 }

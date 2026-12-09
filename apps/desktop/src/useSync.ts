@@ -3,6 +3,11 @@ import type { Conflict, Resolution, SyncInfo, SyncResult } from '@onyx/format'
 import type { Lang } from '@onyx/i18n'
 import { api, errorText, isCmdError } from './api'
 
+/** Sincronizar tras este rato sin cambios */
+const AFTER_CHANGE_MS = 30_000
+/** Al volver a la app, sincronizar si la última vez fue hace más de esto */
+const ON_RETURN_MS = 2 * 60_000
+
 /** Estado de la sincronización del vault abierto (Git + GitHub). */
 export interface SyncController {
   info: SyncInfo | null
@@ -45,6 +50,10 @@ export function useSync({ active, flush, lang }: Options): SyncController {
   /** Remoto que GitHub dijo que ya no existe (cambiarlo o quitarlo lo olvida) */
   const [goneUrl, setGoneUrl] = useState<string | null>(null)
   const busyRef = useRef(false)
+  /** Hay cambios de la app que aún no entraron en un commit */
+  const dirtyRef = useRef(false)
+  /** Cuándo terminó la última sincronización (ms) */
+  const lastAtRef = useRef(0)
 
   const refresh = useCallback(async () => {
     try {
@@ -74,7 +83,10 @@ export function useSync({ active, flush, lang }: Options): SyncController {
       setBusy(true)
       try {
         await flush()
+        // lo guardado hasta aquí entra en este commit
+        dirtyRef.current = false
         const result = await op()
+        lastAtRef.current = Date.now()
         apply(result)
         return result
       } catch (e) {
@@ -116,6 +128,38 @@ export function useSync({ active, flush, lang }: Options): SyncController {
       window.clearInterval(every)
     }
   }, [active, auto, minutes, merging, syncNow])
+
+  // Además (como obsidian-git y Joplin): poco después de cada cambio, al
+  // volver a la app y al dejarla (en el móvil, cerrar la app no espera al
+  // siguiente intervalo para subir lo escrito)
+  useEffect(() => {
+    if (!active || !auto || merging) return
+    let timer = 0
+    const later = (ms: number) => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (!dirtyRef.current) return
+        if (busyRef.current) later(5000)
+        else void syncNow()
+      }, ms)
+    }
+    const onChange = () => {
+      dirtyRef.current = true
+      later(AFTER_CHANGE_MS)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (dirtyRef.current) void syncNow()
+      } else if (Date.now() - lastAtRef.current > ON_RETURN_MS) void syncNow()
+    }
+    window.addEventListener('onyx-local-change', onChange)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('onyx-local-change', onChange)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [active, auto, merging, syncNow])
 
   const openConflicts = useCallback(() => {
     if (conflicts) return

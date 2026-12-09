@@ -1,4 +1,4 @@
-import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { Channel, convertFileSrc, invoke as rawInvoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -42,6 +42,21 @@ import {
   type TrashEntry,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
+
+/** Órdenes que cambian el contenido del proyecto (las que la sincronización tiene que subir). */
+const WRITES = new Set([
+  'cover_save', 'create_file', 'create_note', 'delete_note', 'import_notion', 'ingest_asset', 'ingest_path',
+  'link_mention', 'move_page', 'purge_trash', 'relocate_notes', 'rename_asset', 'rename_note', 'restore_snapshot',
+  'restore_trash', 'save_icon', 'set_property', 'trash_path', 'write_note', 'write_text', 'write_vault_config',
+])
+
+/** Avisa (evento `onyx-local-change`) cuando la app cambió algo del proyecto. */
+const invoke: typeof rawInvoke = (cmd, args, options) =>
+  rawInvoke(cmd, args, options).then((result) => {
+    if (WRITES.has(cmd)) window.dispatchEvent(new Event('onyx-local-change'))
+    return result
+  }) as never
+
 
 export type { VaultInfo, VaultEntry, PageIcon, TrashEntry }
 

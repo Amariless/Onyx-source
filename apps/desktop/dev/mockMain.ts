@@ -294,6 +294,10 @@ const sync = {
   account: null as null | { login: string; name: string; email: null; avatar_url: null },
   settings: { autosync: false, interval: 10 },
 }
+// `?autosync=1`: proyecto ya sincronizado con GitHub y con autosync
+if (new URLSearchParams(location.search).get('autosync') === '1') {
+  Object.assign(sync, { enabled: true, remote: 'https://github.com/yo/notas.git', settings: { autosync: true, interval: 10 } })
+}
 // `?gone=1`: proyecto sincronizado con un repositorio que se borró en GitHub
 if (new URLSearchParams(location.search).get('gone') === '1') {
   Object.assign(sync, {
@@ -839,6 +843,8 @@ mockIPC(
           sync.settings = a.settings
           return syncInfo()
         case 'sync_now': {
+          const w = window as unknown as { __onyxSyncs?: number }
+          w.__onyxSyncs = (w.__onyxSyncs ?? 0) + 1
           if (!sync.enabled) return err('sync_not_repo', 'no es un repositorio')
           // un repositorio borrado en GitHub
           if (sync.remote?.includes('borrado')) return err('sync_remote_gone', 'el repositorio remoto ya no existe')

@@ -101,18 +101,35 @@ página». *Coste: medio.*
 - Guardar al pasar a segundo plano (Joplin y Notesnook también).
 - `content-visibility` en las listas largas.
 
-## Orden propuesto
+## Estado (2026-12-09)
 
-1. Historial al renombrar o mover (fallo).
-2. Sincronizar tras editar, al volver y al salir.
-3. Cursor siempre visible sobre el teclado.
-4. Atajos del icono en Android.
-5. Operadores de búsqueda.
-6. Compartir con Onyx.
-7. Texto de los PDF en la búsqueda.
-8. Menús en el sitio del teclado.
-9. Enfocar una rama.
-10. Carpeta del teléfono (solo si se pide).
+Hecho:
+
+1. Historial al renombrar o mover: las versiones se van con la página
+   (`History::rename`, llamado desde `after_move`).
+2. Sincronizar 30 s después del último cambio, al volver a la app (si hace
+   más de 2 min) y al dejarla con cambios sin subir (`useSync.ts`).
+3. Cursor siempre visible sobre el teclado y la barra de edición
+   (`keepCaretInView`, MobileEditBar.tsx).
+4. Atajos del icono en Android (Nueva página, Diario de hoy, Buscar), botón
+   de ajustes rápidos, widget de la pantalla de inicio y «Compartir con Onyx»
+   (texto, enlaces, imágenes, audio, vídeo y PDF a una página nueva). Todo
+   pasa por `Launch.kt` → `OnyxAndroid.takeAction()` → `launchActions.ts`.
+5. Operadores de búsqueda: `"frase"`, `-palabra`, `tag:`, `en:` y `título:`
+   (también excluyendo), en `onyx-search`.
+6. Texto de los PDF en la búsqueda (`pdf_text.rs`, en segundo plano).
+7. Panel de formato en el sitio del teclado («Aa» en la barra de edición).
+8. Enfocar una página: la barra lateral, la búsqueda y «Nueva página» se
+   quedan en su rama (menú de la página → «Enfocar esta página»).
+
+Pendiente:
+
+- Retroceso con teclados de Android (Notesnook): solo tiene sentido copiarlo
+  si se reproduce el fallo en un teléfono.
+- Carpeta del teléfono (Storage Access Framework): el núcleo trabaja con
+  rutas y Android da URIs `content://`; es una obra grande, solo si se pide.
+- OCR del texto de las imágenes (Joplin lo hace con Tesseract): pesado para
+  el móvil; mejor opcional y solo en el escritorio.
 
 ## Fuentes
 

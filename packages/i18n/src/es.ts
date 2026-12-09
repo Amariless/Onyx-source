@@ -7,6 +7,11 @@ export const es = {
   'welcome.choose': 'Elegir carpeta del proyecto',
 
   'sidebar.search': 'Buscar',
+  'search.operators': 'Afina con "frase exacta", -palabra, tag:etiqueta, en:carpeta o título:palabra',
+  'search.scope': 'En {name}',
+  'search.scopeClear': 'Buscar en todo el proyecto',
+  'hoist.enter': 'Enfocar esta página',
+  'hoist.exit': 'Ver todo',
   'sidebar.notes': 'Páginas',
   'sidebar.new': 'Nueva página',
   'sidebar.empty': 'Aún no hay páginas. Crea la primera.',
@@ -24,6 +29,9 @@ export const es = {
   'toolbar.quote': 'Cita',
   'toolbar.hr': 'Separador',
 
+  'mobile.format': 'Formato',
+  'mobile.keyboard': 'Volver al teclado',
+  'mobile.text': 'Texto',
   'mobile.toolbar': 'Edición',
   'mobile.undo': 'Deshacer',
   'mobile.redo': 'Rehacer',

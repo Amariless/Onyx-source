@@ -89,6 +89,30 @@ impl History {
         Ok(out)
     }
 
+    /// La nota `from` pasó a llamarse `to` (renombrada o movida): sus
+    /// versiones van con ella. Si `to` ya tenía versiones, se juntan.
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        let src = self.note_dir(from);
+        if from == to || !src.is_dir() {
+            return Ok(());
+        }
+        let dest = self.note_dir(to);
+        fs::create_dir_all(&dest)
+            .with_context(|| format!("no se pudo crear {}", dest.display()))?;
+        for snap in self.list(from)? {
+            let name = format!("{}.md", snap.id);
+            if !dest.join(&name).exists() {
+                fs::rename(src.join(&name), dest.join(&name))
+                    .context("no se pudo mover la versión")?;
+            }
+        }
+        let _ = fs::remove_dir_all(&src);
+        for old in self.list(to)?.into_iter().skip(self.keep) {
+            let _ = fs::remove_file(dest.join(format!("{}.md", old.id)));
+        }
+        Ok(())
+    }
+
     pub fn read(&self, rel: &str, id: &str) -> Result<String> {
         if !id.chars().all(|c| c.is_ascii_digit()) {
             anyhow::bail!(crate::VaultError::InvalidPath(id.to_string()));
@@ -128,5 +152,22 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(h.read("a/n.md", &list[0].id).unwrap(), "v3");
         assert!(h.read("a/n.md", "../x").is_err());
+    }
+
+    #[test]
+    fn las_versiones_siguen_a_la_nota_renombrada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut h = History::new(tmp.path());
+        h.min_interval = Duration::ZERO;
+        h.record("Vieja.md", "v1").unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+        h.record("Vieja.md", "v2").unwrap();
+        h.rename("Vieja.md", "Carpeta/Nueva.md").unwrap();
+        assert!(h.list("Vieja.md").unwrap().is_empty());
+        let list = h.list("Carpeta/Nueva.md").unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(h.read("Carpeta/Nueva.md", &list[0].id).unwrap(), "v2");
+        // sin historial no pasa nada
+        h.rename("Otra.md", "Otra2.md").unwrap();
     }
 }

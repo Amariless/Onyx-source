@@ -37,6 +37,9 @@ pub async fn ingest_path(
             .unwrap_or_else(|| "archivo".into());
         let res = onyx_assets::ingest(&s.vault, &bytes, &name)?;
         s.refresh_files();
+        if crate::pdf_text::is_pdf(&res.asset.path) {
+            crate::index_pdf_later(&s, &res.asset.path);
+        }
         Ok(res)
     })
     .await

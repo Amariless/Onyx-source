@@ -84,8 +84,8 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   ese contenido dentro de la nota, siempre al día
 - Columnas tipo Notion (formato `> [!multi-column]` de Modular CSS Layout)
 - **Sincronización con Git y GitHub** integrada (sin instalar git): conectar
-  la cuenta, elegir o crear un repositorio privado, sync automático y un
-  resolvedor visual de conflictos; las notas nunca quedan con marcadores de
+  la cuenta, elegir o crear un repositorio privado, sync automático (al abrir, poco después de
+  cada cambio, al volver y al salir de la app) y un resolvedor visual de conflictos; las notas nunca quedan con marcadores de
   conflicto. Clonar el vault en otro equipo desde la pantalla de inicio
 - Grafo de notas (global y local, Ctrl+G) como el de Obsidian, estable al
   refrescar, con sus opciones explicadas en un desplegable
@@ -101,8 +101,9 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   OpenAI; se puede apagar entera desde Ajustes
 - **Plugins** propios con una API parecida a la de Obsidian, aislados y con
   permisos (ver [`docs/plugins.md`](docs/plugins.md))
-- **Android**: APK instalable (`scripts/build-android.sh`); la interfaz se
-  adapta a pantallas estrechas ([`docs/MOVIL.md`](docs/MOVIL.md))
+- **Android** con interfaz propia (barra de abajo, menús desde abajo, panel de
+  formato en el sitio del teclado), atajos del icono, widget, botón de ajustes
+  rápidos y «Compartir con Onyx»; se actualiza sola ([`docs/MOVIL.md`](docs/MOVIL.md))
 - **Compatible con Obsidian**: `[[wikilinks]]`, `![[embeds]]`, `#etiquetas`,
   `==resaltado==`, callouts plegables, tablas, notas al pie, `$$fórmulas$$`
 - **Los archivos son sagrados**: abrir y guardar no cambia nada; editar un
@@ -112,7 +113,11 @@ Markdown en texto plano de Obsidian. Tus notas son siempre archivos `.md` tuyos.
   duplicados; F2 renombra y actualiza todas las referencias
 - Historial local de versiones de cada nota; **papelera** `.trash/` con
   vista para restaurar donde estaba o borrar para siempre, y «Deshacer» al borrar
-- Búsqueda de texto completo por prefijo (SQLite FTS5, índice incremental)
+- Búsqueda de texto completo por prefijo (SQLite FTS5, índice incremental),
+  también **dentro de los PDF**, con operadores: `"frase exacta"`, `-palabra`,
+  `tag:etiqueta`, `en:carpeta` y `título:palabra`
+- **Enfocar una página**: la barra lateral y la búsqueda se quedan en su rama
+  (como el «hoisting» de Trilium)
 - Watcher: los cambios hechos con otras apps se recargan solos
 - Interfaz ES/EN; temas (Onyx claro/oscuro, Sepia, Nord, Bosque, alto
   contraste), color de acento, letra y ancho de página, todo con tokens `--onyx-*`

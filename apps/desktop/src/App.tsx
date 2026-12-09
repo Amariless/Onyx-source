@@ -99,6 +99,7 @@ import type { QueryActions } from './queryData'
 import { deferredView, lazyView } from './lazyView'
 import { MoveToDialog } from './components/MoveToDialog'
 import { MobileNav } from './components/MobileNav'
+import { sharedBody, sharedFileLine, sharedTitle, takeLaunchAction, type LaunchAction } from './launchActions'
 import { TabBar } from './components/TabBar'
 import { ViewBoundary } from './components/ErrorBoundary'
 
@@ -232,6 +233,19 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readJson('onyx.sidebar.width', 260))
   useEffect(() => writeJson('onyx.sidebar.collapsed', collapsed), [collapsed])
   useEffect(() => writeJson('onyx.sidebar.width', sidebarWidth), [sidebarWidth])
+  /** Rama enfocada en la barra lateral (como «hoisting» en Trilium), por proyecto */
+  const [hoist, setHoist] = useState<string | null>(null)
+  const hoistKey = vault?.root ? `onyx.hoist:${vault.root}` : null
+  useEffect(() => setHoist(hoistKey ? localStorage.getItem(hoistKey) : null), [hoistKey])
+  const hoistTo = useCallback(
+    (path: string | null) => {
+      setHoist(path)
+      if (!hoistKey) return
+      if (path) localStorage.setItem(hoistKey, path)
+      else localStorage.removeItem(hoistKey)
+    },
+    [hoistKey],
+  )
   /** Pantallas estrechas (móvil): la barra lateral es un cajón */
   const [navOpen, setNavOpen] = useState(false)
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 760px)').matches)
@@ -1594,6 +1608,46 @@ export function App() {
     [config, lang, notes, files, selectNote, newNote, renderTemplate, refreshConfig, showError],
   )
 
+  // Android: atajos del icono, botón de ajustes rápidos y «Compartir con Onyx»
+  const launchRef = useRef<(a: LaunchAction) => Promise<void>>(async () => {})
+  launchRef.current = async (a: LaunchAction) => {
+    setNavOpen(false)
+    if (a.kind !== 'share') {
+      if (a.kind === 'new') await newNote()
+      else if (a.kind === 'today') await openDaily()
+      else setShowSearch(true)
+      return
+    }
+    // lo compartido va a una página nueva, que se abre
+    const untitled = tr('note.untitled')
+    const path = await newNote(sharedTitle(a) ?? untitled, '', sharedBody(a.text), false)
+    if (!path) return
+    const lines: string[] = []
+    for (const f of a.files ?? []) {
+      try {
+        lines.push(sharedFileLine(path, (await api.ingestPath(f)).asset))
+      } catch (e) {
+        showError(e)
+      }
+    }
+    if (lines.length) {
+      const body = [sharedBody(a.text), ...lines].filter(Boolean).join('\n\n') + '\n'
+      await api.writeNote(path, null, body).catch(showError)
+    }
+    await selectNote(path)
+  }
+  const vaultRoot = vault?.root ?? null
+  useEffect(() => {
+    if (!vaultRoot || !isMobile()) return
+    const run = () => {
+      const a = takeLaunchAction()
+      if (a) void launchRef.current(a)
+    }
+    run()
+    window.addEventListener('onyx-action', run)
+    return () => window.removeEventListener('onyx-action', run)
+  }, [vaultRoot])
+
   openDailyRef.current = openDaily
 
   // menú `@`: fechas con el idioma de la app y, con el diario, enlazadas a su nota
@@ -1859,6 +1913,10 @@ export function App() {
       ], config.order),
     [notes, files, config.order],
   )
+  // la página enfocada ya no existe (borrada, renombrada): se vuelve a ver todo
+  useEffect(() => {
+    if (hoist && notes.length && !findNode(tree, hoist)) hoistTo(null)
+  }, [hoist, tree, notes.length, hoistTo])
   useEffect(() => {
     if (view !== 'note' || !selected) return
     setTrail((prev) => (prev && prev !== selected && chainOf(tree, prev).some((n) => n.path === selected) ? prev : selected))
@@ -2240,6 +2298,9 @@ export function App() {
   const pageGlyph = (path: string, size = 15) => (
     <PageGlyph icon={icons.get(path)} fallback={/\.base$/i.test(path) ? Table2 : FileText} size={size} />
   )
+  // rama enfocada: la barra lateral, «nueva página» y la búsqueda se quedan dentro
+  const hoistNode = hoist ? findNode(tree, hoist) : null
+  const hoistDir = hoistNode?.path ? hoistNode.path.replace(/\.md$/i, '') : null
 
   /** Ruta de la página abierta: sus páginas padre (las que existen) y ella. */
   /** Nombre e icono de una pestaña. */
@@ -2468,14 +2529,16 @@ export function App() {
             onCloseProject: () => void closeProject(),
             onDelete: requestDeleteProject,
           }}
-          tree={tree}
+          tree={hoistNode ? hoistNode.children : tree}
+          hoisted={hoistNode?.path ? { path: hoistNode.path, name: hoistNode.name, icon: pageGlyph(hoistNode.path) } : null}
+          onHoist={hoistTo}
           icons={icons}
           folderIcons={config.folderIcons}
           selected={selected}
           view={view}
           onSelect={(p) => void selectNote(p)}
           onOpenFolder={(f) => void openFolder(f)}
-          onNew={(dir, section) => void createPage(dir, section ?? null)}
+          onNew={(dir, section) => void createPage(dir || (hoistDir ?? ''), section ?? null)}
           onNewKind={newKind}
           onDelete={requestDelete}
           onDeleteMany={requestDeleteMany}
@@ -2620,7 +2683,7 @@ export function App() {
           onPages={() => setNavOpen((o) => !o)}
           onNew={() => {
             setNavOpen(false)
-            void newNote()
+            void newNote(undefined, hoistDir ?? '')
           }}
           onSearch={() => {
             setNavOpen(false)
@@ -2841,6 +2904,7 @@ export function App() {
 
       {showSearch ? (
         <SearchDialog
+          scope={hoistNode?.path && hoistDir ? { page: hoistNode.path, dir: hoistDir, name: hoistNode.name } : null}
           notes={pageList}
           recent={recent}
           icons={icons}

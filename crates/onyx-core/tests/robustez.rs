@@ -5,12 +5,85 @@
 use onyx_core::{facts, links, sanitize_name, split_frontmatter, text};
 
 const PIEZAS: &[&str] = &[
-    "[[", "]]", "[", "]", "(", ")", "|", "#", "^", "!", "`", "```", "~~~", "$", "$$", "*", "_", "**", "==",
-    "> ", ">", "- [ ] ", "- [x] ", "- ", "1. ", "\n", "\n\n", "  ", "\t", "::", ":", "%", "%%", "<", ">",
-    "<!--", "-->", "\\", "/", "../", "http://", "https://x.y/", "@", "&", "\r\n", "---\n", "{", "}",
-    "ñ", "á", "É", "ü", "😀", "👩‍💻", "🇪🇸", "中文", "ß", "ﬁ", "İ", "\u{301}", "\u{200d}", "\u{feff}",
-    "a", "b", "Nota", "tag", "#etiqueta", "[[Nota#Título|alias]]", "![[img.png|200]]", "[t](a b.md)",
-    "campo:: valor", "[campo:: v]", "📅 2026-11-18", "#2026", "C#", " ^id", "%E2%9C", "%", "%2",
+    "[[",
+    "]]",
+    "[",
+    "]",
+    "(",
+    ")",
+    "|",
+    "#",
+    "^",
+    "!",
+    "`",
+    "```",
+    "~~~",
+    "$",
+    "$$",
+    "*",
+    "_",
+    "**",
+    "==",
+    "> ",
+    ">",
+    "- [ ] ",
+    "- [x] ",
+    "- ",
+    "1. ",
+    "\n",
+    "\n\n",
+    "  ",
+    "\t",
+    "::",
+    ":",
+    "%",
+    "%%",
+    "<",
+    ">",
+    "<!--",
+    "-->",
+    "\\",
+    "/",
+    "../",
+    "http://",
+    "https://x.y/",
+    "@",
+    "&",
+    "\r\n",
+    "---\n",
+    "{",
+    "}",
+    "ñ",
+    "á",
+    "É",
+    "ü",
+    "😀",
+    "👩‍💻",
+    "🇪🇸",
+    "中文",
+    "ß",
+    "ﬁ",
+    "İ",
+    "\u{301}",
+    "\u{200d}",
+    "\u{feff}",
+    "a",
+    "b",
+    "Nota",
+    "tag",
+    "#etiqueta",
+    "[[Nota#Título|alias]]",
+    "![[img.png|200]]",
+    "[t](a b.md)",
+    "campo:: valor",
+    "[campo:: v]",
+    "📅 2026-11-18",
+    "#2026",
+    "C#",
+    " ^id",
+    "%E2%9C",
+    "%",
+    "%2",
 ];
 
 struct Rng(u64);
@@ -23,7 +96,9 @@ impl Rng {
     }
     fn text(&mut self) -> String {
         let n = (self.next() % 40) as usize;
-        (0..n).map(|_| PIEZAS[(self.next() as usize) % PIEZAS.len()]).collect()
+        (0..n)
+            .map(|_| PIEZAS[(self.next() as usize) % PIEZAS.len()])
+            .collect()
     }
 }
 
@@ -31,7 +106,9 @@ impl Rng {
 fn el_analisis_del_texto_nunca_entra_en_panico() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let fm = serde_json::json!({ "tags": ["a", "ñ"], "aliases": "x" });
-    let files: Vec<String> = ["Nota.md", "ñ/Ñandú.md", "a b.md", "img.png"].map(String::from).to_vec();
+    let files: Vec<String> = ["Nota.md", "ñ/Ñandú.md", "a b.md", "img.png"]
+        .map(String::from)
+        .to_vec();
     for _ in 0..20_000 {
         let s = rng.text();
         let _ = text::plain_text(&s);

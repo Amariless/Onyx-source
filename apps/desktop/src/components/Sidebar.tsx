@@ -35,6 +35,8 @@ import {
   Table2,
   Trash2,
   Waypoints,
+  Crosshair,
+  Undo2,
 } from 'lucide-react'
 import {
   ancestorsOf,
@@ -134,6 +136,9 @@ interface Props {
   onSync: () => void
   onSettings: () => void
   onCollapse: () => void
+  /** Rama enfocada (como «hoisting» en Trilium): solo se ve esta página y lo que cuelga de ella */
+  hoisted?: { path: string; name: string; icon: ReactNode } | null
+  onHoist?: (path: string | null) => void
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
@@ -1023,6 +1028,18 @@ const SidebarView = memo(function SidebarView(props: Props) {
         </div>
       </nav>
 
+      {props.hoisted ? (
+        <div className="sb-hoist">
+          <button type="button" className="sb-hoist-exit" onClick={() => props.onHoist?.(null)} title={tr('hoist.exit')}>
+            <Undo2 size={14} /> {tr('hoist.exit')}
+          </button>
+          <button type="button" className="sb-hoist-page" onClick={() => onSelect(props.hoisted!.path)}>
+            {props.hoisted.icon}
+            <span>{props.hoisted.name}</span>
+          </button>
+        </div>
+      ) : null}
+
       <div
         className={`sb-scroll ${dropTarget === 'root' ? 'is-drop-root' : ''}`}
         // soltar en un hueco: junto a la línea más cercana (antes o después de
@@ -1216,6 +1233,11 @@ const SidebarView = memo(function SidebarView(props: Props) {
           ) : null}
           {menuNode.path ? (
             <>
+              {props.onHoist && /\.md$/i.test(menuNode.path) && props.hoisted?.path !== menuNode.path ? (
+                <button role="menuitem" onClick={() => props.onHoist!(menuNode.path!)}>
+                  <Crosshair size={15} /> {tr('hoist.enter')}
+                </button>
+              ) : null}
               <button role="menuitem" onClick={() => onToggleFavorite(menuNode.path!)}>
                 {favorites.includes(menuNode.path) ? <StarOff size={15} /> : <Star size={15} />}
                 {tr(favorites.includes(menuNode.path) ? 'favorites.remove' : 'favorites.add')}

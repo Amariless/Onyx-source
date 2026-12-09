@@ -45,6 +45,12 @@ con la misma.
   pide confirmarlo; desde entonces Onyx es quien la instaló y, con Android 12
   o más, las versiones nuevas se instalan solas al salir de la app
   (`installOnLeave`, MainActivity.kt).
+- Desde fuera de la app: atajos al mantener pulsado el icono
+  (`res/xml/shortcuts.xml`), botón «Nueva página» de los ajustes rápidos
+  (`NewPageTile.kt`), widget (`QuickWidget.kt`) y «Compartir con Onyx». Todo
+  llega a `Launch.kt`, que lo deja para la página (`OnyxAndroid.takeAction()`
+  y el evento `onyx-action`); los archivos compartidos se copian antes a la
+  caché y de ahí al proyecto.
 - Interfaz propia del móvil: barra de abajo (`MobileNav`), menús como hojas
   desde abajo, buscar a pantalla completa y gestos para el cajón. Análisis y
   pendientes en `docs/ANALISIS-MOVIL.md`.

@@ -14,6 +14,7 @@ mod export;
 mod link_preview;
 mod logs;
 mod media;
+mod pdf_text;
 mod plugins;
 mod sync;
 
@@ -267,6 +268,8 @@ struct WatcherGuard {
 
 /// Un vault abierto con todo lo que cuelga de él.
 struct Session {
+    /// La propia sesión, para pasarla a otros hilos (`index_pdf_later`)
+    this: std::sync::Weak<Session>,
     vault: Vault,
     index: Mutex<SearchIndex>,
     history: History,
@@ -337,6 +340,28 @@ impl Session {
         }
     }
 
+    /// Lee el texto de un PDF y lo pone en el índice (o lo quita si ya no está).
+    pub(crate) fn index_pdf(&self, rel: &str) {
+        let path = self.vault.root().join(rel);
+        let Some(stamp) = stamp_of(&path) else {
+            self.unindex(rel);
+            return;
+        };
+        if self.index.lock().stamp_of(rel).ok().flatten() == Some(stamp) {
+            return; // ya está al día
+        }
+        // sin texto (escaneado, protegido) se indexa igual por el nombre, y
+        // así no se intenta leer otra vez mientras no cambie
+        let text = pdf_text::extract(&path).unwrap_or_default();
+        let _ = self.index.lock().update_note(
+            rel,
+            &pdf_text::title(rel),
+            &text,
+            &NoteFacts::default(),
+            Some(stamp),
+        );
+    }
+
     fn unindex(&self, rel: &str) {
         let _ = self.index.lock().remove_note(rel);
     }
@@ -348,6 +373,14 @@ impl Session {
             if is_note(std::path::Path::new(&m.from)) {
                 self.unindex(&m.from);
                 self.index_note(&m.to);
+                // el historial va por ruta: se lleva con la nota
+                if let Err(e) = self.history.rename(&m.from, &m.to) {
+                    log::warn!("historial de {} no movido: {e:#}", m.from);
+                }
+            }
+            if pdf_text::is_pdf(&m.from) {
+                self.unindex(&m.from);
+                index_pdf_later(self, &m.to);
             }
             self.remember_write(&m.to);
         }
@@ -375,6 +408,15 @@ impl Session {
             .filter(|r| r.src != path && self.resolve_row(r, files, set).as_deref() == Some(path))
             .collect())
     }
+}
+
+/// `Session::index_pdf` en otro hilo (leer un PDF grande tarda).
+pub(crate) fn index_pdf_later(session: &Session, rel: &str) {
+    let Some(session) = session.this.upgrade() else {
+        return;
+    };
+    let rel = rel.to_string();
+    std::thread::spawn(move || session.index_pdf(&rel));
 }
 
 fn stamp_of(path: &std::path::Path) -> Option<FileStamp> {
@@ -525,6 +567,9 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
                 let path = session.vault.root().join(&rel);
                 let note = is_note(&path);
                 if !note && !is_text_file(&path) {
+                    if pdf_text::is_pdf(&rel) {
+                        index_pdf_later(&session, &rel);
+                    }
                     changed.push(rel); // adjuntos: la UI refresca vistas previas
                     continue;
                 }
@@ -584,7 +629,8 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
     let data = vault_data_dir(app, vault.root())?;
     let db_path = data.join("search.db");
     let index = open_index(&db_path)?;
-    let session = Arc::new(Session {
+    let session = Arc::new_cyclic(|this| Session {
+        this: this.clone(),
         index: Mutex::new(index),
         history: History::new(data.join("history")),
         files: RwLock::new(Vec::new()),
@@ -645,7 +691,23 @@ fn resync_index(session: &Session) {
                 ))
             })
             .collect();
+        // los PDF cuentan como presentes (no se borran del índice) pero se
+        // leen aparte, sin tener el índice bloqueado mientras tanto
+        let mut on_disk = on_disk;
+        on_disk.extend(
+            session
+                .files()
+                .into_iter()
+                .filter(|f| pdf_text::is_pdf(f))
+                .filter_map(|f| {
+                    let stamp = stamp_of(&session.vault.root().join(&f))?;
+                    Some((f, stamp))
+                }),
+        );
         let load = |p: &str| {
+            if pdf_text::is_pdf(p) {
+                return None;
+            }
             let note = session.vault.read_note(p).ok()?;
             let facts: NoteFacts = facts::extract(&note.body, &note.frontmatter);
             Some((note_title(p), plain_text(&note.body), facts))
@@ -665,6 +727,10 @@ fn resync_index(session: &Session) {
                 Ok(fresh) => *index = fresh,
                 Err(e) => log::warn!("no se pudo rehacer el índice: {e:#}"),
             }
+        }
+        drop(index);
+        for (rel, _) in on_disk.iter().filter(|(p, _)| pdf_text::is_pdf(p)) {
+            session.index_pdf(rel);
         }
     }
 }
@@ -1177,6 +1243,9 @@ async fn ingest_asset(
     blocking(move || {
         let res = onyx_assets::ingest(&s.vault, &bytes, &name)?;
         s.refresh_files();
+        if pdf_text::is_pdf(&res.asset.path) {
+            index_pdf_later(&s, &res.asset.path);
+        }
         Ok(res)
     })
     .await
@@ -1441,7 +1510,11 @@ async fn unlinked_mentions(state: State<'_, AppState>, path: String) -> CmdResul
         }
         let candidates = s.index.lock().phrase(&title, 200)?;
         let mut out = Vec::new();
-        for src in candidates.into_iter().filter(|p| p != &path) {
+        // (el índice también tiene el texto de los PDF: esos no se enlazan)
+        for src in candidates
+            .into_iter()
+            .filter(|p| p != &path && !pdf_text::is_pdf(p))
+        {
             let Ok(note) = s.vault.read_note(&src) else {
                 continue;
             };

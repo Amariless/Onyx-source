@@ -1,0 +1,10 @@
+<resources>
+    <string name="shortcut_new">Nueva página</string>
+    <string name="shortcut_today">Diario de hoy</string>
+    <string name="shortcut_today_long">Abrir el diario de hoy</string>
+    <string name="shortcut_search">Buscar</string>
+    <string name="share_label">Guardar en Onyx</string>
+    <string name="tile_label">Nueva página</string>
+    <string name="widget_label">Onyx: nueva página</string>
+    <string name="widget_description">Nueva página y diario de hoy</string>
+</resources>
