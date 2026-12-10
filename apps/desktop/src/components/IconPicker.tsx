@@ -22,6 +22,7 @@ import {
   type PageIconData,
 } from '../icons'
 import { iconScore, searchTerms } from '../iconSearch'
+import { isMobile } from '../platform'
 
 /** Los primeros sin buscar: los temas habituales de una página. */
 const POPULAR = [
@@ -275,7 +276,7 @@ export function IconPicker({ anchor, current, onPick, onClose, customIcons = [],
           <div className="icon-picker-head">
             <div className="icon-picker-search">
               <Search size={14} />
-              <input autoFocus value={query} placeholder={tr('icon.search')} onChange={(e) => setQuery(e.target.value)} />
+              <input autoFocus={!isMobile()} value={query} placeholder={tr('icon.search')} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <span className="icon-picker-count">{waiting ? '…' : items.length.toLocaleString()}</span>
           </div>

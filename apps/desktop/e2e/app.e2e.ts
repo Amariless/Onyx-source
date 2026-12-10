@@ -639,6 +639,37 @@ test.describe('móvil', () => {
       .toBe(true)
   })
 
+  test('con el teclado fuera, el menú «/» y el de iconos caben a la vista', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    await page.locator('.ProseMirror p').last().click()
+    await page.keyboard.press('End')
+    for (let i = 0; i < 12; i++) await page.keyboard.press('Enter')
+    // sale el teclado: Android encoge la ventana (MainActivity.kt)
+    await page.setViewportSize({ width: 375, height: 470 })
+    await page.keyboard.type('/')
+    const menu = page.locator('.slash-menu')
+    await expect(menu).toBeVisible()
+    const bar = (await page.getByRole('toolbar', { name: 'Edición' }).boundingBox())!
+    const m = (await menu.boundingBox())!
+    expect(m.y).toBeGreaterThanOrEqual(0)
+    expect(m.y + m.height).toBeLessThanOrEqual(bar.y)
+    await page.keyboard.press('Escape')
+    // el selector de iconos: hoja abajo, sin abrir el teclado él solo
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.locator('button.page-icon').first().click()
+    const picker = page.locator('.icon-picker')
+    await expect(picker).toBeVisible()
+    await expect.poll(async () => {
+      const b = (await picker.boundingBox())!
+      return [Math.round(b.x), Math.round(b.width), Math.round(b.y + b.height)]
+    }).toEqual([0, 375, 812])
+    await expect(picker.locator('input').first()).not.toBeFocused()
+  })
+
   test('el panel de formato ocupa el sitio del teclado y aplica sin perder el cursor', async ({ page }) => {
     await page.goto('/dev/mock.html')
     await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
@@ -719,6 +750,16 @@ test.describe('móvil', () => {
     await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
     await back()
     await expect(page.locator('.home-title')).toBeVisible()
+    // el menú de una página del cajón está encima del cajón: se cierra antes
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Páginas' }).click()
+    await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+    await page.locator('.tree-row', { hasText: 'Otra nota' }).click({ button: 'right' })
+    await expect(page.locator('.context-menu')).toBeVisible()
+    await back()
+    await expect(page.locator('.context-menu')).toHaveCount(0)
+    await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+    await back()
+    await expect(page.locator('.app-frame.nav-open')).toHaveCount(0)
     // sin nada que cerrar ni a dónde volver: sale
     await back()
     await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxExited?: boolean }).__onyxExited)).toBe(true)

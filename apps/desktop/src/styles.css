@@ -942,20 +942,21 @@ input[type='color'] {
 /* ── Estado (barra inferior) ──────────────────────────────────── */
 
 /* ── Scrollbars discretos ─────────────────────────────────────── */
+/* (en el móvil, las del sistema: finas y se ocultan solas) */
 
-::-webkit-scrollbar {
+:root:not([data-platform='mobile']) ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
-::-webkit-scrollbar-thumb {
+:root:not([data-platform='mobile']) ::-webkit-scrollbar-thumb {
   background: var(--onyx-border);
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-::-webkit-scrollbar-track {
+:root:not([data-platform='mobile']) ::-webkit-scrollbar-track {
   background: transparent;
 }
 

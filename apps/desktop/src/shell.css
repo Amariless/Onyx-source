@@ -5979,6 +5979,78 @@ button.settings-callout-icon:hover {
   margin: 6px 14px;
 }
 
+/* en la pantalla táctil el «hover» se queda pegado donde se levantó el dedo
+   (tras una pulsación larga, la opción de debajo parecía elegida): en los
+   menús solo se marca mientras se pulsa */
+[data-platform='mobile'] :is(.context-menu, .project-menu) :is(button, .menu-item):hover:not(:active) {
+  background: transparent;
+}
+[data-platform='mobile'] :is(.context-menu, .project-menu) :is(button, .menu-item):active {
+  background: var(--onyx-press, var(--onyx-hover));
+}
+
+/* con la barra de abajo, «Buscar» ya está ahí: el cajón queda para las páginas */
+.has-mobile-nav[data-platform='mobile'] .sidebar .sb-search {
+  display: none;
+}
+
+/* el selector de iconos, también hoja inferior: con el buscador abierto
+   queda entera encima del teclado (la ventana encoge, MainActivity.kt) */
+[data-platform='mobile'] .icon-picker {
+  inset: auto 0 0 0 !important;
+  width: auto;
+  max-height: calc(100dvh - var(--sa-top) - 24px);
+  padding: 22px calc(12px + var(--sa-right)) calc(12px + var(--sa-bottom)) calc(12px + var(--sa-left));
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  animation: onyx-sheet-in 0.2s var(--onyx-ease);
+}
+[data-platform='mobile'] .icon-picker::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--onyx-divider-strong, var(--onyx-text-faint));
+  opacity: 0.6;
+}
+[data-platform='mobile'] .icon-picker .icon-grid.is-virtual {
+  flex: 1 1 288px;
+  height: auto;
+  min-height: 132px;
+}
+[data-platform='mobile'] .icon-picker .icon-grid:not(.is-virtual) {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 132px;
+}
+
+/* Ajustes ocupa toda la pantalla: su fondo sigue bajo la barra de estado y
+   el contenido, dentro de la zona segura (antes bajaba 49 px y se salía por
+   abajo, bajo la barra de gestos) */
+[data-platform='mobile'] .dialog-overlay:has(> .settings-modal) {
+  padding: 0;
+}
+[data-platform='mobile'] .settings-modal {
+  width: 100%;
+  height: 100dvh;
+  padding: var(--sa-top) var(--sa-right) var(--sa-bottom) var(--sa-left);
+}
+
+/* los diálogos, dentro de lo que deja el teclado: si no caben, se desplazan */
+[data-platform='mobile'] .dialog-overlay {
+  overflow-y: auto;
+}
+[data-platform='mobile'] .dialog {
+  max-width: calc(100vw - 24px);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* Inicio en el móvil: «nueva página» y «buscar» ya están en la barra de abajo */
 [data-platform='mobile'] .app-frame.is-narrow .home-action.is-in-mobile-nav {
   display: none;
@@ -6011,6 +6083,8 @@ button.settings-callout-icon:hover {
 }
 [data-platform='mobile'] .search-dialog .palette-row {
   min-height: 52px;
+  /* como las listas de Android: el texto, centrado en la fila */
+  align-items: center;
 }
 [data-platform='mobile'] .search-dialog .search-enter {
   display: none;

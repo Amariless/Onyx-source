@@ -37,6 +37,37 @@ Hasta la 0.3.0 era, sobre todo, la de escritorio adaptada:
 7. **Actualizarse sola**: tras aceptar la primera vez, las versiones nuevas
    se instalan al salir de la app, sin pasar por GitHub.
 
+## Ronda Android: el teclado y el emulador
+
+Probado de punta a punta en un emulador Android 15 (Pixel 6, WebView 124).
+
+- **El teclado tapaba diálogos y menús** («/», iconos, `[[`). Desde Android
+  15 las apps se dibujan de borde a borde y `adjustResize` ya no encoge la
+  ventana; el WebView (antes de Chrome 139) tampoco se entera del teclado.
+  Ahora `MainActivity` encoge la vista por encima del teclado y al WebView
+  le pasa el teclado a cero (como recomienda Google para el WebView), así que
+  para la página la ventana mide lo que queda visible. El alto del teclado
+  llega en `OnyxAndroid.insets()` (`keyboard`) → `--keyboard` en CSS.
+- **Menús que caben**: el «/» y las sugerencias de `[[`/`@` miden el sitio
+  entre la barra de arriba y la de edición (`usableArea`, platform.ts), se
+  abren hacia el lado con más hueco y se recolocan si la ventana cambia.
+- **Selector de iconos como hoja** desde abajo, sin abrir el teclado él
+  solo; con el buscador abierto queda entera encima del teclado.
+- **Diálogos** que no caben con el teclado: se desplazan. **Ajustes** a
+  pantalla completa dentro de la zona segura (antes se salía por abajo).
+- **Atrás**: cerraba el cajón antes que el menú abierto encima de él, y a
+  veces dejaba de responder tras navegar (el oyente se daba de baja y de alta
+  a cada cambio; ahora es uno solo).
+- **Detalles de Android**: vibración corta al abrir un menú con pulsación
+  larga (`OnyxAndroid.haptic`), barras de desplazamiento del sistema en vez
+  de las de escritorio, el «hover» que se quedaba pegado en los menús, la
+  barra de arriba solo con el título de la página, sin «Buscar» repetido en
+  el cajón ni «Abrir carpeta…» (no hay selector de carpetas).
+
+Ideas de otras apps (Obsidian, Notion, Markor, Joplin): la barra de edición
+pegada al teclado y los menús encima de ella son el patrón común; lo que
+falta está en la lista de abajo.
+
 ## Lo que queda (por orden de valor)
 
 1. **Probarlo en un teléfono de verdad.** El simulador no cubre el teclado
@@ -44,8 +75,7 @@ Hasta la 0.3.0 era, sobre todo, la de escritorio adaptada:
 2. **El cajón de páginas, más de móvil**: deslizar una página para favoritos
    o borrar, y arrastrar para reordenar con el dedo (hoy se reordena con el
    menú «Mover a…»).
-3. **Selector de iconos y portada como hojas** a pantalla completa (hoy son
-   ventanas flotantes adaptadas).
+3. **Portada como hoja** desde abajo (el selector de iconos ya lo es).
 4. **La barra de formato al seleccionar texto**: en Android compite con el
    menú nativo de copiar y pegar; mejor integrar sus acciones en la barra de
    edición de abajo cuando hay selección.
@@ -53,10 +83,8 @@ Hasta la 0.3.0 era, sobre todo, la de escritorio adaptada:
    más estrechas; arrastrar tarjetas del tablero con pulsación larga.
 6. **Abrir más rápido en frío**: guardar el árbol de páginas y el Inicio en
    caché para pintarlos antes de que responda el núcleo.
-7. **Compartir con Onyx** (intent de Android): mandar texto, enlaces o fotos
-   desde otras apps a una página nueva o al diario.
-8. **Widget y acceso directo** «Nueva página» / «Diario de hoy» en la pantalla
-   de inicio del teléfono.
+7. **Atrás predictivo** (Android 14+): la animación que deja ver a dónde se
+   vuelve antes de soltar el gesto.
 
 ## Rendimiento: qué se hizo y qué no
 

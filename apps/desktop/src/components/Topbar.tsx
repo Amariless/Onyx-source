@@ -127,7 +127,8 @@ export function Topbar(props: Props) {
         </span>
       ) : null}
       <nav className="crumbs" aria-label={tr('nav.path')} data-tauri-drag-region>
-        {crumbs.map((c, i) => (
+        {/* en el móvil no cabe la ruta: solo la página (lo de arriba, en el cajón) */}
+        {(mobile ? crumbs.slice(-1) : crumbs).map((c, i) => (
           <Fragment key={c.key}>
             {i > 0 ? <span className={`crumb-sep ${c.dim ? 'is-dim' : ''}`}>/</span> : null}
             {c.rename ? (
@@ -145,7 +146,9 @@ export function Topbar(props: Props) {
         ))}
       </nav>
       <span className="topbar-spacer" data-tauri-drag-region />
-      <SaveState info={saveInfo} lang={lang} tr={tr} />
+      {/* «Editado hace…» le quita sitio al título en el móvil (está en el menú «…»);
+          el aviso al cerrar con cambios sin guardar sí se muestra */}
+      {!mobile || saveInfo === 'closing' ? <SaveState info={saveInfo} lang={lang} tr={tr} /> : null}
       {actions}
       {!mobile ? <WindowControls tr={tr} /> : null}
     </header>

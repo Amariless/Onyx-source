@@ -10,6 +10,8 @@ use std::path::PathBuf;
 const SERVICE: &str = "com.onyx.notes";
 
 pub struct Secrets {
+    /// Nombre en el llavero (en el móvil no hay llavero: solo el archivo)
+    #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
     account: String,
     fallback: PathBuf,
 }

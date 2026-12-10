@@ -315,9 +315,12 @@ export function SettingsMenu(props: Props) {
             {vaultRoot ? (
               <>
                 <Row label={tr('settings.vault')} hint={vaultRoot}>
-                  <button type="button" className="btn-ghost btn-small" onClick={onChangeVault}>
-                    <FolderOpen size={14} /> {tr('project.openFolder')}
-                  </button>
+                  {/* en el móvil no hay selector de carpetas: los proyectos viven en los datos de Onyx */}
+                  {!isMobile() ? (
+                    <button type="button" className="btn-ghost btn-small" onClick={onChangeVault}>
+                      <FolderOpen size={14} /> {tr('project.openFolder')}
+                    </button>
+                  ) : null}
                 </Row>
                 <Row label={tr('import.label')} hint={tr('import.hint')}>
                   <button type="button" className="btn-ghost btn-small" onClick={onImport}>

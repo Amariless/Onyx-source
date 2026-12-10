@@ -18,12 +18,18 @@ document.documentElement.dataset.platform = /Android|iPhone|iPad|iPod/i.test(nav
 // la barra de navegación (las mide MainActivity.kt) → --safe-top… en CSS.
 // Los iconos de esas barras, claros u oscuros según el tema de la app.
 {
-  const bridge = (window as { OnyxAndroid?: { insets(): string; setLightBars(light: boolean): void } }).OnyxAndroid
+  const bridge = (window as { OnyxAndroid?: { insets(): string; setLightBars(light: boolean): void; haptic?(kind: string): void } }).OnyxAndroid
   if (bridge) {
-    const apply = (z: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>>) => {
+    const apply = (z: Partial<Record<'top' | 'right' | 'bottom' | 'left' | 'keyboard', number>>) => {
+      const root = document.documentElement
       for (const side of ['top', 'right', 'bottom', 'left'] as const) {
-        document.documentElement.style.setProperty(`--safe-${side}`, `${Math.round(z[side] ?? 0)}px`)
+        root.style.setProperty(`--safe-${side}`, `${Math.round(z[side] ?? 0)}px`)
       }
+      // el teclado: la ventana ya encoge por encima de él (MainActivity.kt);
+      // su alto sirve al panel de formato, que ocupa su sitio
+      const keyboard = Math.round(z.keyboard ?? 0)
+      root.style.setProperty('--keyboard', `${keyboard}px`)
+      root.classList.toggle('keyboard-open', keyboard > 0)
     }
     const read = () => {
       try {
@@ -34,6 +40,16 @@ document.documentElement.dataset.platform = /Android|iPhone|iPad|iPod/i.test(nav
     }
     read()
     window.addEventListener('onyx-insets', (e) => apply((e as CustomEvent).detail ?? {}))
+    // pulsación larga que abre un menú de Onyx (no la de seleccionar texto,
+    // que ya vibra sola): una vibración corta, como en las apps nativas
+    window.addEventListener('contextmenu', (e) => {
+      if (!e.defaultPrevented) return
+      try {
+        bridge.haptic?.('long')
+      } catch {
+        // versión antigua del puente
+      }
+    })
     window.addEventListener('resize', read)
     const bars = () => {
       try {

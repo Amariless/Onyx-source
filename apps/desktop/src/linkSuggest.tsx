@@ -4,7 +4,8 @@ import { Extension, type Editor, type Range } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
 import { ReactRenderer } from '@tiptap/react'
 import Suggestion, { type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion'
-import { computePosition, flip, offset, shift } from '@floating-ui/dom'
+import { computePosition, flip, offset, shift, size } from '@floating-ui/dom'
+import { usableArea } from './platform'
 import { baseName, fileKind, noteName } from '@onyx/format'
 import { fuzzyFilter } from './fuzzy'
 import { dateHits } from './mentionDates'
@@ -156,9 +157,22 @@ function suggestRender(List: typeof SuggestList): SuggestionOptions<Item>['rende
       const el = renderer?.element as HTMLElement | undefined
       if (!rect || !el) return
       const virtual = { getBoundingClientRect: () => rect }
+      // sin quedar bajo el teclado ni la barra de edición del móvil
+      const area = usableArea(props.editor.view.dom)
+      const padding = { top: area.top, bottom: window.innerHeight - area.bottom, left: 8, right: 8 }
       void computePosition(virtual, el, {
         placement: 'bottom-start',
-        middleware: [offset(6), flip(), shift({ padding: 8 })],
+        middleware: [
+          offset(6),
+          flip({ padding }),
+          shift({ padding: 8 }),
+          size({
+            padding,
+            apply: ({ availableHeight }) => {
+              el.style.maxHeight = `${Math.max(120, Math.min(300, availableHeight))}px`
+            },
+          }),
+        ],
       }).then(({ x, y }) => {
         el.style.left = `${x}px`
         el.style.top = `${y}px`

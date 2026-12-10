@@ -511,8 +511,14 @@ export function filterSlash(entries: SlashEntry[], query: string): SlashEntry[] 
 export function SlashMenuView(props: {
   x: number
   y: number
-  /** Si se da, el menú se abre hacia arriba (distancia al borde inferior) */
-  bottom?: number
+  /**
+   * Si se da, el menú se abre hacia arriba: su borde de abajo queda en esta
+   * altura (relativa al editor, como `y`). Se ancla por arriba midiendo el
+   * menú: anclado por abajo se movía si el editor cambiaba de alto.
+   */
+  upTo?: number
+  /** Alto máximo (lo que cabe a la vista) */
+  maxHeight?: number
   entries: SlashEntry[]
   /** Con texto tras «/» la lista va por relevancia, sin categorías */
   query?: string
@@ -521,7 +527,7 @@ export function SlashMenuView(props: {
   onHover: (i: number) => void
   onPick: (entry: SlashEntry) => void
 }) {
-  const { x, y, bottom, entries, query, selected, lang, onHover, onPick } = props
+  const { x, y, upTo, maxHeight, entries, query, selected, lang, onHover, onPick } = props
   const ref = useRef<HTMLDivElement>(null)
   // la opción elegida con las flechas siempre queda a la vista
   useEffect(() => {
@@ -534,10 +540,11 @@ export function SlashMenuView(props: {
     el.style.left = `${x}px`
     const over = el.getBoundingClientRect().right - (window.innerWidth - 8)
     if (over > 0) el.style.left = `${Math.max(8 - (el.offsetParent?.getBoundingClientRect().left ?? 0), x - over)}px`
-  }, [x, entries.length])
+    el.style.top = `${upTo === undefined ? y : upTo - el.offsetHeight}px`
+  }, [x, y, upTo, maxHeight, entries.length, query])
   if (entries.length === 0) return null
   return (
-    <div className="slash-menu" style={bottom === undefined ? { left: x, top: y } : { left: x, bottom }} role="listbox" ref={ref}>
+    <div className="slash-menu" style={{ left: x, top: upTo === undefined ? y : upTo, maxHeight }} role="listbox" ref={ref}>
       {entries.map((entry, i) => {
         const group = slashGroup(entry)
         const header = !query?.trim() && (i === 0 || slashGroup(entries[i - 1]) !== group)

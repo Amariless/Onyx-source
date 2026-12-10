@@ -4,6 +4,7 @@ import { Check, ChevronsUpDown, FolderOpen, GitBranch, LayoutGrid, Plus, Trash2,
 import type { I18nKey } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
 import { PageGlyph } from '../icons'
+import { isMobile } from '../platform'
 
 /** Lo que se puede hacer con los proyectos (vaults) desde la barra lateral. */
 export interface ProjectActions {
@@ -136,9 +137,11 @@ export function ProjectSwitcher({
           <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onNew)}>
             <Plus size={15} /> {tr('project.new')}
           </button>
-          <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onOpenFolder)}>
-            <FolderOpen size={15} /> {tr('project.openFolder')}
-          </button>
+          {!isMobile() ? (
+            <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onOpenFolder)}>
+              <FolderOpen size={15} /> {tr('project.openFolder')}
+            </button>
+          ) : null}
           <button type="button" role="menuitem" className="menu-item" onClick={run(actions.onClone)}>
             <GitBranch size={15} /> {tr('project.clone')}
           </button>

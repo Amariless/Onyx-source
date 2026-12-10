@@ -35,7 +35,7 @@ interface Props {
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
 }
 
-/** Lo que tapa el teclado por abajo (con `adjustResize` ya es 0). */
+/** Lo que tapa el teclado por abajo (en Android la ventana ya encoge: 0). */
 function keyboardInset() {
   const vv = window.visualViewport
   return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0
@@ -49,6 +49,9 @@ function keyboardInset() {
 let fullHeight = 0
 let keyboardHeight = 0
 function measureKeyboard() {
+  // en Android lo dice el sistema (MainActivity.kt → --keyboard)
+  const native = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--keyboard'))
+  if (native > 150) keyboardHeight = native
   const h = window.visualViewport?.height ?? window.innerHeight
   if (h > fullHeight) fullHeight = h
   const kb = fullHeight - h
@@ -257,7 +260,13 @@ export function MobileEditBar({ editor, tr }: Props) {
   ]
 
   const kinds: { icon: ReactNode; label: string; active: boolean; run: () => void }[] = [
-    { icon: <Pilcrow size={20} />, label: tr('mobile.text'), active: editor.isActive('paragraph'), run: () => editor.chain().focus().setParagraph().run() },
+    // «Texto» es texto sin más: fuera de listas, citas y títulos
+    {
+      icon: <Pilcrow size={20} />,
+      label: tr('mobile.text'),
+      active: editor.isActive('paragraph') && !['bulletList', 'orderedList', 'taskList', 'blockquote'].some((n) => editor.isActive(n)),
+      run: () => editor.chain().focus().clearNodes().run(),
+    },
     ...([1, 2, 3] as const).map((level) => ({
       icon: [<Heading1 size={20} key={1} />, <Heading2 size={20} key={2} />, <Heading3 size={20} key={3} />][level - 1],
       label: tr(`toolbar.h${level}`),

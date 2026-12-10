@@ -684,19 +684,22 @@ export function App() {
       window.removeEventListener('touchend', up)
     }
   }, [narrow])
+  const backRef = useRef({ move, flush })
+  backRef.current = { move, flush }
   // Botón Atrás de Android: primero cierra lo que esté encima (barra lateral,
   // diálogo, menú); si no, vuelve a la página anterior; si no queda nada,
   // guarda y sale. Sin esto, con un diálogo abierto se navegaba por debajo.
   useEffect(() => {
     if (!isMobile()) return
     const closeTopLayer = (): boolean => {
-      if (navOpenRef.current) {
+      const shown = (el: Element) => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === 'fixed'
+      const layers = [...document.querySelectorAll('.dialog-overlay, [role="dialog"], [role="menu"], .slash-menu, .suggest-menu, .context-menu')].filter(shown)
+      // un menú abierto desde el cajón está encima de él: se cierra antes
+      if (!layers.length) {
+        if (!navOpenRef.current) return false
         setNavOpen(false)
         return true
       }
-      const shown = (el: Element) => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === 'fixed'
-      const layers = [...document.querySelectorAll('.dialog-overlay, [role="dialog"], [role="menu"], .slash-menu, .suggest-menu, .context-menu')].filter(shown)
-      if (!layers.length) return false
       // los menús y casi todos los diálogos se cierran con Escape
       const focus = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
       focus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
@@ -710,15 +713,18 @@ export function App() {
       }
       return true
     }
+    // Un solo oyente en toda la sesión: darlo de baja y de alta al navegar
+    // (cambian `move` y `flush`) dejaba a veces Atrás sin nadie que lo
+    // atendiera (las altas y bajas de Tauri son asíncronas y se cruzaban).
     const registered = onBackButtonPress(() => {
       if (closeTopLayer()) return
-      if (navRef.current.at > 0) return void move(-1)
-      void flush().then(() => exitApp(0))
+      if (navRef.current.at > 0) return void backRef.current.move(-1)
+      void backRef.current.flush().then(() => exitApp(0))
     }).catch(() => null)
     return () => {
       void registered.then((l) => l?.unregister())
     }
-  }, [move, flush])
+  }, [])
 
   const popCount = useRef(0)
   useEffect(() => {
@@ -2738,6 +2744,7 @@ export function App() {
               {isNote ? <PageStats tr={tr} lang={lang} /> : null}
               {editedAt ? <span>{tr('status.edited', { when: new Date(editedAt).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
               <span className="page-menu-path" title={selected}>
+                {'\u200E'}
                 {selected}
               </span>
             </>

@@ -45,12 +45,36 @@ import { FILE_DRAG_TYPE } from './FilesPanel'
 import { PasteLinkMenu, type PastedLink } from './PasteLinkMenu'
 import { FindBar } from './FindBar'
 import { MobileEditBar } from './MobileEditBar'
-import { isMobile } from '../platform'
+import { usableArea, isMobile } from '../platform'
 import { TableControls } from './TableControls'
 import { findAnchor } from '../blockLinks'
 import { deleteBlocks, type BlockRef } from '../blocks'
 import { HIDDEN_PROPS, PropertiesPanel } from './PropertiesPanel'
 import { COVER_KEY, COVER_Y_KEY, CoverPicker, PageCover, coverPath } from './PageCover'
+
+/** Alto del menú «/» cuando cabe entero */
+const SLASH_H = 340
+
+/**
+ * Dónde va el menú «/» del «/» en `from` (relativo al editor): hacia abajo
+ * si cabe; si no, hacia el lado con más sitio (en el móvil, el teclado y la
+ * barra de edición se comen la mitad de abajo).
+ */
+function slashPlace(editor: Editor, from: number) {
+  const coords = editor.view.coordsAtPos(from)
+  const wrap = editor.view.dom.closest('.editor-wrap')
+  const rect = wrap?.getBoundingClientRect()
+  const area = usableArea(editor.view.dom)
+  const below = area.bottom - coords.bottom - 6
+  const above = coords.top - 6 - area.top
+  const up = below < SLASH_H && above > below && !!rect
+  return {
+    x: rect ? coords.left - rect.left : coords.left,
+    y: coords.bottom - (rect?.top ?? 0) + 6,
+    upTo: up && rect ? coords.top - rect.top - 6 : undefined,
+    maxHeight: Math.max(120, Math.min(SLASH_H, up ? above : below)),
+  }
+}
 
 /** Documento ProseMirror (inmutable). */
 type PMNode = Editor['state']['doc']
@@ -233,8 +257,10 @@ export function NoteEditor(props: Props) {
     sel: number
     x: number
     y: number
-    /** Distancia al borde inferior cuando el menú se abre hacia arriba */
-    bottom?: number
+    /** Hacia arriba: dónde queda el borde de abajo del menú (relativo al editor) */
+    upTo?: number
+    /** Alto que cabe sin quedar bajo el teclado o la barra de arriba */
+    maxHeight?: number
   }
   const slashRef = useRef<SlashState | null>(null)
   const [slash, setSlash] = useState<SlashState | null>(null)
@@ -869,22 +895,28 @@ export function NoteEditor(props: Props) {
       const prev = slashRef.current
       // misma consulta: se conserva el elemento elegido con las flechas
       if (prev && prev.from === from && prev.query === m[1] && prev.to === $from.pos) return
-      const coords = editor.view.coordsAtPos(from)
-      const rect = wrapRef.current?.getBoundingClientRect()
-      setSlashState({
-        from,
-        to: $from.pos,
-        query: m[1],
-        sel: 0,
-        x: rect ? coords.left - rect.left : coords.left,
-        y: coords.bottom - (rect?.top ?? 0) + 6,
-        // sin sitio debajo: el menú se abre hacia arriba
-        bottom: coords.bottom + 350 > window.innerHeight && rect ? rect.bottom - coords.top + 6 : undefined,
+      setSlashState({ from, to: $from.pos, query: m[1], sel: 0, ...slashPlace(editor, from) })
+    }
+    // la ventana cambia de alto (sale o se va el teclado): se recoloca, ya
+    // con la página desplazada para que se vea el cursor (MobileEditBar)
+    let frame = 0
+    const resize = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          const s = slashRef.current
+          if (s && !editor.isDestroyed) setSlashState({ ...s, ...slashPlace(editor, s.from) })
+        })
       })
     }
     editor.on('transaction', detect)
+    window.addEventListener('resize', resize)
+    window.visualViewport?.addEventListener('resize', resize)
     return () => {
+      cancelAnimationFrame(frame)
       editor.off('transaction', detect)
+      window.removeEventListener('resize', resize)
+      window.visualViewport?.removeEventListener('resize', resize)
     }
   }, [editor, setSlashState])
 
@@ -1325,7 +1357,8 @@ export function NoteEditor(props: Props) {
           <SlashMenuView
             x={slash.x}
             y={slash.y}
-            bottom={slash.bottom}
+            upTo={slash.upTo}
+            maxHeight={slash.maxHeight}
             entries={filterSlash(slashEntriesMemo(), slash.query)}
             query={slash.query}
             selected={slash.sel}

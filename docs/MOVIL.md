@@ -37,6 +37,21 @@ La firma sale de `apps/desktop/src-tauri/gen/android/keystore.properties`
 clave**: Android solo deja actualizar la app si la versión nueva está firmada
 con la misma.
 
+## Probar en el emulador
+
+```bash
+~/Android/Sdk/emulator/emulator -avd onyx35 -no-window -no-audio -gpu swiftshader_indirect &
+adb install -r dist/Onyx.apk
+adb shell settings put secure show_ime_with_hard_keyboard 1   # que salga el teclado en pantalla
+```
+
+El AVD `onyx35` es Android 15 (x86_64); el APK es solo arm64 y corre con la
+traducción de ARM que traen esas imágenes. Capturas: `adb exec-out screencap
+-p > captura.png`. La página del WebView se puede inspeccionar por el
+protocolo de DevTools: `adb forward tcp:9333
+localabstract:webview_devtools_remote_$(adb shell pidof com.onyx.notes)` y
+`http://localhost:9333/json`.
+
 ## Detalles del móvil
 
 - Actualizar: `tauri-plugin-updater` es solo de escritorio. En Android, la app
@@ -51,6 +66,9 @@ con la misma.
   llega a `Launch.kt`, que lo deja para la página (`OnyxAndroid.takeAction()`
   y el evento `onyx-action`); los archivos compartidos se copian antes a la
   caché y de ahí al proyecto.
+- El teclado: de borde a borde (Android 15) la ventana ya no encoge sola;
+  `MainActivity` la encoge por encima del teclado y le pasa el teclado a cero
+  al WebView (`--keyboard` en CSS con su alto). Ver `docs/ANALISIS-MOVIL.md`.
 - Interfaz propia del móvil: barra de abajo (`MobileNav`), menús como hojas
   desde abajo, buscar a pantalla completa y gestos para el cajón. Análisis y
   pendientes en `docs/ANALISIS-MOVIL.md`.

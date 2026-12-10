@@ -2,9 +2,12 @@ package com.onyx.notes
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,7 +21,7 @@ import androidx.core.view.WindowInsetsCompat
  * estado siguen al tema de la app (`setLightBars`).
  */
 class MainActivity : TauriActivity() {
-  @Volatile private var insetsJson = """{"top":0,"right":0,"bottom":0,"left":0}"""
+  @Volatile private var insetsJson = """{"top":0,"right":0,"bottom":0,"left":0,"keyboard":0}"""
   private var web: WebView? = null
   @Volatile private var installOnLeave = false
   /** Lo que se pidió al abrir (atajo, compartir…) y la página aún no recogió (ver Launch.kt) */
@@ -63,15 +66,25 @@ class MainActivity : TauriActivity() {
     if (savedInstanceState == null) handle(intent)
     ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
       val zone = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      // El teclado: de borde a borde `adjustResize` ya no encoge nada y el
+      // webview (antes de Chrome 139) tampoco se entera, así que el teclado
+      // tapaba diálogos y menús. Se encoge aquí la vista, como antes, y al
+      // webview le llega el teclado a cero para que no lo descuente otra vez.
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      val content = findViewById<View>(android.R.id.content)
+      if (content != null && content.paddingBottom != keyboard) content.setPadding(0, 0, 0, keyboard)
       val d = resources.displayMetrics.density
-      val json = """{"top":${zone.top / d},"right":${zone.right / d},"bottom":${zone.bottom / d},"left":${zone.left / d}}"""
+      // con el teclado fuera, la barra de navegación queda debajo de él
+      val bottom = if (keyboard > 0) 0 else zone.bottom
+      val json = """{"top":${zone.top / d},"right":${zone.right / d},"bottom":${bottom / d},"left":${zone.left / d},"keyboard":${keyboard / d}}"""
       if (json != insetsJson) {
         insetsJson = json
         web?.post {
           web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('onyx-insets',{detail:$json}))", null)
         }
       }
-      ViewCompat.onApplyWindowInsets(view, insets)
+      val rest = WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).build()
+      ViewCompat.onApplyWindowInsets(view, rest)
     }
   }
 
@@ -134,6 +147,16 @@ class MainActivity : TauriActivity() {
       val action = pendingAction ?: return ""
       pendingAction = null
       return action
+    }
+
+    /**
+     * Vibración corta del sistema, como en las apps nativas (al abrir un menú
+     * con una pulsación larga…). Sigue los ajustes de vibración del teléfono.
+     */
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      val effect = if (kind == "tick") HapticFeedbackConstants.CLOCK_TICK else HapticFeedbackConstants.LONG_PRESS
+      web?.post { web?.performHapticFeedback(effect) }
     }
 
     /** Tema claro: iconos oscuros en las barras del sistema (y al revés). */

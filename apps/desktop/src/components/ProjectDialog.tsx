@@ -110,7 +110,7 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
                     <div className="field">
                       <span className="field-label">{tr('project.notionFile')}</span>
                       <div className="field-row">
-                        <span className="field-path">{source ?? tr('project.notionNone')}</span>
+                        <span className="field-path">{'\u200E'}{source ?? tr('project.notionNone')}</span>
                         <button
                           type="button"
                           className="btn-ghost btn-small"
@@ -149,6 +149,8 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
             <span className="field-label">{tr('project.location')}</span>
             <div className="field-row">
               <span className="field-path" title={where}>
+                {/* marca LTR: con `direction: rtl` (para recortar por la izquierda) la «/» inicial saltaba al final */}
+                {'\u200E'}
                 {where}
                 {mode === 'new' && name.trim() ? <b>/{name.trim()}</b> : null}
               </span>
