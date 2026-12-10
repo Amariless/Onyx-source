@@ -8,11 +8,15 @@ import { BubbleMenu } from '@tiptap/react/menus'
 import type { I18nKey } from '@onyx/i18n'
 import { useAiEnabled } from '../ai'
 import { editorActions } from '../editorActions'
+import { linkHref } from '../linkHref'
 import { applyColor, ColorPalette, colorsAt } from '../textColor'
+import { isMobile } from '../platform'
 
 /** Solo con texto seleccionado (no imágenes ni chips sueltos), fuera del código. */
 const shouldShow = ({ editor: ed, state, from, to }: { editor: Editor; state: Editor['state']; from: number; to: number }) => {
-  if (from === to || !ed.isEditable) return false
+  // en el móvil lo hace la barra de edición (ver MobileEditBar): este menú
+  // taparía el de copiar y pegar de Android
+  if (from === to || !ed.isEditable || isMobile()) return false
   // bloques enteros elegidos (⋮⋮, recuadro): tienen su propio menú
   if (state.selection instanceof BlockSelection) return false
   if (ed.isActive('codeBlock')) return false
@@ -78,7 +82,7 @@ export function FormatMenu({ editor, tr }: Props) {
   )
 
   const applyLink = () => {
-    const href = (linking ?? '').trim()
+    const href = linkHref(linking ?? '')
     const chain = editor.chain().focus().extendMarkRange('link')
     if (href) chain.setLink({ href }).run()
     else chain.unsetLink().run()

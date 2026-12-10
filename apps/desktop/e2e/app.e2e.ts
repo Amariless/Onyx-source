@@ -668,6 +668,140 @@ test.describe('móvil', () => {
       return [Math.round(b.x), Math.round(b.width), Math.round(b.y + b.height)]
     }).toEqual([0, 375, 812])
     await expect(picker.locator('input').first()).not.toBeFocused()
+    // la portada, igual: hoja abajo a todo el ancho
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
+    await page.getByRole('button', { name: 'Añadir portada' }).click()
+    const cover = page.locator('.cover-picker')
+    await expect.poll(async () => {
+      const b = (await cover.boundingBox())!
+      return [Math.round(b.x), Math.round(b.width), Math.round(b.y + b.height)]
+    }).toEqual([0, 375, 812])
+    await cover.locator('.cover-swatch').first().click()
+    await expect(page.locator('.page-cover')).toBeVisible()
+  })
+
+  test('al seleccionar texto, la barra de edición da el formato y no sale la burbuja de escritorio', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    const bar = page.getByRole('toolbar', { name: 'Edición' })
+    await page.locator('.ProseMirror p', { hasText: 'Una frase clave' }).click()
+    // como una pulsación larga sobre «frase»
+    await page.evaluate(() => {
+      const p = [...document.querySelectorAll('.ProseMirror p')].find((e) => e.textContent!.startsWith('Una frase clave'))!
+      const text = p.firstChild!
+      const range = document.createRange()
+      range.setStart(text, 4)
+      range.setEnd(text, 9)
+      getSelection()!.removeAllRanges()
+      getSelection()!.addRange(range)
+    })
+    await expect(bar.getByRole('button', { name: 'Enlace web' })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Insertar bloque (/)' })).toBeHidden()
+    await expect(page.locator('.format-menu')).toBeHidden()
+    await bar.getByRole('button', { name: 'Negrita' }).click()
+    await expect(page.locator('.ProseMirror p strong', { hasText: 'frase' })).toBeVisible()
+    // el enlace se escribe en la propia barra
+    await bar.getByRole('button', { name: 'Enlace web' }).click()
+    const url = bar.getByPlaceholder(/URL/)
+    await expect(url).toBeFocused()
+    await url.fill('example.com')
+    await bar.getByRole('button', { name: 'Poner el enlace' }).click()
+    await expect(page.locator('.ProseMirror a[href="https://example.com"]', { hasText: 'frase' })).toBeVisible()
+    await expect(url).toBeHidden()
+  })
+
+  test('tablero con el dedo: deslizar mueve el lienzo, mantener coge la tarjeta, dos dedos hacen zoom', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Tablero')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.kanban-lane-head h3')).toHaveText(['Pendiente', 'En curso', 'Hecho'])
+    const lanes = page.locator('.kanban-lane')
+    const firstCard = lanes.nth(0).locator('.kanban-card[data-ci]').first()
+    const name = (await firstCard.innerText()).trim()
+    const before = await lanes.nth(0).locator('.kanban-card[data-ci]').count()
+    // toques con el dedo: punteros de tipo «touch», como en Android
+    const touch = (type: string, x: number, y: number, id = 1) =>
+      page.evaluate(
+        ([type, x, y, id]) => {
+          const target = type === 'pointerdown' ? document.elementFromPoint(x as number, y as number)! : window
+          target.dispatchEvent(
+            new PointerEvent(type as string, { bubbles: true, clientX: x as number, clientY: y as number, pointerId: id as number, pointerType: 'touch', isPrimary: id === 1, button: 0 }),
+          )
+        },
+        [type, x, y, id],
+      )
+    const world = page.locator('.kanban-world')
+    const transform = () => world.evaluate((el) => (el as HTMLElement).style.transform)
+    // deslizar sobre una tarjeta mueve el lienzo, no la tarjeta
+    let c = (await firstCard.boundingBox())!
+    const t0 = await transform()
+    await touch('pointerdown', c.x + c.width / 2, c.y + 10)
+    for (let i = 1; i <= 5; i++) await touch('pointermove', c.x + c.width / 2 - i * 12, c.y + 10)
+    await touch('pointerup', c.x - 40, c.y + 10)
+    expect(await transform()).not.toBe(t0)
+    await expect(lanes.nth(0).locator('.kanban-card[data-ci]')).toHaveCount(before)
+    await expect(page.locator('.kanban-edit')).toHaveCount(0)
+    // mantener pulsado y arrastrar la lleva a otra lista
+    c = (await firstCard.boundingBox())!
+    const target = (await lanes.nth(1).boundingBox())!
+    await touch('pointerdown', c.x + c.width / 2, c.y + 10)
+    await page.waitForTimeout(500)
+    for (let i = 1; i <= 6; i++) {
+      await touch('pointermove', c.x + c.width / 2 + ((target.x + 40 - c.x - 20) * i) / 6, c.y + 10 + ((target.y + target.height - 20 - c.y - 10) * i) / 6)
+    }
+    await touch('pointerup', target.x + 40, target.y + target.height - 20)
+    await expect(lanes.nth(0).locator('.kanban-card[data-ci]')).toHaveCount(before - 1)
+    await expect(lanes.nth(1).locator('.kanban-card[data-ci]', { hasText: name })).toBeVisible()
+    // tocar una tarjeta la edita
+    c = (await firstCard.locator('.kanban-text > span').first().boundingBox())!
+    await touch('pointerdown', c.x + c.width / 2, c.y + c.height / 2)
+    await touch('pointerup', c.x + c.width / 2, c.y + c.height / 2)
+    await expect(page.locator('.kanban-edit')).toBeVisible()
+    await page.keyboard.press('Escape')
+    // dos dedos que se separan acercan el tablero
+    const box = (await page.locator('.kanban-canvas').boundingBox())!
+    const cy = box.y + box.height / 2
+    const k = async () => Number((await transform()).match(/scale\(([\d.]+)\)/)![1])
+    const k0 = await k()
+    await touch('pointerdown', box.x + 150, cy, 1)
+    await touch('pointerdown', box.x + 200, cy, 2)
+    for (let i = 1; i <= 5; i++) {
+      await touch('pointermove', box.x + 150 - i * 10, cy, 1)
+      await touch('pointermove', box.x + 200 + i * 10, cy, 2)
+    }
+    await touch('pointerup', box.x + 100, cy, 1)
+    await touch('pointerup', box.x + 250, cy, 2)
+    expect(await k()).toBeGreaterThan(k0 * 1.5)
+  })
+
+  test('una tabla ancha se desliza de lado sin sacar la página de su ancho', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()
+    await page.getByPlaceholder(/Buscar/).fill('Otra nota')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+    await page.locator('.ProseMirror p').last().click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/tabla')
+    await expect(page.locator('.slash-menu')).toBeVisible()
+    await page.keyboard.press('Enter')
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Añadir columna a la derecha' }).click()
+    const wrap = page.locator('.ProseMirror .tableWrapper')
+    await expect(page.locator('.ProseMirror table tr').first().locator('th, td')).toHaveCount(7)
+    const m = await wrap.evaluate((el) => ({
+      scroll: el.scrollWidth > el.clientWidth,
+      page: document.documentElement.scrollWidth,
+      cell: el.querySelector('td')!.getBoundingClientRect().width,
+    }))
+    expect(m.scroll).toBe(true)
+    expect(m.page).toBeLessThanOrEqual(375)
+    expect(m.cell).toBeGreaterThanOrEqual(100)
   })
 
   test('el panel de formato ocupa el sitio del teclado y aplica sin perder el cursor', async ({ page }) => {

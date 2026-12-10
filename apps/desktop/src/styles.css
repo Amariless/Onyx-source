@@ -1403,7 +1403,16 @@ input[type='color'] {
   white-space: pre-wrap;
 }
 
-/* Tablas */
+/* Tablas: si no caben, se desplazan de lado (sin sacar la página de su ancho) */
+.onyx-page .tableWrapper {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+/* en el móvil, columnas legibles aunque haya que deslizar */
+[data-platform='mobile'] .onyx-page th,
+[data-platform='mobile'] .onyx-page td {
+  min-width: 7.5em;
+}
 .onyx-page table {
   border-collapse: collapse;
   margin: 0.8em 0;

@@ -19,7 +19,7 @@ import {
   type LaneBox,
 } from '@onyx/format'
 import type { I18nKey } from '@onyx/i18n'
-import { isMobile } from '../platform'
+import { haptic, isMobile } from '../platform'
 
 /** Cuadrícula del lienzo: las columnas se ajustan a ella. */
 const GRID = 24
@@ -214,32 +214,154 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
     setView({ k, x: (el.clientWidth - (maxX - minX) * k) / 2 - minX * k, y: 40 - minY * k })
   }
 
-  /** Arrastre genérico con el puntero (se suelta donde sea). */
-  const track = (e: React.PointerEvent, onMove: (dx: number, dy: number, ev: PointerEvent) => void, onUp: (moved: boolean, ev: PointerEvent) => void, cursor = 'grabbing') => {
+  /** El gesto en curso (arrastre o pulsación): un segundo dedo lo cancela para hacer zoom. */
+  const gesture = useRef<(() => void) | null>(null)
+
+  /** Arrastre genérico con el puntero (se suelta donde sea). `cancelled`: lo cortó otro dedo. */
+  const track = (
+    e: React.PointerEvent,
+    onMove: (dx: number, dy: number, ev: PointerEvent) => void,
+    onUp: (moved: boolean, ev: PointerEvent, cancelled?: boolean) => void,
+    cursor = 'grabbing',
+  ) => {
     const sx = e.clientX
     const sy = e.clientY
+    const id = e.pointerId
     let moved = false
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return
       if (!moved) document.body.dataset.kanbanDrag = cursor
       moved = true
       onMove(ev.clientX - sx, ev.clientY - sy, ev)
     }
-    const up = (ev: PointerEvent) => {
+    const stop = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
       delete document.body.dataset.kanbanDrag
+      if (gesture.current === abort) gesture.current = null
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      stop()
       onUp(moved, ev)
+    }
+    const cancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      stop()
+      onUp(moved, ev, true)
+    }
+    const abort = () => {
+      stop()
+      onUp(moved, new PointerEvent('pointercancel', { clientX: sx, clientY: sy }), true)
+    }
+    gesture.current?.()
+    gesture.current = abort
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+  }
+
+  /**
+   * Un dedo sobre una tarjeta o una lista: deslizar mueve el lienzo (casi
+   * todo él son tarjetas en un teléfono), tocar es un clic y mantenerlo
+   * pulsado la coge para arrastrarla, como en las apps nativas.
+   */
+  const touchHold = (e: React.PointerEvent, onTap: () => void, onHold: () => void) => {
+    const sx = e.clientX
+    const sy = e.clientY
+    const id = e.pointerId
+    const start = view
+    let panning = false
+    const timer = window.setTimeout(() => {
+      stop()
+      haptic()
+      onHold()
+    }, 380)
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      if (!panning && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return
+      if (!panning) window.clearTimeout(timer)
+      panning = true
+      setView({ ...start, x: start.x + ev.clientX - sx, y: start.y + ev.clientY - sy })
+    }
+    const stop = () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', stop)
+      if (gesture.current === stop) gesture.current = null
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      stop()
+      if (!panning) onTap()
+    }
+    gesture.current?.()
+    gesture.current = stop
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', stop)
+  }
+
+  // dos dedos: zoom y desplazamiento a la vez (el punto entre ellos no se mueve)
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const onTouchCapture = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'touch') return
+    const map = fingers.current
+    map.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (map.size !== 2) return
+    e.stopPropagation()
+    gesture.current?.()
+    const r = canvasRef.current!.getBoundingClientRect()
+    const [a0, b0] = [...map.values()]
+    const d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y) || 1
+    const v0 = view
+    // el punto del mundo que queda bajo los dedos al empezar
+    const wx = ((a0.x + b0.x) / 2 - r.left - v0.x) / v0.k
+    const wy = ((a0.y + b0.y) / 2 - r.top - v0.y) / v0.k
+    const move = (ev: PointerEvent) => {
+      if (!map.has(ev.pointerId)) return
+      map.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+      if (map.size < 2) return
+      const [a, b] = [...map.values()]
+      const k = Math.min(2, Math.max(0.3, (v0.k * Math.hypot(a.x - b.x, a.y - b.y)) / d0))
+      setView({ k, x: (a.x + b.x) / 2 - r.left - wx * k, y: (a.y + b.y) / 2 - r.top - wy * k })
+    }
+    const up = (ev: PointerEvent) => {
+      map.delete(ev.pointerId)
+      if (map.size) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
+  // los dedos que se levantan fuera de un pellizco también se olvidan
+  useEffect(() => {
+    const forget = (ev: PointerEvent) => {
+      if (fingers.current.size < 2) fingers.current.delete(ev.pointerId)
+    }
+    window.addEventListener('pointerup', forget, true)
+    window.addEventListener('pointercancel', forget, true)
+    return () => {
+      window.removeEventListener('pointerup', forget, true)
+      window.removeEventListener('pointercancel', forget, true)
+    }
+  }, [])
 
   const onCanvasDown = (e: React.PointerEvent) => {
     const onEmpty = e.target === canvasRef.current || (e.target as HTMLElement).classList.contains('kanban-world')
-    // mover el lienzo: botón derecho, central o un dedo en el móvil
-    if (e.button === 2 || e.button === 1 || (onEmpty && e.pointerType === 'touch')) {
-      e.preventDefault()
+    // mover el lienzo: botón derecho, central o un dedo en el móvil (también
+    // si empieza en un botón: tocarlo sin moverse sigue siendo un clic)
+    const touchPan = e.pointerType === 'touch' && !(e.target as HTMLElement).closest('input, textarea')
+    if (e.button === 2 || e.button === 1 || touchPan) {
+      // con el dedo no se cancela: tocar un hueco quita el foco de la tarjeta
+      // que se está escribiendo (y la guarda), como un clic
+      if (!touchPan) e.preventDefault()
       const start = view
       track(e, (dx, dy) => setView({ ...start, x: start.x + dx, y: start.y + dy }), () => {})
       return
@@ -266,8 +388,17 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
   }
 
   // ── columnas: elegir, mover (todas las elegidas) y cambiar el ancho ──
-  const onLaneDown = (e: React.PointerEvent, key: string) => {
+  const onLaneDown = (e: React.PointerEvent, key: string, held = false) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, textarea, .kanban-card, .kanban-resize')) return
+    if (e.pointerType === 'touch' && !held) {
+      e.stopPropagation()
+      touchHold(
+        e,
+        () => setSelected(new Set([key])),
+        () => onLaneDown(e, key, true),
+      )
+      return
+    }
     const toggle = e.shiftKey || e.ctrlKey || e.metaKey
     let moving: string[]
     if (toggle) {
@@ -284,9 +415,9 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
     track(
       e,
       (dx, dy) => setLive(Object.fromEntries(moving.map((k) => [k, { ...start[k], x: snap(start[k].x + dx / view.k), y: snap(start[k].y + dy / view.k) }]))),
-      (moved) => {
+      (moved, _ev, cancelled) => {
         setLive((cur) => {
-          if (moved && cur) saveLayout(pushDown({ ...layout, ...cur }, heights))
+          if (moved && cur && !cancelled) saveLayout(pushDown({ ...layout, ...cur }, heights))
           return null
         })
       },
@@ -332,9 +463,19 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
     return best
   }
 
-  const onCardDown = (e: React.PointerEvent, li: number, ci: number, text: string) => {
+  const onCardDown = (e: React.PointerEvent, li: number, ci: number, text: string, held?: HTMLElement) => {
     if (e.button !== 0 || editing || (e.target as HTMLElement).closest('button, input, textarea, a')) return
-    const el = e.currentTarget as HTMLElement
+    // (tras la espera, `currentTarget` del evento ya no vale: se guarda antes)
+    const el = held ?? (e.currentTarget as HTMLElement)
+    if (e.pointerType === 'touch' && !held) {
+      e.stopPropagation()
+      touchHold(
+        e,
+        () => setEditing({ lane: li, index: ci, text }),
+        () => onCardDown(e, li, ci, text, el),
+      )
+      return
+    }
     const r = el.getBoundingClientRect()
     const from = { lane: li, index: ci }
     track(
@@ -343,10 +484,11 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
         setCardDrag({ ...from, x: ev.clientX, y: ev.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, text })
         setDrop(dropAt(ev.clientX, ev.clientY, from))
       },
-      (moved, ev) => {
-        const target = moved ? dropAt(ev.clientX, ev.clientY, from) : null
+      (moved, ev, cancelled) => {
+        const target = moved && !cancelled ? dropAt(ev.clientX, ev.clientY, from) : null
         setCardDrag(null)
         setDrop(null)
+        if (cancelled || (held && !moved)) return
         if (!moved) {
           setEditing({ lane: li, index: ci, text })
           return
@@ -434,7 +576,12 @@ export function KanbanView({ body, onChange, onOpenLink, storageKey, tr }: Props
         backgroundPosition: `${view.x}px ${view.y}px`,
       }}
       onPointerDown={onCanvasDown}
-      onContextMenu={(e) => e.preventDefault()}
+      onPointerDownCapture={onTouchCapture}
+      // la pulsación larga ya vibra al coger la tarjeta (touchHold)
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
     >
       <div className="kanban-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         {board.lanes.map((lane, li) => {

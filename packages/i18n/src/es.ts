@@ -42,6 +42,7 @@ export const es = {
   'mobile.indent': 'Sangrar',
   'mobile.outdent': 'Quitar sangría',
   'mobile.hideKeyboard': 'Ocultar el teclado',
+  'mobile.linkApply': 'Poner el enlace',
 
   'tabs.label': 'Pestañas',
   'tabs.new': 'Pestaña nueva',
@@ -977,7 +978,7 @@ export const es = {
   'kanban.zoomReset': 'Tamaño real',
   'kanban.fit': 'Ver todo',
   'kanban.selected': '{n} listas elegidas',
-  'kanban.canvasHintTouch': 'Arrastra las tarjetas, y las listas por su título · desliza en un hueco para moverte',
+  'kanban.canvasHintTouch': 'Mantén pulsada una tarjeta o lista para moverla · desliza para moverte · pellizca para el zoom',
   'kanban.canvasHint': 'Arrastra las listas por su título · clic derecho para moverte · rueda para el zoom · arrastra en un hueco para elegir varias',
   'update.download': 'Descargar',
   'code.resize': 'Arrastra para ensanchar (doble clic: ancho normal)',

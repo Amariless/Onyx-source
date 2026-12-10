@@ -12,8 +12,12 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.onyx_desktop"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <!-- Todos los cambios de configuración los atiende la propia actividad:
+             recrearla (p. ej. al cambiar el tamaño de letra) podía colgar la app
+             en wry (Rust.onWebviewDestroy espera en una cola que solo vacía el
+             hilo que está esperando). Ver docs/MOVIL.md. -->
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment|grammaticalGender|assetsPaths"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/main_activity_title"

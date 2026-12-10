@@ -64,6 +64,37 @@ Probado de punta a punta en un emulador Android 15 (Pixel 6, WebView 124).
   barra de arriba solo con el título de la página, sin «Buscar» repetido en
   el cajón ni «Abrir carpeta…» (no hay selector de carpetas).
 
+### Segunda vuelta
+
+- **«Onyx no responde» al cambiar algo del sistema** (fondo, tamaño de letra,
+  modo de navegación). Android recreaba la actividad y `wry` se quedaba
+  esperando en el hilo principal a una cola que solo vacía ese mismo hilo.
+  Dos arreglos: el manifiesto declara todos los cambios de configuración (la
+  actividad ya no se recrea; el WebView se adapta solo) y `vendor/wry` lleva
+  la cola sin límite para los casos que no se pueden declarar. Detalles en
+  `vendor/README.md`.
+- **Tamaño de letra del sistema**: como la actividad ya no se recrea, lo
+  aplica `MainActivity` al WebView (`textZoom`) en el momento.
+- **Formato al seleccionar texto**: la burbuja de escritorio salía en dos
+  filas, tapaba el título y competía con el menú de copiar y pegar de
+  Android. En el móvil ya no sale: con texto seleccionado, la barra de
+  edición de abajo cambia a negrita, cursiva, subrayado, tachado, resaltado,
+  código, enlace web, `[[ ]]` e IA; el enlace se escribe en la propia barra y
+  los colores están en el panel «Aa». Escribir `example.com` basta: se
+  guarda como `https://example.com` (también en escritorio).
+- **La portada**, como el selector de iconos: hoja desde abajo a todo el
+  ancho, con las pestañas en una fila que se desliza y las fotos de dos en
+  dos.
+- **Tablero con el dedo**: en un teléfono casi todo el lienzo son tarjetas,
+  y tocarlas las arrastraba en vez de mover la vista. Ahora deslizar mueve el
+  lienzo (también si empieza en una tarjeta o un botón), tocar edita,
+  mantener pulsado coge la tarjeta o la lista (con vibración) y dos dedos
+  hacen zoom.
+- **Tablas anchas**: se salían por la derecha sin forma de verlas y las
+  columnas vacías quedaban en nada. Ahora se deslizan de lado dentro de su
+  caja (la página no se mueve) y en el móvil cada columna mide al menos
+  7,5 em.
+
 Ideas de otras apps (Obsidian, Notion, Markor, Joplin): la barra de edición
 pegada al teclado y los menús encima de ella son el patrón común; lo que
 falta está en la lista de abajo.
@@ -72,18 +103,16 @@ falta está en la lista de abajo.
 
 1. **Probarlo en un teléfono de verdad.** El simulador no cubre el teclado
    real, los gestos del sistema ni la velocidad de un móvil modesto.
-2. **El cajón de páginas, más de móvil**: deslizar una página para favoritos
-   o borrar, y arrastrar para reordenar con el dedo (hoy se reordena con el
-   menú «Mover a…»).
-3. **Portada como hoja** desde abajo (el selector de iconos ya lo es).
-4. **La barra de formato al seleccionar texto**: en Android compite con el
-   menú nativo de copiar y pegar; mejor integrar sus acciones en la barra de
-   edición de abajo cuando hay selección.
-5. **Tablas y tableros**: desplazamiento horizontal con inercia y columnas
-   más estrechas; arrastrar tarjetas del tablero con pulsación larga.
-6. **Abrir más rápido en frío**: guardar el árbol de páginas y el Inicio en
-   caché para pintarlos antes de que responda el núcleo.
-7. **Atrás predictivo** (Android 14+): la animación que deja ver a dónde se
+2. **El cajón de páginas, más de móvil**: arrastrar para reordenar con el
+   dedo (hoy, menú «Mover a…»). Deslizar una fila para favoritos o borrar se
+   descartó: choca con deslizar para cerrar el cajón, y mantener pulsada la
+   página ya abre el menú con esas acciones.
+3. **Abrir más rápido en frío**: guardar el árbol de páginas y el Inicio en
+   caché para pintarlos antes de que responda el núcleo. Medido en el
+   emulador: la actividad abre en ~370 ms y la página pinta en ~300 ms, así
+   que solo merece la pena si un teléfono real con un proyecto grande va
+   lento.
+4. **Atrás predictivo** (Android 14+): la animación que deja ver a dónde se
    vuelve antes de soltar el gesto.
 
 ## Rendimiento: qué se hizo y qué no

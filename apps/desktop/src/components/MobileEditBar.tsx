@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
   AtSign,
+  Check,
   Bold,
   Code,
   Heading,
@@ -14,6 +15,7 @@ import {
   Info,
   Italic,
   Keyboard,
+  Link,
   KeyboardOff,
   List,
   ListOrdered,
@@ -22,13 +24,20 @@ import {
   Quote,
   Redo2,
   Slash,
+  Sparkles,
   SquareCode,
   Strikethrough,
   Type,
   Underline,
   Undo2,
+  X,
 } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
+import { useAiEnabled } from '../ai'
+import { BlockSelection } from '../blocks'
+import { editorActions } from '../editorActions'
+import { linkHref } from '../linkHref'
+import { applyColor, ColorPalette, colorsAt } from '../textColor'
 
 interface Props {
   editor: Editor
@@ -92,6 +101,17 @@ function keepCaretInView(editor: Editor, bar: HTMLElement | null) {
 }
 const MARGIN = 24
 
+/**
+ * Texto seleccionado (no bloques enteros ni código): la barra cambia a lo que
+ * en el escritorio hace el menú flotante, que en el móvil no se usa (taparía
+ * el de copiar y pegar de Android).
+ */
+function hasTextSelection(editor: Editor) {
+  const { selection, doc } = editor.state
+  if (selection.empty || selection instanceof BlockSelection || editor.isActive('codeBlock')) return false
+  return doc.textBetween(selection.from, selection.to).trim().length > 0
+}
+
 /** Elemento de lista en el que está el cursor (para sangrar). */
 function listItemType(editor: Editor) {
   return editor.isActive('taskItem') ? 'taskItem' : editor.isActive('listItem') ? 'listItem' : null
@@ -106,6 +126,9 @@ export function MobileEditBar({ editor, tr }: Props) {
   const [focused, setFocused] = useState(editor.isFocused)
   const [inset, setInset] = useState(keyboardInset)
   const [, redraw] = useState(0)
+  /** Escribiendo la dirección de un enlace (el foco está en su campo, no en el editor) */
+  const [linking, setLinking] = useState<string | null>(null)
+  const aiOn = useAiEnabled()
 
   useEffect(() => {
     const onFocus = () => setFocused(true)
@@ -183,12 +206,27 @@ export function MobileEditBar({ editor, tr }: Props) {
     }
   }, [editor, focused])
 
+  const shown = focused || linking !== null
   useEffect(() => {
-    document.documentElement.classList.toggle('has-edit-bar', focused)
+    document.documentElement.classList.toggle('has-edit-bar', shown)
     return () => document.documentElement.classList.remove('has-edit-bar')
-  }, [focused])
+  }, [shown])
 
-  if (!focused || !editor.isEditable) return null
+  if (!shown || !editor.isEditable) return null
+
+  const selected = hasTextSelection(editor)
+  const applyLink = () => {
+    const href = linkHref(linking ?? '')
+    const chain = editor.chain().focus().extendMarkRange('link')
+    if (href) chain.setLink({ href }).run()
+    else chain.unsetLink().run()
+    setLinking(null)
+  }
+  const toWikilink = () => {
+    const { from, to } = editor.state.selection
+    const text = editor.state.doc.textBetween(from, to, ' ').trim()
+    if (text) editor.chain().focus().insertContentAt({ from, to }, { type: 'wikilink', attrs: { target: text, alias: null } }).run()
+  }
 
   const item = listItemType(editor)
   const can = editor.can()
@@ -209,6 +247,28 @@ export function MobileEditBar({ editor, tr }: Props) {
         editor.commands.focus()
       },
     },
+    ...(selected ? selectionButtons() : typingButtons()),
+  ]
+  function selectionButtons(): typeof buttons {
+    return [
+      { icon: <Bold size={19} />, label: tr('toolbar.bold'), active: editor.isActive('bold'), run: () => editor.chain().focus().toggleBold().run() },
+      { icon: <Italic size={19} />, label: tr('toolbar.italic'), active: editor.isActive('italic'), run: () => editor.chain().focus().toggleItalic().run() },
+      { icon: <Underline size={19} />, label: tr('toolbar.underline'), active: editor.isActive('underline'), run: () => editor.chain().focus().toggleUnderline().run() },
+      { icon: <Strikethrough size={19} />, label: tr('toolbar.strike'), active: editor.isActive('strike'), run: () => editor.chain().focus().toggleStrike().run() },
+      { icon: <Highlighter size={19} />, label: tr('toolbar.highlight'), active: editor.isActive('highlight'), run: () => editor.chain().focus().toggleHighlight().run() },
+      { icon: <Code size={19} />, label: tr('toolbar.code'), active: editor.isActive('code'), run: () => editor.chain().focus().toggleCode().run() },
+      {
+        icon: <Link size={19} />,
+        label: tr('bubble.link'),
+        active: editor.isActive('link'),
+        run: () => setLinking((editor.getAttributes('link').href as string | undefined) ?? ''),
+      },
+      { icon: <span className="mobile-edit-wiki">[[ ]]</span>, label: tr('bubble.wikilink'), run: toWikilink },
+      ...(aiOn ? [{ icon: <Sparkles size={19} />, label: tr('ai.title'), run: () => editorActions.openAi() }] : []),
+    ]
+  }
+  function typingButtons(): typeof buttons {
+    return [
     {
       icon: <Slash size={19} />,
       label: tr('mobile.insert'),
@@ -257,7 +317,8 @@ export function MobileEditBar({ editor, tr }: Props) {
       disabled: !item || !can.liftListItem(item),
       run: () => item && editor.chain().focus().liftListItem(item).run(),
     },
-  ]
+    ]
+  }
 
   const kinds: { icon: ReactNode; label: string; active: boolean; run: () => void }[] = [
     // «Texto» es texto sin más: fuera de listas, citas y títulos
@@ -302,6 +363,18 @@ export function MobileEditBar({ editor, tr }: Props) {
             </button>
           ))}
         </div>
+        {selected ? (
+          <div className="mfp-colors">
+            <ColorPalette
+              current={colorsAt(editor)}
+              onPick={(kind, name) => {
+                const { from, to } = editor.state.selection
+                applyColor(editor, from, to, kind, name)
+              }}
+              tr={tr}
+            />
+          </div>
+        ) : null}
         <div className="mfp-kinds">
           {kinds.map((k) => (
             <button key={k.label} type="button" className={k.active ? 'is-active' : ''} aria-pressed={k.active} {...keep} onClick={k.run}>
@@ -313,6 +386,42 @@ export function MobileEditBar({ editor, tr }: Props) {
       </div>
     ) : null}
     <div ref={barRef} className="mobile-edit-bar" role="toolbar" aria-label={tr('mobile.toolbar')} style={{ bottom: panel ? height : inset }}>
+      {linking !== null ? (
+        <form
+          className="mobile-edit-link"
+          // sin la validación del navegador: «example.com» es válido (linkHref)
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            applyLink()
+          }}
+        >
+          <input
+            autoFocus
+            type="url"
+            inputMode="url"
+            value={linking}
+            placeholder={tr('bubble.linkPlaceholder')}
+            aria-label={tr('bubble.link')}
+            onChange={(e) => setLinking(e.target.value)}
+          />
+          <button type="submit" aria-label={tr('mobile.linkApply')} onPointerDown={(e) => e.preventDefault()}>
+            <Check size={19} />
+          </button>
+          <button
+            type="button"
+            aria-label={tr('rename.cancel')}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setLinking(null)
+              editor.commands.focus()
+            }}
+          >
+            <X size={19} />
+          </button>
+        </form>
+      ) : (
+      <>
       <div className="mobile-edit-scroll">
         {buttons.map((b) => (
           <button
@@ -343,6 +452,8 @@ export function MobileEditBar({ editor, tr }: Props) {
       >
         <KeyboardOff size={19} />
       </button>
+      </>
+      )}
     </div>
     </>
   )

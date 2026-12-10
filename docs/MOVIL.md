@@ -40,7 +40,8 @@ con la misma.
 ## Probar en el emulador
 
 ```bash
-~/Android/Sdk/emulator/emulator -avd onyx35 -no-window -no-audio -gpu swiftshader_indirect &
+~/Android/Sdk/emulator/emulator -avd onyx35 -port 5570 -no-window -no-audio -gpu swiftshader_indirect &
+export ANDROID_SERIAL=emulator-5570   # si hay más emuladores abiertos
 adb install -r dist/Onyx.apk
 adb shell settings put secure show_ime_with_hard_keyboard 1   # que salga el teclado en pantalla
 ```
@@ -50,7 +51,9 @@ traducción de ARM que traen esas imágenes. Capturas: `adb exec-out screencap
 -p > captura.png`. La página del WebView se puede inspeccionar por el
 protocolo de DevTools: `adb forward tcp:9333
 localabstract:webview_devtools_remote_$(adb shell pidof com.onyx.notes)` y
-`http://localhost:9333/json`.
+`http://localhost:9333/json`. Atajo: `node scripts/android-eval.mjs
+'document.title'` evalúa JavaScript en la página abierta y muestra el
+resultado.
 
 ## Detalles del móvil
 
@@ -69,6 +72,12 @@ localabstract:webview_devtools_remote_$(adb shell pidof com.onyx.notes)` y
 - El teclado: de borde a borde (Android 15) la ventana ya no encoge sola;
   `MainActivity` la encoge por encima del teclado y le pasa el teclado a cero
   al WebView (`--keyboard` en CSS con su alto). Ver `docs/ANALISIS-MOVIL.md`.
+- La actividad declara **todos** los cambios de configuración
+  (`configChanges` del manifiesto) para que Android no la recree: al
+  recrearla, `wry` podía colgar el hilo principal («Onyx no responde»). Lo
+  que no se puede declarar lo cubre el parche de `vendor/wry` (ver
+  `vendor/README.md`). El tamaño de letra del sistema lo aplica
+  `MainActivity` al WebView (`textZoom`).
 - Interfaz propia del móvil: barra de abajo (`MobileNav`), menús como hojas
   desde abajo, buscar a pantalla completa y gestos para el cajón. Análisis y
   pendientes en `docs/ANALISIS-MOVIL.md`.

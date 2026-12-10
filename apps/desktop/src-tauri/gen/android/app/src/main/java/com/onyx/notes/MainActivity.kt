@@ -1,6 +1,7 @@
 package com.onyx.notes
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -11,6 +12,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlin.math.roundToInt
 
 /**
  * Android 15+ obliga a dibujar de borde a borde: la app queda debajo de la
@@ -108,6 +110,20 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     web = webView
     webView.addJavascriptInterface(Bridge(), "OnyxAndroid")
+    followFontScale(resources.configuration)
+  }
+
+  /**
+   * La actividad atiende ella misma los cambios de configuración (ver el
+   * manifiesto): el tamaño de letra del sistema se le pasa aquí al webview.
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    followFontScale(newConfig)
+  }
+
+  private fun followFontScale(config: Configuration) {
+    web?.settings?.textZoom = (config.fontScale * 100).roundToInt()
   }
 
   inner class Bridge {

@@ -5581,6 +5581,38 @@ button.settings-callout-icon:hover {
   border-left: 1px solid var(--onyx-divider) !important;
   border-radius: 0 !important;
 }
+.mobile-edit-wiki {
+  font: 600 13px/1 var(--onyx-font-mono, monospace);
+  letter-spacing: -0.5px;
+}
+.mobile-edit-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.mobile-edit-link input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border: 1px solid var(--onyx-divider);
+  border-radius: var(--onyx-radius-s);
+  background: var(--onyx-bg);
+  color: var(--onyx-text);
+  font-size: 16px; /* menos de 16px y algunos teclados hacen zoom */
+}
+.mobile-edit-link input:focus {
+  outline: none;
+  border-color: var(--onyx-accent);
+}
+.mfp-colors {
+  padding: 2px 0 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--onyx-divider);
+}
 :root.has-edit-bar .editor-content {
   padding-bottom: 46px;
 }
@@ -5996,7 +6028,8 @@ button.settings-callout-icon:hover {
 
 /* el selector de iconos, también hoja inferior: con el buscador abierto
    queda entera encima del teclado (la ventana encoge, MainActivity.kt) */
-[data-platform='mobile'] .icon-picker {
+[data-platform='mobile'] .icon-picker,
+[data-platform='mobile'] .cover-picker {
   inset: auto 0 0 0 !important;
   width: auto;
   max-height: calc(100dvh - var(--sa-top) - 24px);
@@ -6005,7 +6038,8 @@ button.settings-callout-icon:hover {
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
   animation: onyx-sheet-in 0.2s var(--onyx-ease);
 }
-[data-platform='mobile'] .icon-picker::before {
+[data-platform='mobile'] .icon-picker::before,
+[data-platform='mobile'] .cover-picker::before {
   content: '';
   position: absolute;
   top: 8px;
@@ -6016,6 +6050,24 @@ button.settings-callout-icon:hover {
   border-radius: 2px;
   background: var(--onyx-divider-strong, var(--onyx-text-faint));
   opacity: 0.6;
+}
+/* portada: la hoja es la que desplaza; las miniaturas, de dos en dos */
+[data-platform='mobile'] .cover-picker {
+  width: auto !important;
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: 0;
+}
+[data-platform='mobile'] .cover-picker .cover-body {
+  padding-bottom: calc(12px + var(--sa-bottom));
+}
+[data-platform='mobile'] .cover-picker .cover-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-platform='mobile'] .cover-picker .cover-grid {
+  grid-template-columns: repeat(2, 1fr);
 }
 [data-platform='mobile'] .icon-picker .icon-grid.is-virtual {
   flex: 1 1 288px;

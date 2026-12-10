@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/onyx-core", "crates/onyx-assets", "crates/onyx-search", "crates/onyx-sync", "crates/onyx-import", "apps/desktop/src-tauri"]
+exclude = ["vendor"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -15,6 +16,11 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 ts-rs = { version = "10", features = ["serde-json-impl"] }
 walkdir = "2"
+
+# wry con la cola del hilo principal de Android sin límite (se colgaba al
+# recrear la actividad). Ver vendor/README.md.
+[patch.crates-io]
+wry = { path = "vendor/wry" }
 
 [profile.release]
 lto = true

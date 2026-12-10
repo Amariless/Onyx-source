@@ -44,6 +44,7 @@ export const en: Record<keyof typeof es, string> = {
   'mobile.indent': 'Indent',
   'mobile.outdent': 'Outdent',
   'mobile.hideKeyboard': 'Hide keyboard',
+  'mobile.linkApply': 'Set link',
 
   'tabs.label': 'Tabs',
   'tabs.new': 'New tab',
@@ -979,7 +980,7 @@ export const en: Record<keyof typeof es, string> = {
   'kanban.zoomReset': 'Actual size',
   'kanban.fit': 'Fit all',
   'kanban.selected': '{n} lists selected',
-  'kanban.canvasHintTouch': 'Drag cards, and lists by their title · swipe on empty space to pan',
+  'kanban.canvasHintTouch': 'Press and hold a card or list to move it · swipe to pan · pinch to zoom',
   'kanban.canvasHint': 'Drag lists by their title · right-click to pan · wheel to zoom · drag on empty space to select several',
   'update.download': 'Download',
   'code.resize': 'Drag to widen (double-click: normal width)',

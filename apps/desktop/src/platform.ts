@@ -14,3 +14,12 @@ export function usableArea(from?: Element | null): { top: number; bottom: number
   const top = Math.max(vv?.offsetTop ?? 0, view?.getBoundingClientRect().top ?? 0)
   return { top: top + 8, bottom: bottom - 8 }
 }
+
+/** Vibración corta de Android (sin efecto en escritorio). `tick` es más suave. */
+export function haptic(kind: 'long' | 'tick' = 'long') {
+  try {
+    ;(window as { OnyxAndroid?: { haptic?(kind: string): void } }).OnyxAndroid?.haptic?.(kind)
+  } catch {
+    // versión antigua del puente
+  }
+}
