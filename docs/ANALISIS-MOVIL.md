@@ -94,6 +94,13 @@ Probado de punta a punta en un emulador Android 15 (Pixel 6, WebView 124).
   columnas vacías quedaban en nada. Ahora se deslizan de lado dentro de su
   caja (la página no se mueve) y en el móvil cada columna mide al menos
   7,5 em.
+- **Reordenar el cajón con el dedo**: mantener pulsada una página y, sin
+  soltar, llevarla a otro sitio (antes o después de otra, o dentro si se
+  suelta en su centro); la lista se desplaza sola cerca de los bordes. Soltar
+  sin moverse abre su menú, como siempre. Deslizar una fila para favoritos o
+  borrar se descartó: choca con deslizar para cerrar el cajón.
+- **Atrás en la última página** deja la app al fondo, como cualquier app de
+  Android, en vez de cerrarla: al volver se abre al instante y donde estaba.
 
 Ideas de otras apps (Obsidian, Notion, Markor, Joplin): la barra de edición
 pegada al teclado y los menús encima de ella son el patrón común; lo que
@@ -103,17 +110,16 @@ falta está en la lista de abajo.
 
 1. **Probarlo en un teléfono de verdad.** El simulador no cubre el teclado
    real, los gestos del sistema ni la velocidad de un móvil modesto.
-2. **El cajón de páginas, más de móvil**: arrastrar para reordenar con el
-   dedo (hoy, menú «Mover a…»). Deslizar una fila para favoritos o borrar se
-   descartó: choca con deslizar para cerrar el cajón, y mantener pulsada la
-   página ya abre el menú con esas acciones.
-3. **Abrir más rápido en frío**: guardar el árbol de páginas y el Inicio en
+2. **Abrir más rápido en frío**: guardar el árbol de páginas y el Inicio en
    caché para pintarlos antes de que responda el núcleo. Medido en el
    emulador: la actividad abre en ~370 ms y la página pinta en ~300 ms, así
    que solo merece la pena si un teléfono real con un proyecto grande va
    lento.
-4. **Atrás predictivo** (Android 14+): la animación que deja ver a dónde se
-   vuelve antes de soltar el gesto.
+3. **La vista previa de Atrás del sistema** (Android 14+, la que deja ver el
+   inicio antes de soltar el gesto): Tauri tiene siempre activo su propio
+   gestor de Atrás y Android no puede mostrarla. Desactivarlo exigiría
+   tocar sus clases por reflexión, que la build de release ofusca; mejor
+   esperar a que Tauri lo permita.
 
 ## Rendimiento: qué se hizo y qué no
 

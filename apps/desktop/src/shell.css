@@ -6051,6 +6051,25 @@ button.settings-callout-icon:hover {
   background: var(--onyx-divider-strong, var(--onyx-text-faint));
   opacity: 0.6;
 }
+/* cajón: la página que se lleva con el dedo (Sidebar, touchHoldRow) */
+.tree-touch-ghost {
+  position: fixed;
+  z-index: 200;
+  max-width: 70vw;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--onyx-popover);
+  box-shadow: var(--onyx-popover-shadow);
+  color: var(--onyx-text);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* encima del dedo, que si no la tapa */
+  transform: translate(-50%, calc(-100% - 28px));
+  pointer-events: none;
+}
 /* portada: la hoja es la que desplaza; las miniaturas, de dos en dos */
 [data-platform='mobile'] .cover-picker {
   width: auto !important;

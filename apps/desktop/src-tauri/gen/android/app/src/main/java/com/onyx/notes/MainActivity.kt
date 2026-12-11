@@ -175,6 +175,16 @@ class MainActivity : TauriActivity() {
       web?.post { web?.performHapticFeedback(effect) }
     }
 
+    /**
+     * Atrás sin nada a lo que volver: la app pasa al fondo, como cualquier
+     * app de Android desde la 12, en vez de cerrarse. Al volver se abre al
+     * instante y donde estaba.
+     */
+    @JavascriptInterface
+    fun toBackground() {
+      runOnUiThread { moveTaskToBack(true) }
+    }
+
     /** Tema claro: iconos oscuros en las barras del sistema (y al revés). */
     @JavascriptInterface
     fun setLightBars(light: Boolean) {

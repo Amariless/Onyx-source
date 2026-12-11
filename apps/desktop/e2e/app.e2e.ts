@@ -804,6 +804,59 @@ test.describe('móvil', () => {
     expect(m.cell).toBeGreaterThanOrEqual(100)
   })
 
+  test('cajón con el dedo: mantener y soltar abre el menú; mantener y arrastrar reordena', async ({ page }) => {
+    await page.goto('/dev/mock.html')
+    await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Páginas' }).click()
+    await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+    const touch = (type: string, x: number, y: number) =>
+      page.evaluate(
+        ([type, x, y]) => {
+          const target = type === 'pointerdown' ? document.elementFromPoint(x as number, y as number)! : window
+          target.dispatchEvent(new PointerEvent(type as string, { bubbles: true, clientX: x as number, clientY: y as number, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0 }))
+        },
+        [type, x, y],
+      )
+    const row = (node: string) => page.locator(`.tree-row[data-node="${node}"]`)
+    // mantener y soltar sin moverse: su menú
+    let b = (await row('Código.md').boundingBox())!
+    await touch('pointerdown', b.x + b.width / 2, b.y + b.height / 2)
+    await page.waitForTimeout(550)
+    await touch('pointerup', b.x + b.width / 2, b.y + b.height / 2)
+    await expect(page.locator('.context-menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.context-menu')).toHaveCount(0)
+    // mantener y llevarla al borde de arriba de la primera: queda antes
+    b = (await row('Código.md').boundingBox())!
+    const first = (await row('Area/Area.md').boundingBox())!
+    await touch('pointerdown', b.x + b.width / 2, b.y + b.height / 2)
+    await page.waitForTimeout(550)
+    const to = { x: first.x + first.width / 2, y: first.y + 3 }
+    for (let i = 1; i <= 6; i++) await touch('pointermove', b.x + b.width / 2, b.y + b.height / 2 + ((to.y - b.y - b.height / 2) * i) / 6)
+    await expect(page.locator('.tree-touch-ghost')).toHaveText('Código')
+    await expect(row('Area/Area.md')).toHaveClass(/is-drop-before/)
+    await touch('pointerup', to.x, to.y)
+    await expect(page.locator('.tree-touch-ghost')).toHaveCount(0)
+    await expect(page.locator('.tree-row').first()).toHaveAttribute('data-node', 'Código.md')
+    // y el cajón sigue abierto
+    await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+  })
+
+  test('en Android, Atrás sin nada a lo que volver deja la app al fondo en vez de cerrarla', async ({ page }) => {
+    await page.addInitScript(() => {
+      ;(window as unknown as { OnyxAndroid: object }).OnyxAndroid = {
+        insets: () => '{}',
+        setLightBars: () => {},
+        toBackground: () => ((window as unknown as { __onyxBackground: boolean }).__onyxBackground = true),
+      }
+    })
+    await page.goto('/dev/mock.html')
+    await expect(page.locator('.home-title')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => typeof (window as unknown as { __onyxBack?: unknown }).__onyxBack)).toBe('function')
+    await page.evaluate(() => (window as unknown as { __onyxBack: () => void }).__onyxBack())
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __onyxBackground?: boolean }).__onyxBackground)).toBe(true)
+    expect(await page.evaluate(() => (window as unknown as { __onyxExited?: boolean }).__onyxExited)).toBeFalsy()
+  })
+
   test('el panel de formato ocupa el sitio del teclado y aplica sin perder el cursor', async ({ page }) => {
     await page.goto('/dev/mock.html')
     await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Buscar' }).click()

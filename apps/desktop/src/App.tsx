@@ -668,6 +668,8 @@ export function App() {
     }
     const up = (e: TouchEvent) => {
       const t = e.changedTouches[0]
+      // se estaba llevando una página del cajón con el dedo (Sidebar)
+      if (document.body.dataset.rowDrag) start = null
       if (!start || !t) return
       const dx = t.clientX - start.x
       const dy = Math.abs(t.clientY - start.y)
@@ -719,7 +721,12 @@ export function App() {
     const registered = onBackButtonPress(() => {
       if (closeTopLayer()) return
       if (navRef.current.at > 0) return void backRef.current.move(-1)
-      void backRef.current.flush().then(() => exitApp(0))
+      void backRef.current.flush().then(() => {
+        // Android: al fondo (se abre al instante al volver); si no, salir
+        const bridge = (window as { OnyxAndroid?: { toBackground?(): void } }).OnyxAndroid
+        if (bridge?.toBackground) bridge.toBackground()
+        else void exitApp(0)
+      })
     }).catch(() => null)
     return () => {
       void registered.then((l) => l?.unregister())

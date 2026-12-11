@@ -56,6 +56,7 @@ import { ProjectSwitcher, type ProjectActions } from './ProjectSwitcher'
 import { SyncRow } from './SyncRow'
 import { closeOutside, currentOpener, useOutsideClose } from './popover'
 import { blockDrag } from '../blockDrag'
+import { haptic, isMobile } from '../platform'
 import { pendingFocus } from '../editorBridge'
 
 export type MainView = 'home' | 'note' | 'tasks' | 'tag' | 'graph' | 'folder'
@@ -427,6 +428,125 @@ const SidebarView = memo(function SidebarView(props: Props) {
     return walk(tree)
   }
 
+  /**
+   * Móvil: mantener pulsada una página y, sin soltar, moverla la recoloca
+   * (antes o después de otra, o dentro si se suelta en su centro). Soltar
+   * sin moverse abre su menú, como la pulsación larga de siempre. El
+   * arrastrar de HTML no funciona con el dedo en Android.
+   */
+  const [touchDrag, setTouchDrag] = useState<{ name: string; x: number; y: number } | null>(null)
+  /** Hay un dedo sobre una página (su pulsación larga la lleva touchHoldRow) */
+  const holding = useRef(false)
+  const touchHoldRow = (e: React.PointerEvent<HTMLDivElement>, node: PageNode, id: string) => {
+    if (!node.path || editing) return
+    const path = node.path
+    const sx = e.clientX
+    const sy = e.clientY
+    const pid = e.pointerId
+    const scroll = e.currentTarget.closest<HTMLElement>('.sb-scroll')
+    let held = false
+    let moved = false
+    let target: { id: string; side: 'before' | 'after' | null } | null = null
+    let last = { x: sx, y: sy }
+    let auto = 0
+    holding.current = true
+    const own = (n: PageNode) => n.path === path || (n.path ?? n.folder ?? '').startsWith(`${path.replace(/\.(md|base|pdf)$/i, '')}/`)
+    const aim = (x: number, y: number) => {
+      const row = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('.tree-row[data-node]')
+      const n = row ? nodeById(row.dataset.node!) : null
+      if (!row || !n || n.path === path) {
+        target = null
+        setDropEdge(null)
+        setDropTarget(null)
+        return
+      }
+      const r = row.getBoundingClientRect()
+      const f = (y - r.top) / r.height
+      const side = f < 0.3 ? 'before' : f > 0.7 ? 'after' : null
+      target = { id: row.dataset.node!, side: own(n) ? null : side }
+      if (target.side) {
+        setDropTarget(null)
+        setDropEdge({ id: target.id, side: target.side })
+      } else {
+        setDropEdge(null)
+        setDropTarget(own(n) ? null : target.id)
+      }
+    }
+    // cerca del borde de arriba o de abajo, la lista se desplaza sola
+    const edgeScroll = () => {
+      if (!scroll || !moved) return
+      const r = scroll.getBoundingClientRect()
+      const d = last.y < r.top + 48 ? -8 : last.y > r.bottom - 48 ? 8 : 0
+      if (d) {
+        scroll.scrollTop += d
+        aim(last.x, last.y)
+      }
+      auto = requestAnimationFrame(edgeScroll)
+    }
+    const timer = window.setTimeout(() => {
+      held = true
+      document.body.dataset.rowDrag = '1'
+      haptic()
+    }, 380)
+    // mientras se sostiene, el dedo no desplaza la lista
+    const noScroll = (ev: TouchEvent) => {
+      if (held) ev.preventDefault()
+    }
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return
+      last = { x: ev.clientX, y: ev.clientY }
+      if (!held) {
+        // se movió antes de tiempo: es desplazar la lista, no coger la página
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) stop()
+        return
+      }
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return
+      if (!moved) {
+        moved = true
+        auto = requestAnimationFrame(edgeScroll)
+      }
+      setTouchDrag({ name: node.name, x: ev.clientX, y: ev.clientY })
+      aim(ev.clientX, ev.clientY)
+    }
+    const stop = () => {
+      window.clearTimeout(timer)
+      cancelAnimationFrame(auto)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('touchmove', noScroll)
+      holding.current = false
+      setTouchDrag(null)
+      setDropEdge(null)
+      setDropTarget(null)
+      // el gesto de cerrar el cajón (App.tsx) mira esto al soltar
+      window.setTimeout(() => delete document.body.dataset.rowDrag, 0)
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return
+      const drop = target
+      stop()
+      if (!held) return
+      if (!moved) {
+        if (!picked.has(id)) setPicked(new Set())
+        setMenu({ x: sx, y: sy, node })
+        return
+      }
+      const over = drop ? nodeById(drop.id) : null
+      if (!over) return
+      setPicked(new Set())
+      if (drop!.side) reorderAt(over, drop!.side, [path])
+      else {
+        const folder = dropFolder(over, tree)
+        if (!own(over) && folder !== path.replace(/\.(md|base|pdf)$/i, '')) onMovePages([path], folder)
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('touchmove', noScroll, { passive: false })
+  }
+
   const startRename = (node: PageNode) => setEditing({ id: nodeId(node), value: node.name })
 
   /** `refocus` (con Enter): el foco vuelve a la línea; otro Enter abre la página. */
@@ -636,8 +756,16 @@ const SidebarView = memo(function SidebarView(props: Props) {
             const ok = paths.filter((p) => p !== node.path && target !== folderOf(p) && !target.startsWith(`${folderOf(p)}/`))
             if (ok.length) onMovePages(ok, target)
           }}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'touch' && isMobile()) touchHoldRow(e, node, id)
+          }}
           onContextMenu={(e) => {
             e.preventDefault()
+            // con el dedo, el menú lo abre touchHoldRow al soltar (si no se movió)
+            if (holding.current) {
+              e.stopPropagation()
+              return
+            }
             // fuera de las elegidas: el menú es solo de esta
             if (!picked.has(id)) setPicked(new Set())
             setMenu({ x: e.clientX, y: e.clientY, node })
@@ -1168,6 +1296,14 @@ const SidebarView = memo(function SidebarView(props: Props) {
         document.body,
       ) : null}
 
+      {touchDrag
+        ? createPortal(
+            <div className="tree-touch-ghost" style={{ left: touchDrag.x, top: touchDrag.y }} aria-hidden>
+              {touchDrag.name}
+            </div>,
+            document.body,
+          )
+        : null}
       {menu && menuNode && picked.size > 1 && picked.has(nodeId(menuNode)) ? createPortal(
         <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 160) }} role="menu">
           <div className="menu-label">{tr('tree.picked', { n: picked.size })}</div>
