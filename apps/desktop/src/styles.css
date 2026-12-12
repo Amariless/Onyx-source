@@ -14,13 +14,22 @@
   --onyx-text: #e9e9ee;
   --onyx-text-dim: #9a9aa8;
   --onyx-accent: #8b7cf6;
-  --onyx-accent-contrast: #ffffff;
+  /* sobre la amatista clara, texto oscuro (blanco daría 3,3:1; ver DESIGN.md) */
+  --onyx-accent-contrast: #0f0f13;
   --onyx-accent-soft: rgba(139, 124, 246, 0.14);
   --onyx-danger: #e5484d;
+  /* fondo de los botones de borrar y avisos de error: con texto blanco ≥4,5:1 */
+  --onyx-danger-strong: #cc3a40;
   --onyx-code-bg: #14141a;
   --onyx-radius: 10px;
   --onyx-radius-s: 6px;
-  --onyx-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
+  /* Relieve (DESIGN.md › Elevation): 1 apoyado, 2 alzado, el de los menús
+     (--onyx-popover-shadow, shell.css) y --onyx-shadow para diálogos. En
+     oscuro, cada nivel lleva arriba un filo de luz («la piedra pulida»). */
+  --onyx-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --onyx-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32), 0 3px 10px rgba(0, 0, 0, 0.22), var(--onyx-sheen);
+  --onyx-shadow-2: 0 2px 4px rgba(0, 0, 0, 0.3), 0 10px 26px rgba(0, 0, 0, 0.34), var(--onyx-sheen);
+  --onyx-shadow: 0 18px 48px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.3), var(--onyx-sheen);
   --onyx-font-ui:
     'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --onyx-font-editor: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
@@ -47,8 +56,12 @@
   --onyx-accent-contrast: #ffffff;
   --onyx-accent-soft: rgba(108, 92, 231, 0.12);
   --onyx-danger: #d33f45;
+  --onyx-danger-strong: #d33f45;
   --onyx-code-bg: #f4f4f1;
-  --onyx-shadow: 0 10px 32px rgba(30, 30, 40, 0.12);
+  --onyx-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --onyx-shadow-1: 0 1px 2px rgba(30, 30, 40, 0.07), 0 3px 10px rgba(30, 30, 40, 0.06);
+  --onyx-shadow-2: 0 2px 4px rgba(30, 30, 40, 0.07), 0 10px 26px rgba(30, 30, 40, 0.11);
+  --onyx-shadow: 0 18px 48px rgba(30, 30, 40, 0.16), 0 4px 12px rgba(30, 30, 40, 0.08);
 }
 
 /* ── Base ─────────────────────────────────────────────────────── */
@@ -3015,12 +3028,14 @@ input[type='color'] {
   border: 1px solid var(--onyx-border);
   border-radius: var(--onyx-radius);
   background: var(--onyx-surface);
+  box-shadow: var(--onyx-shadow-1);
   overflow: hidden;
   padding: 0 0 10px;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
 }
 .base-card:hover {
   border-color: var(--onyx-accent);
+  box-shadow: var(--onyx-shadow-2);
   transform: translateY(-1px);
 }
 .base-card-cover {
@@ -3090,12 +3105,12 @@ input[type='color'] {
   background: var(--onyx-surface);
   border: 1px solid var(--onyx-border);
   border-radius: var(--onyx-radius);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--onyx-shadow-1);
   transition: box-shadow 0.15s, left 0.18s var(--onyx-ease), top 0.18s var(--onyx-ease);
 }
 .kanban-lane.is-moving {
   transition: box-shadow 0.15s;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--onyx-shadow);
   z-index: 5;
   cursor: grabbing;
 }
@@ -3203,7 +3218,7 @@ input[type='color'] {
   margin: 0;
   pointer-events: none;
   transform-origin: 0 0;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--onyx-shadow);
   rotate: 1.5deg;
 }
 /* casilla propia: más grande y fácil de pulsar */

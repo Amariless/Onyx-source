@@ -12,7 +12,7 @@
   --onyx-sidebar-bg: color-mix(in srgb, var(--onyx-surface) 82%, var(--onyx-bg));
   --onyx-text-faint: color-mix(in srgb, var(--onyx-text-dim) 80%, transparent);
   --onyx-popover: var(--onyx-surface);
-  --onyx-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--onyx-divider);
+  --onyx-popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), 0 3px 8px rgba(0, 0, 0, 0.26), 0 0 0 1px var(--onyx-divider), var(--onyx-sheen);
   --onyx-row-h: 30px;
   --onyx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --onyx-window-edge: color-mix(in srgb, var(--onyx-text) 20%, transparent);
@@ -23,7 +23,7 @@
   --onyx-text-faint: var(--onyx-text-dim);
   --onyx-window-edge: rgba(15, 15, 25, 0.22);
   --onyx-sidebar-bg: color-mix(in srgb, var(--onyx-bg) 70%, var(--onyx-surface-2));
-  --onyx-popover-shadow: 0 12px 32px rgba(15, 15, 25, 0.12), 0 0 0 1px var(--onyx-divider);
+  --onyx-popover-shadow: 0 14px 36px rgba(15, 15, 25, 0.14), 0 3px 8px rgba(15, 15, 25, 0.06), 0 0 0 1px var(--onyx-divider);
 }
 [data-platform='mobile'] {
   --onyx-row-h: 40px;
@@ -935,7 +935,7 @@ body.is-resizing .sidebar-slot {
   color: var(--onyx-text);
 }
 .window-close:hover {
-  background: var(--onyx-danger);
+  background: var(--onyx-danger-strong, var(--onyx-danger));
   color: #fff;
 }
 .error-banner {
@@ -946,7 +946,7 @@ body.is-resizing .sidebar-slot {
   max-width: min(640px, 90%);
   padding: 10px 14px;
   border-radius: 10px;
-  background: var(--onyx-danger);
+  background: var(--onyx-danger-strong, var(--onyx-danger));
   color: #fff;
   font-size: 13px;
   box-shadow: var(--onyx-shadow);
@@ -1359,7 +1359,7 @@ body.is-resizing .sidebar-slot {
   padding: 0 14px;
   border-radius: 10px;
   background: var(--onyx-surface);
-  box-shadow: 0 0 0 1px var(--onyx-divider);
+  box-shadow: 0 0 0 1px var(--onyx-divider), var(--onyx-shadow-1);
   color: var(--onyx-text);
   font-weight: 550;
   transition:
@@ -1372,7 +1372,7 @@ body.is-resizing .sidebar-slot {
 .home-action:hover {
   box-shadow:
     0 0 0 1px var(--onyx-divider),
-    0 6px 18px rgba(0, 0, 0, 0.12);
+    var(--onyx-shadow-2);
   transform: translateY(-1px);
 }
 .home-section {
@@ -1401,7 +1401,7 @@ body.is-resizing .sidebar-slot {
   padding: 14px;
   border-radius: 12px;
   background: var(--onyx-surface);
-  box-shadow: 0 0 0 1px var(--onyx-divider);
+  box-shadow: 0 0 0 1px var(--onyx-divider), var(--onyx-shadow-1);
   text-align: left;
   transition:
     transform 0.12s,
@@ -1410,7 +1410,7 @@ body.is-resizing .sidebar-slot {
 .home-card:hover {
   box-shadow:
     0 0 0 1px var(--onyx-divider),
-    0 8px 22px rgba(0, 0, 0, 0.14);
+    var(--onyx-shadow-2);
   transform: translateY(-2px);
 }
 .home-card-icon {
@@ -1632,7 +1632,7 @@ body.is-resizing .sidebar-slot {
   background: var(--onyx-hover);
 }
 .btn-danger {
-  background: var(--onyx-danger);
+  background: var(--onyx-danger-strong, var(--onyx-danger));
   color: #fff;
   padding: 10px 18px;
   border-radius: var(--onyx-radius-s);
@@ -2331,20 +2331,20 @@ button.settings-callout-icon:hover {
   border-radius: 14px;
   text-align: left;
   background: var(--onyx-surface);
-  box-shadow: 0 0 0 1px var(--onyx-divider);
+  box-shadow: 0 0 0 1px var(--onyx-divider), var(--onyx-shadow-1);
   transition: box-shadow 0.15s, transform 0.15s var(--onyx-ease);
 }
 .project-card-open:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--card-tint) 55%, transparent), 0 10px 28px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--card-tint) 55%, transparent), var(--onyx-shadow-2);
   transform: translateY(-2px);
 }
 .project-card-band {
   position: absolute;
   inset: 0 0 auto;
   height: 62px;
-  background:
-    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--card-tint) 55%, transparent), transparent 70%),
-    linear-gradient(120deg, color-mix(in srgb, var(--card-tint) 28%, transparent), transparent);
+  /* tono plano del proyecto (DESIGN.md: nada de degradados morados de plantilla) */
+  background: color-mix(in srgb, var(--card-tint) 22%, var(--onyx-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--card-tint) 30%, transparent);
   pointer-events: none;
 }
 .project-card-open .project-tile {
@@ -4347,7 +4347,7 @@ button.settings-callout-icon:hover {
   border-radius: 7px;
   overflow: hidden;
   background: color-mix(in srgb, var(--onyx-surface) 88%, transparent);
-  box-shadow: 0 0 0 1px var(--onyx-divider), 0 4px 14px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 0 0 1px var(--onyx-divider), var(--onyx-shadow-2);
   opacity: 0;
   transition: opacity 0.15s;
 }

@@ -1336,7 +1336,12 @@ const SidebarView = memo(function SidebarView(props: Props) {
         </div>,
         document.body,
       ) : menu && menuNode ? createPortal(
-        <div className="context-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 380) }} role="menu">
+        <div
+          className="context-menu"
+          // si no cabe hasta abajo, se desplaza (antes «Mover a la papelera» quedaba fuera)
+          style={{ left: menu.x, top: Math.max(8, Math.min(menu.y, window.innerHeight - 380)), maxHeight: window.innerHeight - Math.max(8, Math.min(menu.y, window.innerHeight - 380)) - 8, overflowY: 'auto' }}
+          role="menu"
+        >
           {menuNode.path && onOpenInTab ? (
             <>
               <button role="menuitem" onClick={() => onOpenInTab(menuNode.path!)}>

@@ -142,15 +142,22 @@ function rgb(hex: string): [number, number, number] | null {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-/** Texto legible sobre el acento: negro o blanco según su luminancia. */
-function contrastOf(hex: string): string {
-  const c = rgb(hex)
-  if (!c) return '#ffffff'
+/** Luminancia relativa (WCAG) de un color `#rrggbb`. */
+function luminance(c: [number, number, number]): number {
   const [r, g, b] = c.map((v) => {
     const s = v / 255
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#111111' : '#ffffff'
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** Texto legible sobre el acento: el que más contraste dé (casi negro o blanco). */
+export function contrastOf(hex: string): string {
+  const c = rgb(hex)
+  if (!c) return '#ffffff'
+  const l = luminance(c)
+  // contraste con blanco (L=1) frente a contraste con #0f0f13 (L≈0.0056)
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0556 ? '#ffffff' : '#0f0f13'
 }
 
 const APPLIED = new Set<string>()
