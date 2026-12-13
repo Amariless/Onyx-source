@@ -15,6 +15,8 @@ export interface Appearance {
   fontSize: number
   editorFont: EditorFont
   width: PageWidth
+  /** Animaciones al mínimo (además de cuando lo pide el sistema) */
+  reduceMotion: boolean
 }
 
 export interface ThemeDef {
@@ -106,7 +108,7 @@ const WIDTHS: Record<PageWidth, string> = { narrow: '640px', normal: '740px', wi
 /** Claro u oscuro según el sistema. */
 export const SYSTEM_THEME = 'system'
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: SYSTEM_THEME, accent: null, fontSize: 16, editorFont: 'sans', width: 'normal' }
+export const DEFAULT_APPEARANCE: Appearance = { theme: SYSTEM_THEME, accent: null, fontSize: 16, editorFont: 'sans', width: 'normal', reduceMotion: false }
 
 const KEY = 'onyx.appearance'
 
@@ -131,9 +133,21 @@ export function saveAppearance(a: Appearance) {
 }
 
 export const systemLight = () => window.matchMedia('(prefers-color-scheme: light)')
+/** El sistema pide más contraste (o fuerza sus colores): «Sistema» usa el tema de alto contraste */
+export const systemContrast = () => window.matchMedia('(prefers-contrast: more), (forced-colors: active)')
+export const systemReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)')
 
-export const themeOf = (id: string): ThemeDef =>
-  THEMES.find((t) => t.id === (id === SYSTEM_THEME && systemLight().matches ? 'onyx-light' : id)) ?? THEMES[0]
+export const themeOf = (id: string): ThemeDef => {
+  const wanted = id !== SYSTEM_THEME ? id : systemContrast().matches ? 'contrast' : systemLight().matches ? 'onyx-light' : 'onyx-dark'
+  return THEMES.find((t) => t.id === wanted) ?? THEMES[0]
+}
+
+/** ¿Animaciones al mínimo? (por el ajuste de Onyx o por el sistema) */
+export const reducedMotion = (): boolean =>
+  document.documentElement.dataset.motion === 'reduce' || systemReducedMotion().matches
+
+/** `behavior` de un desplazamiento: suave salvo con las animaciones al mínimo. */
+export const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')
 
 function rgb(hex: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
@@ -167,6 +181,8 @@ export function applyAppearance(a: Appearance) {
   const root = document.documentElement
   const theme = themeOf(a.theme)
   root.dataset.theme = theme.scheme
+  if (a.reduceMotion) root.dataset.motion = 'reduce'
+  else delete root.dataset.motion
   for (const k of APPLIED) root.style.removeProperty(k)
   APPLIED.clear()
   const set = (k: string, v: string) => {

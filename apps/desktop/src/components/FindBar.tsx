@@ -1,3 +1,4 @@
+import { scrollBehavior } from '../appearance'
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
@@ -64,7 +65,7 @@ export function FindBar({ editor, replace, initial, seq, onClose, tr }: Props) {
     const c = editor.view.coordsAtPos(at.from)
     const box = scroller.getBoundingClientRect()
     if (c.top < box.top + 60 || c.bottom > box.bottom - 40) {
-      scroller.scrollTo({ top: scroller.scrollTop + c.top - box.top - box.height / 3, behavior: 'smooth' })
+      scroller.scrollTo({ top: scroller.scrollTop + c.top - box.top - box.height / 3, behavior: scrollBehavior() })
     }
   }, [at?.from, at?.to, editor])
 

@@ -1,3 +1,4 @@
+import { reducedMotion } from '../appearance'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react'
 import {
@@ -565,6 +566,11 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       .alpha(known >= nodes.length * 0.8 ? 0.08 : 1)
       .on('tick', () => {
         for (const n of nodes) positions.set(n.id, { x: n.x!, y: n.y! })
+        // un solo dibujo por fotograma (el de una animación pendiente sobra)
+        if (frame) {
+          cancelAnimationFrame(frame)
+          frame = 0
+        }
         draw()
       })
 
@@ -650,14 +656,16 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         node.fx = null
         node.fy = null
         // se suelta con impulso: sale lanzada y los enlaces la devuelven
-        node.vx = (vx * 16) / v.k
-        node.vy = (vy * 16) / v.k
+        // (sin impulso con las animaciones al mínimo)
+        const fling = reducedMotion() ? 0 : 16
+        node.vx = (vx * fling) / v.k
+        node.vy = (vy * fling) / v.k
         sim.alphaTarget(0).alpha(Math.max(sim.alpha(), 0.35)).restart()
         if (!moved) {
           if (node.kind === 'note') actions.current.onOpen(node.id)
           else if (node.kind === 'tag') actions.current.onOpenTag(node.label.slice(1))
         }
-      } else if (moved && (vx || vy)) {
+      } else if (moved && (vx || vy) && !reducedMotion()) {
         // arrastre del lienzo: sigue deslizándose y frena poco a poco
         let sx = vx * 16
         let sy = vy * 16

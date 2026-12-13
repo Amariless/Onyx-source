@@ -1515,3 +1515,21 @@ test('enfocar una página: la barra lateral y la búsqueda se quedan en su rama,
   await expect(page.locator('.sb-hoist')).toHaveCount(0)
   await expect(sidebarItem(page, 'Otra nota')).toBeVisible()
 })
+
+test('accesibilidad: «Sistema» sigue el alto contraste del sistema y «Reducir animaciones» se aplica', async ({ page }) => {
+  await page.emulateMedia({ contrast: 'more' })
+  await page.goto('/dev/mock.html')
+  await expect(page.locator('html')).toHaveCSS('--onyx-bg', '#000000')
+  // si el sistema deja de pedirlo, vuelve al tema normal sin reiniciar
+  await page.emulateMedia({ contrast: 'no-preference' })
+  await expect(page.locator('html')).not.toHaveCSS('--onyx-bg', '#000000')
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Apariencia' }).click()
+  const toggle = page.locator('.settings-body').getByRole('checkbox', { name: /Reducir animaciones/ })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce')
+  await expect(page.locator('.settings-body')).toHaveCSS('transition-duration', '1e-05s')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce')
+})

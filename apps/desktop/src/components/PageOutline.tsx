@@ -1,3 +1,4 @@
+import { scrollBehavior } from '../appearance'
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { I18nKey } from '@onyx/i18n'
@@ -71,7 +72,7 @@ export function PageOutline({ editor, tr }: { editor: Editor; tr: (key: I18nKey)
   const minLevel = Math.min(...items.map((h) => h.level))
   const go = (h: Heading) => {
     const el = editor.view.nodeDOM(h.pos) as HTMLElement | null
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    el?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
     editor.chain().setTextSelection(h.pos + 1 + h.text.length).run()
   }
   return (

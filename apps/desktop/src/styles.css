@@ -307,11 +307,9 @@ input[type='color'] {
 
 .onyx-page blockquote {
   margin: 0.8em 0;
-  padding: 0.1em 1em;
-  border-left: 3px solid var(--onyx-accent);
-  color: var(--onyx-text-dim);
-  background: var(--onyx-accent-soft);
-  border-radius: 0 var(--onyx-radius-s) var(--onyx-radius-s) 0;
+  padding: 0.1em 0 0.1em 1em;
+  border-left: 3px solid color-mix(in srgb, var(--onyx-text) 55%, transparent);
+  color: var(--onyx-text);
 }
 
 .onyx-page pre {
@@ -458,14 +456,13 @@ input[type='color'] {
 }
 
 /* Callouts (cajas personalizadas) */
+/* caja entera teñida del color del tipo, con el icono en ese color (sin la
+   barra a un lado: DESIGN.md) */
 .onyx-page [data-callout] {
-  border-radius: var(--onyx-radius-s);
-  border: 1px solid var(--onyx-border);
-  border-left-width: 4px;
-  border-left-color: var(--callout-color, var(--onyx-border));
-  background: var(--onyx-surface-2);
+  border-radius: var(--onyx-radius);
+  border: 1px solid color-mix(in srgb, var(--callout-color, var(--onyx-text-dim)) 28%, var(--onyx-border));
+  background: color-mix(in srgb, var(--callout-color, var(--onyx-text-dim)) 9%, var(--onyx-surface-2));
   padding: 10px 14px;
-  border-left-color: var(--callout-color, var(--onyx-border));
   margin: 0.7em 0;
 }
 /* una caja dentro de otra no hereda su color */
@@ -3439,10 +3436,7 @@ body[data-kanban-drag] {
 }
 
 /* Callouts propios y selector de tipo */
-.onyx-page [data-callout='custom'] {
-  border-left-color: var(--callout-color);
-  background: color-mix(in srgb, var(--callout-color) 7%, var(--onyx-surface-2));
-}
+
 .onyx-page [data-callout='custom'] .callout-icon {
   color: var(--callout-color);
 }
@@ -3478,7 +3472,6 @@ body[data-kanban-drag] {
   gap: 8px;
   padding: 5px 8px;
   border-radius: 4px;
-  border-left: 3px solid var(--onyx-border);
   text-align: left;
   margin: 0;
   background: none;
@@ -3486,36 +3479,37 @@ body[data-kanban-drag] {
 .callout-picker button[data-callout='note'],
 .callout-picker button[data-callout='todo'],
 .callout-picker button[data-callout='info'] {
-  border-left-color: var(--onyx-blue);
+  --pick: var(--onyx-blue);
 }
 .callout-picker button[data-callout='abstract'],
 .callout-picker button[data-callout='tip'] {
-  border-left-color: var(--onyx-cyan);
+  --pick: var(--onyx-cyan);
 }
 .callout-picker button[data-callout='success'] {
-  border-left-color: var(--onyx-green);
+  --pick: var(--onyx-green);
 }
 .callout-picker button[data-callout='question'] {
-  border-left-color: var(--onyx-yellow);
+  --pick: var(--onyx-yellow);
 }
 .callout-picker button[data-callout='warning'] {
-  border-left-color: var(--onyx-orange);
+  --pick: var(--onyx-orange);
 }
 .callout-picker button[data-callout='danger'],
 .callout-picker button[data-callout='bug'] {
-  border-left-color: var(--onyx-danger);
+  --pick: var(--onyx-danger);
 }
 .callout-picker button[data-callout='example'] {
-  border-left-color: var(--onyx-accent);
+  --pick: var(--onyx-accent);
 }
 .callout-picker button[data-callout='custom'] {
-  border-left-color: var(--callout-color);
+  --pick: var(--callout-color);
 }
 .callout-picker button:hover,
 .callout-picker button.is-active {
   background: var(--onyx-accent-soft);
 }
 .callout-picker-icon {
+  color: var(--pick, var(--onyx-text-dim));
   width: 18px;
   text-align: center;
 }

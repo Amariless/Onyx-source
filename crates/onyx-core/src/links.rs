@@ -263,64 +263,85 @@ pub fn apply_edits(md: &str, mut edits: Vec<(usize, usize, String)>) -> String {
 
 /// Resuelve un wikilink como Obsidian: ruta exacta si la hay; si no, por
 /// nombre de archivo (las notas sin `.md`), prefiriendo la misma carpeta y
-/// luego la ruta más corta.
+/// luego la ruta más corta. Para muchos enlaces con la misma lista de
+/// archivos, mejor [`WikiIndex`] (esto lo crea cada vez).
 pub fn resolve_wiki(from: &str, target: &str, files: &[String]) -> Option<String> {
-    // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
-    let absolute = target.trim().starts_with('/');
-    let target = target.trim().trim_start_matches('/');
-    let found = |target: &str| {
-        if target.to_ascii_lowercase().ends_with(".md") {
-            return resolve_name(from, target, files, absolute);
-        }
-        // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
-        let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
-        has_ext
-            .then(|| resolve_name(from, target, files, absolute))
-            .flatten()
-            .or_else(|| resolve_name(from, &format!("{target}.md"), files, absolute))
-    };
-    if let Some(hit) = found(target) {
-        return Some(hit);
-    }
-    // ruta que ya no existe (la página se movió por fuera de Onyx): se prueba
-    // quitando carpetas del principio, `A/B/Nota` → `B/Nota` → `Nota`
-    let mut rest = target;
-    while let Some((_, tail)) = rest.split_once('/') {
-        rest = tail;
-        if let Some(hit) = found(rest) {
-            return Some(hit);
-        }
-    }
-    None
+    WikiIndex::new(files).resolve(from, target)
 }
 
-fn resolve_name(from: &str, wanted: &str, files: &[String], absolute: bool) -> Option<String> {
-    let lower = wanted.to_lowercase();
-    // 1. relativo a la carpeta de la nota, 2. desde la raíz, 3. por nombre
-    let from_dir = dir_of(from);
-    if !from_dir.is_empty() && !absolute {
-        let local = format!("{}/{lower}", from_dir.to_lowercase());
-        if let Some(found) = files.iter().find(|f| f.to_lowercase() == local) {
-            return Some(found.clone());
+/// Los archivos del vault indexados por ruta y por nombre (sin distinguir
+/// mayúsculas), para resolver miles de wikilinks sin recorrer la lista
+/// entera en cada uno (con 3000 notas, abrir el grafo tardaba segundos).
+pub struct WikiIndex<'a> {
+    /// ruta en minúsculas → el primer archivo con esa ruta
+    by_path: std::collections::HashMap<String, &'a String>,
+    /// nombre en minúsculas → archivos con ese nombre, en el orden de la lista
+    by_name: std::collections::HashMap<String, Vec<&'a String>>,
+}
+
+impl<'a> WikiIndex<'a> {
+    pub fn new(files: &'a [String]) -> Self {
+        let mut by_path = std::collections::HashMap::with_capacity(files.len());
+        let mut by_name: std::collections::HashMap<String, Vec<&'a String>> =
+            std::collections::HashMap::with_capacity(files.len());
+        for f in files {
+            by_path.entry(f.to_lowercase()).or_insert(f);
+            by_name.entry(base_name(f).to_lowercase()).or_default().push(f);
         }
+        Self { by_path, by_name }
     }
-    if let Some(exact) = files.iter().find(|f| f.to_lowercase() == lower) {
-        return Some(exact.clone());
+
+    pub fn resolve(&self, from: &str, target: &str) -> Option<String> {
+        // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
+        let absolute = target.trim().starts_with('/');
+        let target = target.trim().trim_start_matches('/');
+        let found = |target: &str| {
+            if target.to_ascii_lowercase().ends_with(".md") {
+                return self.resolve_name(from, target, absolute);
+            }
+            // «S.O.L.I.D» parece tener extensión, pero es la nota `S.O.L.I.D.md`
+            let has_ext = file_ext(target).is_some_and(|e| !e.eq_ignore_ascii_case("md"));
+            has_ext
+                .then(|| self.resolve_name(from, target, absolute))
+                .flatten()
+                .or_else(|| self.resolve_name(from, &format!("{target}.md"), absolute))
+        };
+        if let Some(hit) = found(target) {
+            return Some(hit);
+        }
+        // ruta que ya no existe (la página se movió por fuera de Onyx): se prueba
+        // quitando carpetas del principio, `A/B/Nota` → `B/Nota` → `Nota`
+        let mut rest = target;
+        while let Some((_, tail)) = rest.split_once('/') {
+            rest = tail;
+            if let Some(hit) = found(rest) {
+                return Some(hit);
+            }
+        }
+        None
     }
-    if wanted.contains('/') {
-        // ruta parcial: coincide por sufijo de carpeta
-        let suffix = format!("/{lower}");
-        return shortest(
-            files.iter().filter(|f| f.to_lowercase().ends_with(&suffix)),
-            from,
-        );
+
+    fn resolve_name(&self, from: &str, wanted: &str, absolute: bool) -> Option<String> {
+        let lower = wanted.to_lowercase();
+        // 1. relativo a la carpeta de la nota, 2. desde la raíz, 3. por nombre
+        let from_dir = dir_of(from);
+        if !from_dir.is_empty() && !absolute {
+            let local = format!("{}/{lower}", from_dir.to_lowercase());
+            if let Some(found) = self.by_path.get(&local) {
+                return Some((*found).clone());
+            }
+        }
+        if let Some(exact) = self.by_path.get(&lower) {
+            return Some((*exact).clone());
+        }
+        let same_name = self.by_name.get(base_name(&lower))?.iter().copied();
+        if wanted.contains('/') {
+            // ruta parcial: coincide por sufijo de carpeta
+            let suffix = format!("/{lower}");
+            return shortest(same_name.filter(|f| f.to_lowercase().ends_with(&suffix)), from);
+        }
+        shortest(same_name, from)
     }
-    shortest(
-        files
-            .iter()
-            .filter(|f| base_name(f).to_lowercase() == lower),
-        from,
-    )
 }
 
 fn shortest<'a>(candidates: impl Iterator<Item = &'a String>, from: &str) -> Option<String> {

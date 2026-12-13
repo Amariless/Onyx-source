@@ -20,7 +20,26 @@ const fixtures = import.meta.glob('../../../packages/format/fixtures/vault/*.md'
 
 const day = (n: number) => isoDate(addDays(new Date(), n))
 
-const files = new Map<string, string>()
+/** Archivos del vault simulado; `paths()` da la lista sin rehacerla en cada enlace */
+class Files extends Map<string, string> {
+  private list: string[] | null = null
+  set(k: string, v: string) {
+    if (!this.has(k)) this.list = null
+    return super.set(k, v)
+  }
+  delete(k: string) {
+    this.list = null
+    return super.delete(k)
+  }
+  clear() {
+    this.list = null
+    super.clear()
+  }
+  paths(): string[] {
+    return (this.list ??= [...this.keys()])
+  }
+}
+const files = new Files()
 for (const [p, content] of Object.entries(fixtures)) files.set(p.split('/').pop()!, content)
 files.set('Otra nota.md', '# Otra nota\n\nEnlazada desde [[obsidian-completa]]. Hablando del Proyecto Onyx sin enlazarlo.\n\nUna frase clave para citar. ^clave\n')
 files.set('Carpeta/Sub nota.md', 'Una subnota.\n')
@@ -218,8 +237,7 @@ function linksOf(src: string): { target: string; line: number; context: string; 
 }
 
 function resolves(src: string, l: { target: string; wiki: boolean }): string | null {
-  const all = [...files.keys()]
-  if (l.wiki) return resolveWiki(src, l.target, all)
+  if (l.wiki) return resolveWiki(src, l.target, files.paths())
   const parts = [...dirOf(src).split('/').filter(Boolean)]
   for (const seg of l.target.split('/')) {
     if (seg === '..') parts.pop()
@@ -645,7 +663,7 @@ mockIPC(
           return applyMoves(pageMoves(a.path, next))
         }
         case 'resolve_link':
-          return resolveWiki(a.from, a.target, [...files.keys()])
+          return resolveWiki(a.from, a.target, files.paths())
         case 'search_notes': {
           const q = String(a.query).toLowerCase()
           return notes()

@@ -69,8 +69,8 @@ Dos ideas que pesan lo mismo:
   plugins de Obsidian.
 - IA opcional (Claude, Ollama local u OpenAI-compatible) que se puede apagar
   entera.
-- **Pendiente de decidir:** el contraste del botón principal en el tema
-  oscuro; la firma del instalador; publicar 0.3.1 y 1.0.0.
+- **Pendiente de decidir:** la firma del instalador; publicar 0.3.1 y 1.0.0.
+  (El botón principal del tema oscuro ya está decidido: texto oscuro.)
 
 ## Brand Commitments
 
@@ -106,9 +106,11 @@ Dos ideas que pesan lo mismo:
 ## Accessibility & Inclusion
 
 - Ofrecer opciones de accesibilidad propias en Ajustes (tema de alto
-  contraste, tamaño de letra, zoom de página y de barra lateral…).
+  contraste, tamaño de letra, «Reducir animaciones», zoom de página y de
+  barra lateral con Ctrl + / −…).
 - Respetar lo que venga del sistema: «reducir movimiento», tamaño de letra
   del sistema (en Android ya se aplica al WebView), modo claro/oscuro y alto
-  contraste cuando el sistema lo pida.
+  contraste: con el tema «Sistema», `prefers-contrast: more` o
+  `forced-colors` pasan al tema de alto contraste.
 - Todo usable con teclado en escritorio (atajos en Ajustes › Atajos) y con
   objetivos táctiles grandes en el móvil.

@@ -1,3 +1,4 @@
+import { scrollBehavior } from '../appearance'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Loader2, Maximize2, Minus, Moon, Plus, Sun } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
@@ -100,7 +101,7 @@ export function PdfView({ url, compact = false, height, active = false, onOpen, 
       if (!el || !pages) return
       const target = Math.min(pages, Math.max(1, Math.round(n)))
       const node = el.querySelectorAll<HTMLElement>('.pdf-page')[target - 1]
-      if (node) el.scrollTo({ top: node.offsetTop - 12, behavior: 'smooth' })
+      if (node) el.scrollTo({ top: node.offsetTop - 12, behavior: scrollBehavior() })
       setPage(target)
     },
     [pages],

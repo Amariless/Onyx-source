@@ -5500,6 +5500,7 @@ button.settings-callout-icon:hover {
   outline: 2px solid var(--onyx-accent);
   outline-offset: 1px;
 }
+/* animaciones al mínimo: lo pide el sistema o el ajuste «Reducir animaciones» */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -5509,6 +5510,14 @@ button.settings-callout-icon:hover {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 /* ── «Mover a…» ─────────────────────────────────────────────── */
@@ -5881,15 +5890,21 @@ button.settings-callout-icon:hover {
 .home .task-row {
   padding-inline: 2px;
 }
-[data-platform='mobile'] .home .task-row {
+/* móvil: la fecha, la prioridad y la página pasan debajo del texto (en
+   Inicio, la vista Tareas y las consultas); antes el texto se quedaba en
+   una columna estrecha de una o dos palabras por línea */
+[data-platform='mobile'] .task-row {
   flex-wrap: wrap;
   row-gap: 4px;
 }
-[data-platform='mobile'] .home .task-text {
+[data-platform='mobile'] .task-text {
   flex: 1 1 calc(100% - 60px);
 }
-[data-platform='mobile'] .home .task-text + * {
+[data-platform='mobile'] .task-text + * {
   margin-left: 28px;
+}
+[data-platform='mobile'] .task-note {
+  max-width: none;
 }
 
 .base-cell > .q-text {

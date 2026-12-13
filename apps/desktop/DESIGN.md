@@ -256,6 +256,13 @@ amatista.
 Pegada al teclado, 46px, botones de 42×38. Con texto elegido cambia a
 formato (negrita, enlace, `[[ ]]`…).
 
+### Callouts y citas
+- **Callout:** caja entera teñida de su color (9% sobre la superficie alzada,
+  borde de 1px al 28%), radio 6px. Nunca una franja de color a un lado de una
+  caja redondeada.
+- **Cita:** solo una línea de 3px a la izquierda (texto al 55%) y el texto a
+  plena tinta; sin fondo ni radio, para no confundirse con un callout.
+
 ### Tablero Kanban
 Lienzo con cuadrícula de puntos; listas como tarjetas de nivel 1 que suben a
 nivel 2 al moverlas.
@@ -267,7 +274,9 @@ nivel 2 al moverlas.
   tokens.
 - **Do** calcular el texto sobre cualquier color (≥4,5:1).
 - **Do** dar relieve con los niveles de sombra y el filo de luz en oscuro.
-- **Do** respetar «reducir movimiento» y el tamaño de letra del sistema.
+- **Do** respetar «reducir movimiento» (del sistema o del ajuste, que pone
+  `data-motion="reduce"` en `<html>`) y el tamaño de letra del sistema. En
+  JS, `reducedMotion()` y `scrollBehavior()` de `appearance.ts`.
 - **Do** usar iconos de Lucide/Tabler/Phosphor con trazo consistente.
 
 ### Don't:

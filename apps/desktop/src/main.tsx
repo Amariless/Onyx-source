@@ -88,7 +88,9 @@ if (!tooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
 // El editor va aparte para que la ventana aparezca antes; se trae en cuanto
 // la app queda ociosa, así abrir la primera página no espera a nadie.
 if (!tooOld) {
-  const editor = () => void import('./components/NoteEditor').catch(() => {})
-  if ('requestIdleCallback' in window) window.requestIdleCallback(editor, { timeout: 2000 })
-  else setTimeout(editor, 500)
+  const idle = (fn: () => void) =>
+    'requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 500)
+  // y después el grafo (d3): abrirlo por primera vez ya no se traba al cargarlo
+  const graph = () => idle(() => void import('./components/GraphView').catch(() => {}))
+  idle(() => void import('./components/NoteEditor').then(graph, () => {}))
 }

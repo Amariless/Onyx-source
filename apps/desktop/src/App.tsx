@@ -93,7 +93,7 @@ import { useOutsideClose } from './components/popover'
 import { useZoom } from './zoom'
 import { isMobile } from './platform'
 import { Welcome } from './components/Welcome'
-import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemLight, themeOf, type Appearance } from './appearance'
+import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemContrast, systemLight, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
 import { deferredView, lazyView } from './lazyView'
@@ -260,12 +260,15 @@ export function App() {
   useEffect(() => {
     applyAppearance(appearance)
     saveAppearance(appearance)
-    // «Sistema»: si cambia a claro u oscuro con Onyx abierto, le sigue
+    // «Sistema»: si cambia a claro u oscuro (o pide más contraste) con Onyx
+    // abierto, le sigue
     if (appearance.theme !== SYSTEM_THEME) return
-    const mq = systemLight()
+    const mqs = [systemLight(), systemContrast()]
     const on = () => applyAppearance(appearance)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
+    for (const mq of mqs) mq.addEventListener('change', on)
+    return () => {
+      for (const mq of mqs) mq.removeEventListener('change', on)
+    }
   }, [appearance])
   useEffect(() => {
     localStorage.setItem('onyx.lang', lang)

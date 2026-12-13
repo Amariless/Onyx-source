@@ -484,6 +484,8 @@ impl Vault {
             })
             .collect();
         let exists_after: HashSet<&str> = after_move.iter().map(String::as_str).collect();
+        let wiki_before = links::WikiIndex::new(&files);
+        let wiki_after = links::WikiIndex::new(&after_move);
         // solo los enlaces con el nombre de un archivo movido pueden cambiar
         // de destino (salvo los de las notas que se mueven: se revisan todos)
         let keys: HashSet<String> = moves
@@ -512,7 +514,7 @@ impl Vault {
                     continue;
                 }
                 let before = if wiki {
-                    resolve_wiki(note, &link.target, &files)
+                    wiki_before.resolve(note, &link.target)
                 } else {
                     resolve_markdown(note, &link.target, |p| exists.contains(p))
                         .filter(|p| exists.contains(p.as_str()))
@@ -523,7 +525,7 @@ impl Vault {
                 if !target_moved {
                     // el destino no se movió: solo se toca si ahora llevaría a otro sitio
                     let after = if wiki {
-                        resolve_wiki(location, &link.target, &after_move)
+                        wiki_after.resolve(location, &link.target)
                     } else if moved {
                         // la nota cambió de carpeta: ruta relativa correcta (sin el
                         // atajo de rutas antiguas desde la raíz)
@@ -545,9 +547,9 @@ impl Vault {
                 let text = if wiki {
                     let short = wiki_target(expected, &link);
                     let full = expected.strip_suffix(".md").unwrap_or(expected).to_string();
-                    if resolve_wiki(location, &short, &after_move).as_deref() == Some(expected) {
+                    if wiki_after.resolve(location, &short).as_deref() == Some(expected) {
                         short
-                    } else if resolve_wiki(location, &full, &after_move).as_deref()
+                    } else if wiki_after.resolve(location, &full).as_deref()
                         == Some(expected)
                     {
                         full

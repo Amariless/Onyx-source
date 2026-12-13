@@ -346,6 +346,7 @@ export function SettingsMenu(props: Props) {
                   type="button"
                   className={`settings-theme is-system ${appearance.theme === SYSTEM_THEME ? 'is-active' : ''}`}
                   onClick={() => set({ theme: SYSTEM_THEME })}
+                  title={tr('settings.systemContrast')}
                 >
                   <span className="settings-theme-dot" />
                   {tr('theme.system')}
@@ -418,6 +419,12 @@ export function SettingsMenu(props: Props) {
                 ))}
               </div>
             </Row>
+            <Toggle
+              label={tr('settings.reduceMotion')}
+              hint={tr('settings.reduceMotionHint')}
+              checked={appearance.reduceMotion}
+              onChange={(v) => set({ reduceMotion: v })}
+            />
           </>
         )
       case 'sidebar':

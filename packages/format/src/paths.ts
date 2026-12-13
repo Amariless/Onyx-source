@@ -99,20 +99,49 @@ export function splitWikiTarget(target: string): [string, string] {
 /** Nombre (sin `#Título`) de un destino de wikilink. */
 export const wikiFile = (target: string): string => splitWikiTarget(target)[0]
 
+interface NameIndex {
+  /** ruta en minúsculas → el primer archivo con esa ruta */
+  byPath: Map<string, string>
+  /** nombre en minúsculas → archivos con ese nombre, en el orden de la lista */
+  byName: Map<string, string[]>
+}
+
+/**
+ * Índice por lista de archivos: resolver miles de enlaces sin recorrerla
+ * entera en cada uno. Va por identidad del array: las listas de archivos no
+ * se modifican en el sitio (cada cambio del vault trae una lista nueva).
+ */
+const indexes = new WeakMap<readonly string[], NameIndex>()
+
+function nameIndex(files: readonly string[]): NameIndex {
+  let idx = indexes.get(files)
+  if (idx) return idx
+  idx = { byPath: new Map(), byName: new Map() }
+  for (const f of files) {
+    const lower = f.toLowerCase()
+    if (!idx.byPath.has(lower)) idx.byPath.set(lower, f)
+    const name = baseName(lower)
+    const same = idx.byName.get(name)
+    if (same) same.push(f)
+    else idx.byName.set(name, [f])
+  }
+  indexes.set(files, idx)
+  return idx
+}
+
 function resolveName(from: string, wanted: string, files: readonly string[], absolute: boolean): string | null {
+  const { byPath, byName } = nameIndex(files)
   const lower = wanted.toLowerCase()
   const fromDir = dirOf(from)
   // `[[/Nota]]`: desde la raíz del vault, sin mirar la carpeta de la nota
   if (fromDir && !absolute) {
-    const local = `${fromDir.toLowerCase()}/${lower}`
-    const hit = files.find((f) => f.toLowerCase() === local)
+    const hit = byPath.get(`${fromDir.toLowerCase()}/${lower}`)
     if (hit) return hit
   }
-  const exact = files.find((f) => f.toLowerCase() === lower)
+  const exact = byPath.get(lower)
   if (exact) return exact
-  const candidates = wanted.includes('/')
-    ? files.filter((f) => f.toLowerCase().endsWith(`/${lower}`))
-    : files.filter((f) => baseName(f).toLowerCase() === lower)
+  const sameName = byName.get(baseName(lower)) ?? []
+  const candidates = wanted.includes('/') ? sameName.filter((f) => f.toLowerCase().endsWith(`/${lower}`)) : sameName
   if (candidates.length === 0) return null
   const depth = (f: string) => f.split('/').length - 1
   return [...candidates].sort(

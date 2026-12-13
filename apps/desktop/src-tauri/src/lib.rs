@@ -24,7 +24,7 @@ use notify_debouncer_full::{
 };
 use onyx_core::facts::{self, NoteFacts, TaskInfo};
 use onyx_core::history::{History, Snapshot};
-use onyx_core::links::{resolve_markdown, resolve_wiki};
+use onyx_core::links::{resolve_markdown, resolve_wiki, WikiIndex};
 use onyx_core::{
     is_hidden_rel, is_note, is_text_file, note_title, text::plain_text, ChangedNotes, MoveOutcome,
     NoteContent, NoteSummary, Vault, VaultError,
@@ -391,9 +391,9 @@ impl Session {
     }
 
     /// ¿A qué archivo lleva este enlace guardado en el índice?
-    fn resolve_row(&self, row: &LinkRow, files: &[String], set: &HashSet<&str>) -> Option<String> {
+    fn resolve_row(&self, row: &LinkRow, wiki: &WikiIndex, set: &HashSet<&str>) -> Option<String> {
         if row.kind == "wiki" || row.kind == "embed" {
-            resolve_wiki(&row.src, &row.target, files)
+            wiki.resolve(&row.src, &row.target)
         } else {
             resolve_markdown(&row.src, &row.target, |p| set.contains(p))
                 .filter(|p| set.contains(p.as_str()))
@@ -401,11 +401,11 @@ impl Session {
     }
 
     /// Notas (distintas de `path`) con enlaces que llevan a `path`.
-    fn linkers(&self, path: &str, files: &[String], set: &HashSet<&str>) -> Result<Vec<LinkRow>> {
+    fn linkers(&self, path: &str, wiki: &WikiIndex, set: &HashSet<&str>) -> Result<Vec<LinkRow>> {
         let rows = self.index.lock().links_with_key(&facts::path_key(path))?;
         Ok(rows
             .into_iter()
-            .filter(|r| r.src != path && self.resolve_row(r, files, set).as_deref() == Some(path))
+            .filter(|r| r.src != path && self.resolve_row(r, wiki, set).as_deref() == Some(path))
             .collect())
     }
 }
@@ -1475,8 +1475,9 @@ async fn backlinks(state: State<'_, AppState>, path: String) -> CmdResult<Vec<Ba
     blocking(move || {
         let files = s.files();
         let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let wiki = WikiIndex::new(&files);
         let mut out: Vec<Backlink> = Vec::new();
-        for row in s.linkers(&path, &files, &set)? {
+        for row in s.linkers(&path, &wiki, &set)? {
             let line = ContextLine {
                 line: row.line,
                 context: row.context,
@@ -1604,6 +1605,7 @@ async fn asset_library(state: State<'_, AppState>) -> CmdResult<Vec<AssetUsage>>
     blocking(move || {
         let files = s.files();
         let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let wiki = WikiIndex::new(&files);
         let mut out = Vec::new();
         let config = config_file("onyx").unwrap_or_default();
         for path in files.iter().filter(|f| {
@@ -1613,7 +1615,7 @@ async fn asset_library(state: State<'_, AppState>) -> CmdResult<Vec<AssetUsage>>
             let name = onyx_core::links::base_name(path).to_string();
             let size = fs::metadata(s.vault.root().join(path)).map_or(0, |m| m.len());
             let mut used_by: Vec<String> = s
-                .linkers(path, &files, &set)?
+                .linkers(path, &wiki, &set)?
                 .into_iter()
                 .map(|r| r.src)
                 .collect();
@@ -1694,6 +1696,7 @@ async fn note_records(state: State<'_, AppState>) -> CmdResult<Vec<NoteRecord>> 
     blocking(move || {
         let files = s.files();
         let set: HashSet<&str> = files.iter().map(String::as_str).collect();
+        let wiki = WikiIndex::new(&files);
         let (notes, links) = {
             let idx = s.index.lock();
             (idx.records()?, idx.all_links()?)
@@ -1702,7 +1705,7 @@ async fn note_records(state: State<'_, AppState>) -> CmdResult<Vec<NoteRecord>> 
             notes.into_iter().map(|n| (n.path.clone(), n)).collect();
         let mut links_by: HashMap<String, Vec<RecordLink>> = HashMap::new();
         for row in &links {
-            let path = s.resolve_row(row, &files, &set);
+            let path = s.resolve_row(row, &wiki, &set);
             links_by
                 .entry(row.src.clone())
                 .or_default()
