@@ -87,7 +87,7 @@ Dos ideas que pesan lo mismo:
   `docs/INSPIRACION-OSS.md`.
 - Vault simulado para probar la interfaz: `apps/desktop/dev/mock.html`
   (`?welcome=1`, `?bulk=5000`) con archivos reales en `dev/fixtures/`.
-- Releases públicas en `Amariless/Onyx-releases`. No hay testimonios,
+- Releases públicas en `Amariless/Onyx`. No hay testimonios,
   métricas de uso ni prensa: no inventarlos.
 
 ## Product Principles

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publica una versión de Onyx en el repositorio público de builds
-# (Amariless/Onyx-releases): Windows, Linux y Android, más el `latest.json`
+# (Amariless/Onyx): Windows, Linux y Android, más el `latest.json`
 # del actualizador del escritorio.
 #
 #   1. Etiqueta la versión de tauri.conf.json (vX.Y.Z) y la sube: GitHub
@@ -16,7 +16,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-PUBLIC="Amariless/Onyx-releases"
+PUBLIC="Amariless/Onyx"
 KEY="${TAURI_SIGNING_KEY_FILE:-$HOME/.tauri/onyx-updater.key}"
 NOTES="${1:-}"
 PNPM=(npx -y pnpm@12.6.0)

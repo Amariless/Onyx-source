@@ -151,7 +151,7 @@ Publicar una versión: sube la versión en `apps/desktop/src-tauri/tauri.conf.js
 `Amariless/Onyx`), el script compila Android aquí, firma en local las
 actualizaciones con `~/.tauri/onyx-updater.key` (la clave no sube a GitHub)
 y publica todo en el repositorio público
-[`Amariless/Onyx-releases`](https://github.com/Amariless/Onyx-releases), del
+[`Amariless/Onyx`](https://github.com/Amariless/Onyx), del
 que la app comprueba las versiones nuevas al abrirse.
 
 ## Estructura

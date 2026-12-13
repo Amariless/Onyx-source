@@ -40,7 +40,7 @@ export function UpdateDialog({ found, ready, beforeInstall, onClose, tr }: Props
   const busy = progress !== undefined
   const dialog = useDialog(busy ? null : onClose)
   const own = canInstall(found)
-  const page = found.release ? (found.release.download ?? found.release.url) : 'https://github.com/Amariless/Onyx-releases/releases/latest'
+  const page = found.release ? (found.release.download ?? found.release.url) : 'https://github.com/Amariless/Onyx/releases/latest'
 
   const go = async () => {
     if (!own) {

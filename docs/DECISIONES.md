@@ -331,7 +331,7 @@ que se usa el diario se fijan los valores por defecto (`Diario/`,
 - **Resaltado**: sobre el resultado de highlight.js se marcan llamadas,
   propiedades, operadores y puntuación en el texto que quedó sin clase.
 - **Repositorios**: `Amariless/Onyx` (privado, código) y
-  `Amariless/Onyx-releases` (público, builds). La app compara su versión con
+  `Amariless/Onyx` (público, builds). La app compara su versión con
   la última release (`latest_release`); en el escritorio el actualizador
   firmado lee `latest.json` de ese repositorio.
 

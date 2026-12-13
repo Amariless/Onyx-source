@@ -637,7 +637,7 @@ mockIPC(
         case 'cover_release':
           return true
         case 'latest_release':
-          return { version: newer ?? '0.2.0', url: 'https://github.com/Amariless/Onyx-releases/releases', download: newer ? 'https://example.com/Onyx.apk' : null, notes: 'Tareas más claras.\n\n**Descargas**\n- Windows' }
+          return { version: newer ?? '0.2.0', url: 'https://github.com/Amariless/Onyx/releases', download: newer ? 'https://example.com/Onyx.apk' : null, notes: 'Tareas más claras.\n\n**Descargas**\n- Windows' }
         case 'plugin:app|version':
           return '0.2.0'
         // ?update=9.9.9: hay una versión nueva publicada

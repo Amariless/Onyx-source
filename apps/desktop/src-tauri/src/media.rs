@@ -167,7 +167,7 @@ pub async fn open_vault_file(state: State<'_, AppState>, path: String) -> CmdRes
 }
 
 /// Repositorio público donde se publican las builds (Windows, Linux, Android).
-pub const RELEASES_REPO: &str = "Amariless/Onyx-releases";
+pub const RELEASES_REPO: &str = "Amariless/Onyx";
 
 #[derive(Serialize, Clone, Debug)]
 pub struct ReleaseInfo {

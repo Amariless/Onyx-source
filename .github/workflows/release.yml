@@ -5,7 +5,7 @@ name: Release
 # En Windows pasa antes los tests (Rust y TS). Los deja como artefactos del
 # workflow: `scripts/release.sh` los descarga, los firma en local para el
 # actualizador (la clave nunca sube a GitHub), añade el APK de Android y
-# publica todo en Amariless/Onyx-releases.
+# publica todo en Amariless/Onyx.
 
 on:
   push:

@@ -54,7 +54,7 @@ fn update(mut context: tauri::Context) -> anyhow::Result<()> {
         // solo la AppImage se puede sustituir a sí misma
         if std::env::var_os("APPIMAGE").is_none() {
             anyhow::bail!(
-                "hay una versión nueva ({}), pero esta copia no es la AppImage: descárgala de https://github.com/Amariless/Onyx-releases/releases/latest",
+                "hay una versión nueva ({}), pero esta copia no es la AppImage: descárgala de https://github.com/Amariless/Onyx/releases/latest",
                 update.version
             );
         }
