@@ -7,3 +7,11 @@ apps/desktop/src-tauri/gen/schemas
 mock-test.html/
 graphify-out/
 apps/desktop/src-tauri/tauri.release.conf.json
+
+# Local tooling and notes
+CLAUDE.md
+.claude/
+.impeccable/
+desktop.ini
+PLAN.md
+.continue/
