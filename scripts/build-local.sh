@@ -22,6 +22,19 @@ command -v pnpm >/dev/null 2>&1 && PNPM=(pnpm)
 
 # linuxdeploy falla al "strip" bibliotecas de distros recientes (Arch/CachyOS)
 export NO_STRIP=true
+
+# El plugin de GStreamer (audio y vídeo dentro del AppImage) necesita
+# patchelf; si el sistema no lo tiene, se usa el que trae linuxdeploy
+if ! command -v patchelf >/dev/null 2>&1; then
+  TOOLS="$ROOT/target/tools"
+  LD_APPIMAGE="$(ls "$HOME"/.cache/tauri/linuxdeploy-x86_64.AppImage 2>/dev/null | head -n1)"
+  if [ ! -x "$TOOLS/patchelf" ] && [ -n "$LD_APPIMAGE" ]; then
+    mkdir -p "$TOOLS"
+    (cd "$TOOLS" && "$LD_APPIMAGE" --appimage-extract usr/bin/patchelf >/dev/null 2>&1 \
+      && mv squashfs-root/usr/bin/patchelf . && rm -rf squashfs-root)
+  fi
+  export PATH="$TOOLS:$PATH"
+fi
 "${PNPM[@]}" -C apps/desktop tauri build --bundles appimage
 
 APPIMAGE="$(ls -t target/release/bundle/appimage/*.AppImage | head -n1)"

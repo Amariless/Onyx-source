@@ -53,6 +53,24 @@ export function FormatMenu({ editor, tr }: Props) {
   const [linking, setLinking] = useState<string | null>(null)
   const [palette, setPalette] = useState(false)
   const [turning, setTurning] = useState(false)
+  /** Hacia dónde abren los desplegables y cuánto pueden medir */
+  const [pop, setPop] = useState<{ up: boolean; max: number }>({ up: true, max: 320 })
+  /**
+   * Los desplegables se abren hacia el lado contrario al texto elegido (antes
+   * bajaban sobre él y no se veía cómo quedaba el color o el formato). Si de
+   * ese lado no caben, se encogen con desplazamiento; solo con muy poco
+   * sitio se abren hacia el texto.
+   */
+  const aim = (button: HTMLElement) => {
+    const menu = button.closest('.format-menu')?.getBoundingClientRect()
+    if (!menu) return
+    const sel = editor.view.coordsAtPos(editor.state.selection.from)
+    const above = menu.bottom <= sel.top + 4
+    const room = above ? menu.top - 12 : window.innerHeight - menu.bottom - 12
+    const other = above ? window.innerHeight - menu.bottom - 12 : menu.top - 12
+    const away = room >= 160 || room >= other
+    setPop({ up: away === above, max: Math.max(120, Math.min(360, away ? room : other)) })
+  }
   const aiOn = useAiEnabled()
   // opciones estables: si cambian en cada render, el menú se reinstala sin parar
   const options = useMemo(
@@ -136,7 +154,8 @@ export function FormatMenu({ editor, tr }: Props) {
               title={tr('block.turnInto')}
               aria-expanded={turning}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
+              onClick={(e) => {
+                aim(e.currentTarget)
                 setPalette(false)
                 setTurning((t) => !t)
               }}
@@ -146,7 +165,7 @@ export function FormatMenu({ editor, tr }: Props) {
               <ChevronDown size={12} />
             </button>
             {turning ? (
-              <span className="format-turn-pop" role="menu">
+              <span className={`format-turn-pop ${pop.up ? 'is-up' : ''}`} role="menu" style={{ maxHeight: pop.max }}>
                 <span className="block-menu-label">{tr('block.turnInto')}</span>
                 {TURN_INTO.map((t) => (
                   <button
@@ -184,7 +203,8 @@ export function FormatMenu({ editor, tr }: Props) {
               title={tr('color.title')}
               aria-expanded={palette}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
+              onClick={(e) => {
+                aim(e.currentTarget)
                 setTurning(false)
                 setPalette((p) => !p)
               }}
@@ -193,7 +213,7 @@ export function FormatMenu({ editor, tr }: Props) {
               <ChevronDown size={12} />
             </button>
             {palette ? (
-              <span className="format-color-pop">
+              <span className={`format-color-pop ${pop.up ? 'is-up' : ''}`} style={{ maxHeight: pop.max }}>
                 <ColorPalette
                   current={colorsAt(editor)}
                   onPick={(kind, name) => {

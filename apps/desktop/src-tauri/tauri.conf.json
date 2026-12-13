@@ -58,7 +58,7 @@
         "desktopTemplate": "onyx.desktop"
       },
       "appimage": {
-        "bundleMediaFramework": false
+        "bundleMediaFramework": true
       }
     },
     "windows": {

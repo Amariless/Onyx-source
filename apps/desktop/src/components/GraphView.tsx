@@ -13,6 +13,7 @@ import {
   type SimulationNodeDatum,
 } from 'd3-force'
 import type { I18nKey, Lang } from '@onyx/i18n'
+import { logInfo } from '../api'
 import { loadVaultData } from '../queryData'
 import { buildGraph, type GraphNode } from '../graph'
 import { useOutsideClose } from './popover'
@@ -294,7 +295,33 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       })
     }
 
+    /**
+     * Medida del rendimiento (va al registro solo si hubo tirones): cuánto
+     * tarda cada dibujo y cada fotograma mientras la simulación se mueve.
+     * Sirve para encontrar lo que traba el grafo en el equipo de cada uno.
+     */
+    const perf = { opened: performance.now(), first: 0, draws: 0, drawMs: 0, drawMax: 0, frames: 0, slow: 0, worst: 0, lastTick: 0, logged: false }
     const draw = () => {
+      const t0 = performance.now()
+      paintFrame()
+      const ms = performance.now() - t0
+      perf.draws++
+      perf.drawMs += ms
+      perf.drawMax = Math.max(perf.drawMax, ms)
+      if (!perf.first) perf.first = performance.now() - perf.opened
+    }
+    const reportPerf = () => {
+      if (perf.logged || perf.frames < 10) return
+      perf.logged = true
+      if (perf.slow < 5 && perf.first < 400) return
+      const avg = perf.drawMs / Math.max(1, perf.draws)
+      logInfo(
+        `grafo lento: ${perf.slow} de ${perf.frames} fotogramas > 50 ms (peor ${Math.round(perf.worst)} ms); ` +
+          `dibujo medio ${avg.toFixed(1)} ms, máx ${Math.round(perf.drawMax)} ms; primer dibujo a ${Math.round(perf.first)} ms; ` +
+          `${nodes.length} puntos, ${links.length} líneas, lienzo ${canvas.width}x${canvas.height} (dpr ${window.devicePixelRatio})`,
+      )
+    }
+    const paintFrame = () => {
       const dpr = window.devicePixelRatio || 1
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
@@ -562,9 +589,21 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       .force('collide', forceCollide<Node>((n) => radius(n) + 3).strength(0.8))
       // menos rozamiento: los enlaces actúan como muelles y las notas rebotan
       .velocityDecay(0.26)
+      .on('end', () => {
+        perf.lastTick = 0
+        reportPerf()
+      })
       // si casi todo ya estaba colocado, solo se ajusta un poco (sin saltos)
       .alpha(known >= nodes.length * 0.8 ? 0.08 : 1)
       .on('tick', () => {
+        const now = performance.now()
+        if (perf.lastTick) {
+          const gap = now - perf.lastTick
+          perf.frames++
+          if (gap > 50) perf.slow++
+          perf.worst = Math.max(perf.worst, gap)
+        }
+        perf.lastTick = now
         for (const n of nodes) positions.set(n.id, { x: n.x!, y: n.y! })
         // un solo dibujo por fotograma (el de una animación pendiente sobra)
         if (frame) {
@@ -573,6 +612,19 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         }
         draw()
       })
+
+    // la primera vez, los primeros pasos se calculan antes de mostrarlo: aparece
+    // casi colocado en lugar de pasar segundos moviéndose (que es cuando más se
+    // nota un equipo lento). Con «Reducir animaciones», casi entero.
+    if (known < nodes.length * 0.8) {
+      const n = nodes.length
+      const warm = n > 1500 ? 0 : reducedMotion() ? 260 : n <= 400 ? 140 : 0
+      if (warm) {
+        sim.tick(warm)
+        for (const node of nodes) positions.set(node.id, { x: node.x!, y: node.y! })
+        draw()
+      }
+    }
 
     // ── interacción ──
     const toWorld = (e: { clientX: number; clientY: number }) => {
@@ -719,6 +771,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] })
 
     return () => {
+      reportPerf()
       sim.stop()
       stopGlide()
       cancelAnimationFrame(frame)

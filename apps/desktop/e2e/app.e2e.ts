@@ -1533,3 +1533,70 @@ test('accesibilidad: «Sistema» sigue el alto contraste del sistema y «Reducir
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce')
 })
+
+test('los desplegables del menú de formato no tapan el texto elegido', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openNote(page, 'Otra nota')
+  const p = page.locator('.ProseMirror p', { hasText: 'Una frase clave' })
+  await p.click()
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll('.ProseMirror p')].find((e) => e.textContent!.startsWith('Una frase clave'))!
+    const range = document.createRange()
+    range.setStart(p.firstChild!, 4)
+    range.setEnd(p.firstChild!, 9)
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+  })
+  const menu = page.locator('.format-menu')
+  await expect(menu).toBeVisible()
+  const sel = await page.evaluate(() => {
+    const r = getSelection()!.getRangeAt(0).getBoundingClientRect()
+    return { top: r.top, bottom: r.bottom }
+  })
+  for (const [button, popup] of [
+    ['.format-color-btn', '.format-color-pop'],
+    ['.format-turn-btn', '.format-turn-pop'],
+  ]) {
+    await menu.locator(button).click()
+    const box = (await page.locator(popup).boundingBox())!
+    // del todo por encima o del todo por debajo de la selección
+    expect(box.y + box.height <= sel.top || box.y >= sel.bottom).toBe(true)
+    await menu.locator(button).click()
+  }
+})
+
+test('el título de una caja de código se puede borrar entero para escribir otro', async ({ page }) => {
+  await openNote(page, 'Código')
+  const title = page.locator('.onyx-code-title').first()
+  const auto = await title.inputValue()
+  await title.click()
+  await title.press('End')
+  for (let i = 0; i < auto.length; i++) await title.press('Backspace')
+  await expect(title).toHaveValue('')
+  await title.pressSequentially('Mi script')
+  await expect(title).toHaveValue('Mi script')
+  // vacío al salir: vuelve el nombre del lenguaje
+  await title.fill('')
+  await page.locator('.ProseMirror').first().click()
+  await expect(title).toHaveValue(auto)
+})
+
+test('si sincronizar falla, el botón explica el porqué y ofrece arreglarlo o quitar la sincronización', async ({ page }) => {
+  await page.goto('/dev/mock.html?syncfail=sync_auth')
+  const button = page.locator('.sb-bottom .sb-sync')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-label', 'Error al sincronizar')
+  // antes solo volvía a intentarlo; ahora abre un menú
+  await button.click()
+  const menu = page.locator('.sync-error-menu')
+  await expect(menu).toContainText('No se pudo sincronizar')
+  await expect(menu).toContainText('GitHub ya no acepta la sesión guardada')
+  await expect(menu.locator('.sync-error-detail')).toContainText('Invalid username or token')
+  await expect(menu.getByRole('menuitem', { name: 'Volver a conectar con GitHub' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('sync-error.png') })
+  // quitarla pide confirmar y deja de sincronizar
+  await menu.getByRole('menuitem', { name: 'Quitar la sincronización' }).click()
+  await page.locator('.confirm-dialog').getByRole('button', { name: 'Quitar la sincronización' }).click()
+  await expect(button).toHaveAttribute('aria-label', /Conectar con GitHub|Solo en este equipo/)
+  expect(await page.evaluate(() => (window as unknown as { __onyxSync: { remote: string | null } }).__onyxSync.remote)).toBeNull()
+})

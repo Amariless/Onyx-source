@@ -1967,6 +1967,21 @@ pub fn run() {
                         ctx.set_spell_checking_languages(&langs);
                         ctx.set_spell_checking_enabled(true);
                     }
+                    // si el proceso web se cae (p. ej. al actualizar el sistema con
+                    // Onyx abierto: cambian librerías que tenía cargadas), la
+                    // ventana se quedaba gris para siempre: se vuelve a cargar.
+                    // Lo escrito ya está guardado (se guarda al teclear). Con más
+                    // de 3 caídas en un minuto se deja de insistir.
+                    let crashes = std::sync::Mutex::new(Vec::<std::time::Instant>::new());
+                    wv.inner().connect_web_process_terminated(move |view, reason| {
+                        log::error!("el proceso web terminó ({reason:?}); se recarga la ventana");
+                        let mut recent = crashes.lock().unwrap_or_else(|e| e.into_inner());
+                        recent.retain(|t| t.elapsed() < std::time::Duration::from_secs(60));
+                        recent.push(std::time::Instant::now());
+                        if recent.len() <= 3 {
+                            view.reload();
+                        }
+                    });
                 });
             }
             onyx_sync::configure_process();

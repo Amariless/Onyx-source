@@ -201,6 +201,8 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
   /** Selector de lenguaje abierto, junto a este botón */
   const [picking, setPicking] = useState<DOMRect | null>(null)
   const shown = title ?? languageName(language)
+  /** Lo que hay escrito en el título mientras tiene el foco */
+  const [draft, setDraft] = useState<string | null>(null)
   const pick = (id: string | null) => {
     setPicking(null)
     rememberLanguage(id)
@@ -227,10 +229,15 @@ function PlainCodeView({ node, updateAttributes, selected, editor, getPos }: Nod
           className={`onyx-code-title ${title ? '' : 'is-default'}`}
           type="text"
           placeholder={tr('code.titlePlaceholder')}
-          value={shown}
+          value={draft ?? shown}
+          onFocus={() => setDraft(shown)}
+          onBlur={() => setDraft(null)}
           onChange={(e) => {
             const v = e.target.value
-            // escribir el nombre del lenguaje (o vaciarlo) vuelve al título automático
+            // mientras se escribe, el campo puede quedarse vacío (antes volvía
+            // a salir el nombre del lenguaje al borrar la última letra);
+            // escribir el nombre del lenguaje (o dejarlo vacío) vuelve al automático
+            setDraft(v)
             updateAttributes({ title: v && v !== languageName(language) ? v : null })
           }}
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}

@@ -2906,6 +2906,12 @@ button.settings-callout-icon:hover {
   padding: 4px;
   z-index: 70;
 }
+/* encima del menú: el texto elegido (debajo) se sigue viendo */
+.format-turn-pop.is-up,
+.format-color-pop.is-up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
 .format-turn-pop button {
   display: flex;
   align-items: center;
@@ -2929,6 +2935,8 @@ button.settings-callout-icon:hover {
   left: 50%;
   transform: translateX(-50%);
   width: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--onyx-popover);
   box-shadow: var(--onyx-popover-shadow);
   border-radius: 10px;
@@ -6296,4 +6304,47 @@ button.settings-callout-icon:hover {
 }
 .mobile-format-panel > * {
   flex: none;
+}
+
+/* ── Menú del error de sincronización (clic en «Error al sincronizar») ── */
+.sync-error-menu {
+  width: min(340px, calc(100vw - 16px));
+  padding: 10px 6px 6px;
+}
+.sync-error-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--onyx-text);
+}
+.sync-error-head .lucide {
+  color: var(--onyx-danger-strong, var(--onyx-danger));
+  flex: none;
+}
+.sync-error-why,
+.sync-error-fix {
+  margin: 6px 8px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--onyx-text);
+}
+.sync-error-why + .sync-error-fix {
+  color: var(--onyx-text-dim);
+}
+.sync-error-detail {
+  display: block;
+  margin: 8px 8px 2px;
+  padding: 6px 8px;
+  max-height: 4.6em;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--onyx-code-bg, var(--onyx-surface-2));
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--onyx-text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
 }

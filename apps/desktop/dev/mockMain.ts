@@ -316,11 +316,29 @@ const sync = {
 if (new URLSearchParams(location.search).get('autosync') === '1') {
   Object.assign(sync, { enabled: true, remote: 'https://github.com/yo/notas.git', settings: { autosync: true, interval: 10 } })
 }
+// `?vaultjson=URL`: un vault de verdad volcado a JSON ({ ruta: contenido }),
+// para medir con datos reales (solo para pruebas locales)
+const vaultJson = new URLSearchParams(location.search).get('vaultjson')
+if (vaultJson) {
+  const data = (await fetch(vaultJson).then((r) => r.json())) as Record<string, string>
+  files.clear()
+  for (const [p, content] of Object.entries(data)) files.set(p, content)
+}
+
 // `?gone=1`: proyecto sincronizado con un repositorio que se borró en GitHub
 if (new URLSearchParams(location.search).get('gone') === '1') {
   Object.assign(sync, {
     enabled: true,
     remote: 'https://github.com/demo-onyx/borrado.git',
+    account: { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null },
+  })
+}
+// `?syncfail=sync_auth` (o `sync_network`…): sincronizar falla con ese error
+const syncFail = new URLSearchParams(location.search).get('syncfail')
+if (syncFail) {
+  Object.assign(sync, {
+    enabled: true,
+    remote: 'https://github.com/demo-onyx/notas.git',
     account: { login: 'demo-onyx', name: 'Demo', email: null, avatar_url: null },
   })
 }
@@ -866,6 +884,7 @@ mockIPC(
           if (!sync.enabled) return err('sync_not_repo', 'no es un repositorio')
           // un repositorio borrado en GitHub
           if (sync.remote?.includes('borrado')) return err('sync_remote_gone', 'el repositorio remoto ya no existe')
+          if (syncFail && sync.remote) return err(syncFail, 'remote: Invalid username or token. Password authentication is not supported for Git operations.')
           if (sync.remote?.includes('conflicto')) {
             sync.merging = true
             return { outcome: 'conflicts', changed: [], conflicts: sampleConflicts(), status: syncStatus() }

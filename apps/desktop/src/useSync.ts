@@ -13,6 +13,8 @@ export interface SyncController {
   info: SyncInfo | null
   busy: boolean
   error: string | null
+  /** Código del último error (`sync_auth`, `sync_network`…) y su mensaje tal cual */
+  failure: { code: string; detail: string } | null
   /** El repositorio de GitHub ya no existe (o la cuenta ya no tiene acceso) */
   gone: boolean
   /** Conflictos esperando decisión (abre el diálogo) */
@@ -45,6 +47,18 @@ export function useSync({ active, flush, lang }: Options): SyncController {
   const [info, setInfo] = useState<SyncInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<SyncController['failure']>(null)
+  const fail = useCallback(
+    (e: unknown) => {
+      setError(errorText(lang, e))
+      const err = e as { code?: unknown; message?: unknown } | undefined
+      setFailure({
+        code: typeof err?.code === 'string' ? err.code : 'io',
+        detail: typeof err?.message === 'string' ? err.message : String(e),
+      })
+    },
+    [lang],
+  )
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null)
   const [last, setLast] = useState<SyncController['last']>(null)
   /** Remoto que GitHub dijo que ya no existe (cambiarlo o quitarlo lo olvida) */
@@ -73,6 +87,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
     setLast({ outcome: result.outcome, at: Date.now() })
     setConflicts(result.outcome === 'conflicts' ? result.conflicts : null)
     setError(null)
+    setFailure(null)
     setGoneUrl(null)
   }, [])
 
@@ -90,7 +105,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
         apply(result)
         return result
       } catch (e) {
-        setError(errorText(lang, e))
+        fail(e)
         if (isCmdError(e, 'sync_remote_gone')) setGoneUrl((await api.syncInfo().catch(() => null))?.status.remote ?? null)
         return null
       } finally {
@@ -98,7 +113,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
         setBusy(false)
       }
     },
-    [flush, apply, lang],
+    [flush, apply, fail],
   )
 
   const syncNow = useCallback(() => run(api.syncNow), [run])
@@ -108,9 +123,9 @@ export function useSync({ active, flush, lang }: Options): SyncController {
     try {
       setInfo(await api.syncAbort())
     } catch (e) {
-      setError(errorText(lang, e))
+      fail(e)
     }
-  }, [lang])
+  }, [fail])
 
   const remote = info?.status.remote ?? null
   const gone = !!goneUrl && goneUrl === remote
@@ -170,7 +185,7 @@ export function useSync({ active, flush, lang }: Options): SyncController {
   const closeConflicts = useCallback(() => setConflicts(null), [])
   // el mismo objeto mientras nada cambie (la barra lateral no se redibuja)
   return useMemo(
-    () => ({ info, busy, error: goneUrl && !gone ? null : error, gone, conflicts, last, refresh, setInfo, syncNow, resolve, abort, openConflicts, closeConflicts }),
-    [info, busy, error, gone, goneUrl, conflicts, last, refresh, syncNow, resolve, abort, openConflicts, closeConflicts],
+    () => ({ info, busy, error: goneUrl && !gone ? null : error, failure: goneUrl && !gone ? null : failure, gone, conflicts, last, refresh, setInfo, syncNow, resolve, abort, openConflicts, closeConflicts }),
+    [info, busy, error, failure, gone, goneUrl, conflicts, last, refresh, syncNow, resolve, abort, openConflicts, closeConflicts],
   )
 }

@@ -366,6 +366,11 @@ export interface FileDrop {
  * Apunta un error de la interfaz en el registro (`onyx.log`). Nunca falla: si
  * no hay backend (navegador, pruebas), no hace nada.
  */
+/** Una línea informativa en el registro de Onyx (para diagnosticar). */
+export function logInfo(message: string) {
+  invoke('client_log', { level: 'info', message }).catch(() => {})
+}
+
 export function logError(context: string, err: unknown) {
   const detail = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)
   invoke('client_log', { level: 'error', message: `${context}: ${detail}` }).catch(() => {})
