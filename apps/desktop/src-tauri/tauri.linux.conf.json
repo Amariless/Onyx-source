@@ -8,7 +8,9 @@
         "height": 880,
         "minWidth": 960,
         "minHeight": 600,
-        "center": true,
+        "create": false,
+        "visible": false,
+        "backgroundColor": "#0f0f13",
         "dragDropEnabled": true,
         "decorations": false
       }

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { LucideProvider } from 'lucide-react'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { logError } from './api'
 import { preloadIconPicker } from './icons'
 import { isMobile } from './platform'
@@ -85,12 +86,12 @@ if (!tooOld) ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 )
 
-// El editor va aparte para que la ventana aparezca antes; se trae en cuanto
-// la app queda ociosa, así abrir la primera página no espera a nadie.
-if (!tooOld) {
-  const idle = (fn: () => void) =>
-    'requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 500)
-  // y después el grafo (d3): abrirlo por primera vez ya no se traba al cargarlo
-  const graph = () => idle(() => void import('./components/GraphView').catch(() => {}))
-  idle(() => void import('./components/NoteEditor').then(graph, () => {}))
-}
+// La ventana nace oculta (se crea en lib.rs) con el fondo del tema ya puesto
+// (index.html): se muestra en cuanto React tiene la primera pantalla en
+// cola. Sin esperar a requestAnimationFrame: con la ventana oculta, WebKitGTK
+// no pinta fotogramas y la espera duraba hasta el plan B de 4 s.
+setTimeout(() => {
+  void getCurrentWindow()
+    .show()
+    .catch(() => {})
+}, 0)

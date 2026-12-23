@@ -17,6 +17,7 @@ mod media;
 mod pdf_text;
 mod plugins;
 mod sync;
+mod vault_files;
 
 use anyhow::{anyhow, Result};
 use notify_debouncer_full::{
@@ -447,6 +448,84 @@ impl AppState {
     }
 }
 
+/// Tamaño y sitio de la ventana antes de mostrarla: la primera vez, el de la
+/// configuración sin pasar del área útil de la pantalla; después, el guardado,
+/// pero encogido y recolocado si ya no cabe (otra pantalla, otra resolución).
+/// Así la barra de título nunca queda fuera de la vista, y el tamaño mínimo
+/// tampoco pasa del de la pantalla (portátiles de 1366x768 o menos).
+/// Posición y tamaño (lógicos) de la primera vez: 1440×880 o menos, sin
+/// pasar del 92 % × 90 % del área útil, y centrada en ella.
+#[cfg(desktop)]
+fn first_geometry(m: &tauri::Monitor) -> (f64, f64, f64, f64) {
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let (ax, ay) = (
+        area.position.x as f64 / scale,
+        area.position.y as f64 / scale,
+    );
+    let (aw, ah) = (
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    );
+    let (width, height) = (1440f64.min(aw * 0.92), 880f64.min(ah * 0.9));
+    (
+        ax + (aw - width) / 2.0,
+        ay + (ah - height) / 2.0,
+        width,
+        height,
+    )
+}
+
+#[cfg(desktop)]
+fn fit_window(w: &tauri::WebviewWindow, first_run: bool) {
+    let Some(m) = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let (ax, ay) = (
+        area.position.x as f64 / scale,
+        area.position.y as f64 / scale,
+    );
+    let (aw, ah) = (
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    );
+    let _ = w.set_min_size(Some(tauri::LogicalSize::new(
+        960f64.min(aw * 0.9),
+        600f64.min(ah * 0.9),
+    )));
+    let current = w.outer_size().map(|s| s.to_logical::<f64>(scale)).ok();
+    let pos = w.outer_position().map(|p| p.to_logical::<f64>(scale)).ok();
+    let (mut width, mut height) = current.map_or((1440.0, 880.0), |s| (s.width, s.height));
+    if first_run {
+        (_, _, width, height) = first_geometry(&m);
+    }
+    let fits = width <= aw && height <= ah;
+    let visible = pos.is_some_and(|p| {
+        p.x >= ax - 8.0
+            && p.y >= ay - 8.0
+            && p.x + width <= ax + aw + 8.0
+            && p.y + height <= ay + ah + 8.0
+    });
+    if first_run || !fits || !visible {
+        width = width.min(aw);
+        height = height.min(ah);
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        // centrada en el área útil (sin `center()`: sin gestor de ventanas
+        // calcula con el tamaño viejo y la deja medio fuera)
+        let _ = w.set_position(tauri::LogicalPosition::new(
+            ax + (aw - width) / 2.0,
+            ay + (ah - height) / 2.0,
+        ));
+    }
+}
+
 /// Ejecuta trabajo de disco fuera del hilo de la UI.
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
@@ -474,6 +553,10 @@ struct AppSettings {
     vault: Option<String>,
     #[serde(default)]
     recent: Vec<String>,
+    /// Carpeta donde se crean y clonan los proyectos (la elegida en la
+    /// bienvenida); sin ella, Documentos/Onyx
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vaults_dir: Option<String>,
 }
 
 fn load_app_settings(app: &AppHandle) -> AppSettings {
@@ -552,6 +635,7 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
             };
             let mut rels: Vec<String> = events
                 .iter()
+                .filter(|e| changes_content(&e.kind))
                 .flat_map(|e| e.paths.iter())
                 .filter_map(|p| session.vault.relativize(p))
                 .filter(|rel| !is_hidden_rel(rel))
@@ -605,6 +689,18 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
     })
 }
 
+/// ¿El aviso puede significar contenido nuevo? Abrir o leer un archivo no:
+/// el propio vigilante (y el índice) leen las notas, y contarlo como cambio
+/// lo hacía avisarse a sí mismo sin fin. Cerrar tras escribir sí cuenta.
+fn changes_content(kind: &notify_debouncer_full::notify::EventKind) -> bool {
+    use notify_debouncer_full::notify::event::{AccessKind, AccessMode, EventKind};
+    match kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Access(_) => false,
+        _ => true,
+    }
+}
+
 /// El índice es caché desechable: si está dañado (un corte de luz a mitad
 /// de escritura), se borra y se rehace desde las notas en vez de dejar el
 /// proyecto sin abrir.
@@ -651,13 +747,7 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
         Err(e) => log::warn!("no se pueden vigilar los cambios de fuera: {e:#}"),
     }
 
-    // el webview solo puede leer archivos de ESTE vault
-    let scope = app.asset_protocol_scope();
-    if let Some(old) = state.session.read().as_ref() {
-        let _ = scope.forbid_directory(old.vault.root(), true);
-    }
-    scope.allow_directory(session.vault.root(), true)?;
-
+    // el webview lee los archivos de este proyecto por `onyx://` (vault_files.rs)
     *state.session.write() = Some(session.clone());
     save_settings(app, root)?;
 
@@ -836,9 +926,6 @@ async fn open_vault_folder(app: AppHandle, root: String) -> CmdResult<()> {
 #[tauri::command]
 fn close_vault(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     if let Some(old) = state.session.write().take() {
-        let _ = app
-            .asset_protocol_scope()
-            .forbid_directory(old.vault.root(), true);
         // sin vigilante: el proyecto deja de recibir eventos
         old.watcher.lock().take();
     }
@@ -942,6 +1029,14 @@ pub(crate) fn free_folder(
 /// Carpeta donde se crean los proyectos nuevos si no se elige otra: en el
 /// escritorio `Documentos/Onyx`; en el móvil, el almacenamiento de la app.
 fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
+    if let Some(dir) = load_app_settings(app)
+        .vaults_dir
+        .filter(|d| !d.trim().is_empty())
+    {
+        return Ok(PathBuf::from(dir));
+    }
+    // Documentos del sistema (la carpeta real, en el idioma que tenga:
+    // «Documentos», «Documents», «Dokumente»… según xdg-user-dirs o Windows)
     #[cfg(desktop)]
     if let Ok(docs) = app.path().document_dir() {
         return Ok(docs.join("Onyx"));
@@ -956,6 +1051,20 @@ fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
 #[tauri::command]
 fn default_vaults_dir(app: AppHandle) -> CmdResult<String> {
     Ok(vaults_home(&app)?.to_string_lossy().to_string())
+}
+
+/// Cambia la carpeta de los proyectos nuevos (no mueve los que ya hay).
+#[tauri::command]
+fn set_vaults_dir(app: AppHandle, path: String) -> CmdResult<String> {
+    let dir = PathBuf::from(path.trim());
+    if !dir.is_absolute() {
+        return Err(anyhow!(VaultError::InvalidPath(path)).into());
+    }
+    fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
+    let mut settings = load_app_settings(&app);
+    settings.vaults_dir = Some(dir.to_string_lossy().to_string());
+    write_app_settings(&app, &settings)?;
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// Crea la carpeta de un proyecto nuevo (`parent/name`) y lo abre.
@@ -1894,7 +2003,7 @@ pub fn run() {
     // clase de X11.
     #[cfg(target_os = "linux")]
     gtk::glib::set_prgname(Some("com.onyx.notes"));
-    let builder = tauri::Builder::default().plugin(logs::plugin());
+    let builder = vault_files::register(tauri::Builder::default().plugin(logs::plugin()));
     // Escritorio: una sola ventana de Onyx (abrirlo otra vez trae la que hay:
     // dos procesos escribiendo el mismo proyecto acabarían pisándose), su
     // tamaño y posición se recuerdan, y se actualiza solo (en el móvil, la tienda)
@@ -1941,15 +2050,49 @@ pub fn run() {
                 .app_config_dir()
                 .map(|d| !d.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists())
                 .unwrap_or(true);
+            // la ventana se crea aquí y no desde la configuración: así nace con un
+            // tamaño que cabe en la pantalla (sin gestor de ventanas, GTK la
+            // mostraba primero con el de la configuración, medio fuera en 1366x768)
+            let conf = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or_else(|| anyhow!("falta la ventana en tauri.conf.json"))?;
+            #[allow(unused_mut)]
+            let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+            // se enseña cuando la página ya cargó (con el fondo del tema), o
+            // antes si la interfaz lo pide; nunca el recuadro blanco
             #[cfg(desktop)]
-            if let Some(w) = app.get_webview_window("main").filter(|_| first_run) {
-                if let Ok(Some(m)) = w.current_monitor() {
-                    let screen = m.size().to_logical::<f64>(m.scale_factor());
-                    let width = 1440f64.min(screen.width * 0.92);
-                    let height = 880f64.min(screen.height * 0.9);
-                    let _ = w.set_size(tauri::LogicalSize::new(width, height));
-                    let _ = w.center();
+            {
+                window = window.on_page_load(|w, load| {
+                    if load.event() == tauri::webview::PageLoadEvent::Finished {
+                        let _ = w.show();
+                    }
+                });
+            }
+            #[cfg(desktop)]
+            if first_run {
+                if let Some(m) = app.primary_monitor().ok().flatten() {
+                    let (x, y, width, height) = first_geometry(&m);
+                    window = window.inner_size(width, height).position(x, y);
                 }
+            }
+            let main_window = window.build()?;
+            #[cfg(mobile)]
+            drop(main_window);
+            #[cfg(desktop)]
+            {
+                let w = main_window;
+                fit_window(&w, first_run);
+                // la ventana nace oculta y la muestra la interfaz cuando ya pintó
+                // (sin el destello blanco); por si la interfaz no llega a hacerlo
+                let w = w.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(4));
+                    let _ = w.show();
+                });
             }
             // la rueda del ratón desplaza la página con suavidad (no a saltos) y
             // el corrector ortográfico funciona (WebKitGTK lo trae apagado):
@@ -1972,16 +2115,34 @@ pub fn run() {
                     // ventana se quedaba gris para siempre: se vuelve a cargar.
                     // Lo escrito ya está guardado (se guarda al teclear). Con más
                     // de 3 caídas en un minuto se deja de insistir.
+                    // pellizcar el touchpad ampliaba la ventana entera (zoom de
+                    // página de WebKitGTK, sin botón para volver y con los menús
+                    // descolocados): se ignora. El zoom de la app va con Ctrl+rueda
+                    // o Ctrl + / −, y el grafo, el PDF y el tablero tienen el suyo.
+                    {
+                        // la señal «event» llega antes que los gestos del widget
+                        use gtk::prelude::WidgetExt;
+                        wv.inner().connect_event(|_, ev| {
+                            if ev.event_type() == gtk::gdk::EventType::TouchpadPinch {
+                                gtk::glib::Propagation::Stop
+                            } else {
+                                gtk::glib::Propagation::Proceed
+                            }
+                        });
+                    }
                     let crashes = std::sync::Mutex::new(Vec::<std::time::Instant>::new());
-                    wv.inner().connect_web_process_terminated(move |view, reason| {
-                        log::error!("el proceso web terminó ({reason:?}); se recarga la ventana");
-                        let mut recent = crashes.lock().unwrap_or_else(|e| e.into_inner());
-                        recent.retain(|t| t.elapsed() < std::time::Duration::from_secs(60));
-                        recent.push(std::time::Instant::now());
-                        if recent.len() <= 3 {
-                            view.reload();
-                        }
-                    });
+                    wv.inner()
+                        .connect_web_process_terminated(move |view, reason| {
+                            log::error!(
+                                "el proceso web terminó ({reason:?}); se recarga la ventana"
+                            );
+                            let mut recent = crashes.lock().unwrap_or_else(|e| e.into_inner());
+                            recent.retain(|t| t.elapsed() < std::time::Duration::from_secs(60));
+                            recent.push(std::time::Instant::now());
+                            if recent.len() <= 3 {
+                                view.reload();
+                            }
+                        });
                 });
             }
             onyx_sync::configure_process();
@@ -2009,6 +2170,7 @@ pub fn run() {
             delete_vault,
             close_vault,
             default_vaults_dir,
+            set_vaults_dir,
             create_vault,
             rename_vault,
             index_status,
@@ -2100,6 +2262,38 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+
+    /// Leer las notas no es cambiarlas: el vigilante las relee al recibir un
+    /// aviso, y si esa lectura contara como cambio se avisaba a sí mismo sin
+    /// fin (CPU al 100 % en reposo, más con miles de notas).
+    #[test]
+    fn leer_una_nota_no_cuenta_como_cambio() {
+        use notify_debouncer_full::notify::RecursiveMode;
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("Nota.md");
+        fs::write(&note, "# hola").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut d = new_debouncer(Duration::from_millis(50), None, move |r| {
+            let _ = tx.send(r);
+        })
+        .unwrap();
+        d.watch(dir.path(), RecursiveMode::Recursive).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let relevant =
+            |rx: &std::sync::mpsc::Receiver<notify_debouncer_full::DebounceEventResult>| {
+                let mut n = 0;
+                while let Ok(Ok(events)) = rx.recv_timeout(Duration::from_millis(400)) {
+                    n += events.iter().filter(|e| changes_content(&e.kind)).count();
+                }
+                n
+            };
+        for _ in 0..3 {
+            let _ = fs::read(&note).unwrap();
+        }
+        assert_eq!(relevant(&rx), 0, "leer no debe avisar de cambios");
+        fs::write(&note, "# adiós").unwrap();
+        assert!(relevant(&rx) > 0, "escribir sí");
+    }
     use super::*;
 
     #[test]

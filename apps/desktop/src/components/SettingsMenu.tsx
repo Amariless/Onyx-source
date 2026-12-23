@@ -28,7 +28,7 @@ import { setAiEnabled, useAiEnabled } from '../ai'
 import { IconPicker } from './IconPicker'
 import { JournalSettings, type JournalSave } from './JournalSettings'
 import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
-import type { I18nKey, Lang } from '@onyx/i18n'
+import { langNames, langs, type I18nKey, type Lang } from '@onyx/i18n'
 import { ACCENTS, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
@@ -303,12 +303,11 @@ export function SettingsMenu(props: Props) {
           <>
             <Row label={tr('settings.language')}>
               <div className="seg seg-inline">
-                <button type="button" className={lang === 'es' ? 'is-active' : ''} onClick={() => onLang('es')}>
-                  Español
-                </button>
-                <button type="button" className={lang === 'en' ? 'is-active' : ''} onClick={() => onLang('en')}>
-                  English
-                </button>
+                {langs.map((l) => (
+                  <button key={l} type="button" className={lang === l ? 'is-active' : ''} onClick={() => onLang(l)}>
+                    {langNames[l]}
+                  </button>
+                ))}
               </div>
             </Row>
             <StartupRow tr={tr} />

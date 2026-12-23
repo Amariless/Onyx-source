@@ -228,7 +228,8 @@ function CloneSource({ url, onUrl, lang, tr }: { url: string; onUrl: (url: strin
       ) : null}
       <div className="field">
         <span className="field-label">{tr(gh?.account ? 'welcome.cloneOther' : 'project.repoUrl')}</span>
-        <input aria-label={tr('project.repoUrl')} value={url} placeholder="https://github.com/usuario/notas.git" onChange={(e) => onUrl(e.target.value)} spellCheck={false} />
+        <input aria-label={tr('project.repoUrl')} value={url} placeholder="https://github.com/usuario/notas" onChange={(e) => onUrl(e.target.value)} spellCheck={false} />
+        {gh?.account ? null : <span className="field-hint">{tr('welcome.clonePublic')}</span>}
       </div>
       {msg ? <p className="error-text">{msg}</p> : null}
     </>

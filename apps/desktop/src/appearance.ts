@@ -111,8 +111,33 @@ export const SYSTEM_THEME = 'system'
 export const DEFAULT_APPEARANCE: Appearance = { theme: SYSTEM_THEME, accent: null, fontSize: 16, editorFont: 'sans', width: 'normal', reduceMotion: false }
 
 const KEY = 'onyx.appearance'
+const LITE_KEY = 'onyx.liteChecked'
+
+/**
+ * Equipo modesto (2 núcleos o menos, como un portátil de gama baja): ahí las
+ * transiciones y el desenfoque se dibujan por CPU y se notan.
+ */
+export const modestMachine = (): boolean => (navigator.hardwareConcurrency || 4) <= 2
+
+/**
+ * Modo ligero automático, una sola vez por equipo: en uno modesto se activa
+ * «Reducir animaciones» (se ve en Ajustes y se puede quitar).
+ */
+function withLiteDefault(a: Appearance): Appearance {
+  if (localStorage.getItem(LITE_KEY)) return a
+  localStorage.setItem(LITE_KEY, '1')
+  return modestMachine() ? { ...a, reduceMotion: true } : a
+}
 
 export function loadAppearance(): Appearance {
+  try {
+    return withLiteDefault(storedAppearance())
+  } catch {
+    return DEFAULT_APPEARANCE
+  }
+}
+
+function storedAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) return { ...DEFAULT_APPEARANCE, ...(JSON.parse(raw) as Partial<Appearance>) }

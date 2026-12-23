@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Onyx</title>
+    <!-- fondo desde el primer cuadro (antes del CSS de la app): sin destello blanco -->
+    <style>
+      html, body { background: #0f0f13; }
+      @media (prefers-color-scheme: light) { html, body { background: #fafaf9; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>

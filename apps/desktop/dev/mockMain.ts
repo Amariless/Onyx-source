@@ -379,7 +379,9 @@ const sampleConflicts = () => [
 ;(window as unknown as { __onyxSync: typeof sync }).__onyxSync = sync
 
 // proyecto abierto (null = pantalla de proyectos)
-const vaultOpen: { root: string | null } = { root: new URLSearchParams(location.search).get('welcome') === '1' ? null : '/vault-simulado' }
+const firstRunMock = new URLSearchParams(location.search).get('firstrun') === '1'
+const vaultsDir = { value: '/home/demo/Documentos/Onyx' }
+const vaultOpen: { root: string | null } = { root: new URLSearchParams(location.search).get('welcome') === '1' || firstRunMock ? null : '/vault-simulado' }
 if (new URLSearchParams(location.search).get('journal') === '1') files.set('_onyx/config.json', JSON.stringify({ journal: { enabled: true } }))
 if (new URLSearchParams(location.search).get('project')) files.set('_onyx/config.json', JSON.stringify({ project: { name: new URLSearchParams(location.search).get('project') } }))
 /** Orden de la lista de proyectos (vacío = el de siempre) */
@@ -460,13 +462,16 @@ const toChannel = (id: number, index: number, message: unknown) =>
 mockWindows('main')
 mockConvertFileSrc('linux')
 {
-  // los archivos de dev/fixtures se sirven de verdad (Vite); el resto, como asset://
+  // los archivos de dev/fixtures se sirven de verdad (Vite); el resto, como onyx://
   const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string, proto?: string) => string } }).__TAURI_INTERNALS__
   const asset = internals.convertFileSrc
   const FIXTURES = ['doc.pdf', 'foto.png', 'tono.mp3']
   internals.convertFileSrc = (p, proto) => {
     const name = p.split('/').pop() ?? ''
-    return /\/Medios\//.test(p) && FIXTURES.includes(name) ? `/dev/fixtures/${name}` : asset(p, proto)
+    if (/(^|\/)Medios\//.test(p) && FIXTURES.includes(name)) return `/dev/fixtures/${name}`
+    // el resto de imágenes del proyecto simulado: una de muestra (no hay archivos de verdad)
+    if (proto === 'onyx' && /\.(png|jpe?g|gif|webp)$/i.test(name)) return '/dev/fixtures/foto.png'
+    return asset(p, proto)
   }
 }
 const newer = new URLSearchParams(location.search).get('update')
@@ -500,6 +505,8 @@ mockIPC(
             { root: '/home/demo/Documentos/Onyx/Trabajo', name: 'Trabajo', exists: true, icon: null, icon_color: null, description: 'Notas del trabajo' },
             { root: '/home/demo/Notas viejas', name: 'Notas viejas', exists: false, icon: null, icon_color: null, description: null },
           ]
+          // `?firstrun=1`: equipo recién estrenado, sin proyectos (bienvenida de primer uso)
+          if (firstRunMock) return []
           return vaultOrder.length ? vaultOrder.map((r) => all.find((v) => v.root === r)!).filter(Boolean) : all
         }
         case 'reorder_vaults':
@@ -517,7 +524,11 @@ mockIPC(
         case 'forget_vault':
           return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true, icon: null, icon_color: null }]
         case 'default_vaults_dir':
-          return '/home/demo/Documentos/Onyx'
+          return vaultsDir.value
+        case 'set_vaults_dir':
+          vaultsDir.value = String(a.path)
+          ;(window as unknown as { __onyxVaultsDir: string }).__onyxVaultsDir = vaultsDir.value
+          return vaultsDir.value
         case 'index_status':
           return true
         case 'page_icons':

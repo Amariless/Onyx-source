@@ -9,7 +9,7 @@ export function firstStepsNote(lang: Lang, mobile: boolean): { title: string; bo
   if (lang === 'en') {
     return {
       title: 'Getting started',
-      body: `Welcome to Onyx! Your pages are plain Markdown files in a folder of your own — they work with Obsidian and any other editor.
+      body: `Welcome to Onyx! Your pages are plain Markdown files in a folder of your own. They also open in Obsidian or any other editor.
 
 > [!tip] Tick them off as you go
 > This page is a normal page: delete it whenever you like.
@@ -20,7 +20,7 @@ export function firstStepsNote(lang: Lang, mobile: boolean): { title: string; bo
 - [ ] Select text to format it, add a link or a colour
 
 ## Connecting ideas
-- [ ] Type **[[** to link another page — if it doesn't exist yet, it's created
+- [ ] Type **[[** to link another page. If it doesn't exist yet, it's created
 - [ ] Open the links panel to see which pages mention this one
 - [ ] Pages can have subpages: ${mobile ? 'long-press a page in the sidebar → **Move to…**' : 'drag one onto another in the sidebar, or use **Move to…**'}
 
@@ -37,7 +37,7 @@ ${mobile ? '' : '- [ ] Press **Ctrl+P** for every command, and **Ctrl+F** to sea
   }
   return {
     title: 'Primeros pasos',
-    body: `¡Bienvenido a Onyx! Tus páginas son archivos Markdown normales en una carpeta tuya: funcionan con Obsidian y con cualquier otro editor.
+    body: `¡Te damos la bienvenida a Onyx! Tus páginas son archivos Markdown normales en una carpeta tuya: funcionan con Obsidian y con cualquier otro editor.
 
 > [!tip] Márcalas según las pruebes
 > Esta es una página como cualquier otra: bórrala cuando quieras.

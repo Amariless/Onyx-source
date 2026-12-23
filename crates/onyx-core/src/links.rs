@@ -286,7 +286,10 @@ impl<'a> WikiIndex<'a> {
             std::collections::HashMap::with_capacity(files.len());
         for f in files {
             by_path.entry(f.to_lowercase()).or_insert(f);
-            by_name.entry(base_name(f).to_lowercase()).or_default().push(f);
+            by_name
+                .entry(base_name(f).to_lowercase())
+                .or_default()
+                .push(f);
         }
         Self { by_path, by_name }
     }
@@ -338,7 +341,10 @@ impl<'a> WikiIndex<'a> {
         if wanted.contains('/') {
             // ruta parcial: coincide por sufijo de carpeta
             let suffix = format!("/{lower}");
-            return shortest(same_name.filter(|f| f.to_lowercase().ends_with(&suffix)), from);
+            return shortest(
+                same_name.filter(|f| f.to_lowercase().ends_with(&suffix)),
+                from,
+            );
         }
         shortest(same_name, from)
     }

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
-import { Crop as CropIcon, ExternalLink, File, FileArchive, FileSpreadsheet, FileText, Presentation, RotateCcw, Type } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { Crop as CropIcon, ExternalLink, File, FileArchive, FileWarning, FileSpreadsheet, FileText, Presentation, RotateCcw, Type } from 'lucide-react'
 import type { I18nKey } from '@onyx/i18n'
-import { api } from '../api'
+import { api, fileProblem } from '../api'
 import { clampCrop, snapWidth, type Crop, type MediaSize } from '../media'
 import { wideMax } from '../pageLayout'
 import { AudioPlayer, usePlayableUrl } from './AudioPlayer'
@@ -53,6 +53,12 @@ export function MediaBlock(props: Props): JSX.Element {
   const [cropping, setCropping] = useState(false)
   const [captionOpen, setCaptionOpen] = useState(false)
   const captionRef = useRef<HTMLInputElement>(null)
+  /** Por qué no carga el archivo (se pregunta al backend solo si falla) */
+  const [problem, setProblem] = useState<'missing' | 'outside' | 'unreadable' | null>(null)
+  useEffect(() => setProblem(null), [url])
+  const fail = useCallback(() => {
+    void fileProblem(url).then(setProblem)
+  }, [url])
 
   // el menú del bloque pide leyenda, recorte o tamaño original
   useEffect(() => {
@@ -134,7 +140,19 @@ export function MediaBlock(props: Props): JSX.Element {
   }
 
   let body: JSX.Element
-  switch (kind) {
+  switch (problem ? 'problem' : kind) {
+    case 'problem':
+      // el archivo no carga: se dice por qué (antes, un icono roto o «403»)
+      body = (
+        <span className="media-problem" contentEditable={false} role="status">
+          <FileWarning size={18} />
+          <span>
+            <strong>{name}</strong>
+            {tr(`file.${problem}` as I18nKey)}
+          </span>
+        </span>
+      )
+      break
     case 'image':
       body = cropping ? (
         <CropEditor
@@ -151,21 +169,21 @@ export function MediaBlock(props: Props): JSX.Element {
           }}
         />
       ) : (
-        <CroppedImage url={url} name={name} crop={crop} natural={natural} onNatural={setNatural} />
+        <CroppedImage url={url} name={name} crop={crop} natural={natural} onNatural={setNatural} onFail={fail} />
       )
       break
     case 'pdf':
       body = (
         <span className="embed-pdf" contentEditable={false}>
-          <PdfView url={url} compact height={shown.height} active={selected} onOpen={props.onOpen} tr={tr} />
+          <PdfView url={url} compact height={shown.height} active={selected} onOpen={props.onOpen} onError={fail} tr={tr} />
         </span>
       )
       break
     case 'video':
-      body = <VideoBox url={url} />
+      body = <VideoBox url={url} onFail={fail} />
       break
     case 'audio':
-      body = <AudioPlayer url={url} name={name} />
+      body = <AudioPlayer url={url} name={name} onFail={fail} />
       break
     default:
       body = <FileCard name={name} vaultPath={vaultPath} tr={tr} />
@@ -246,12 +264,26 @@ type Natural = { w: number; h: number }
  * desplazada dentro. Sin ancho guardado, el marco mide lo que el trozo en la
  * imagen original (sin pasar de la página).
  */
-function CroppedImage({ url, name, crop, natural, onNatural }: { url: string; name: string; crop: Crop | null; natural: Natural | null; onNatural: (n: Natural) => void }) {
+function CroppedImage({
+  url,
+  name,
+  crop,
+  natural,
+  onNatural,
+  onFail,
+}: {
+  url: string
+  name: string
+  crop: Crop | null
+  natural: Natural | null
+  onNatural: (n: Natural) => void
+  onFail: () => void
+}) {
   const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget
     if (img.naturalWidth) onNatural({ w: img.naturalWidth, h: img.naturalHeight })
   }
-  if (!crop) return <img src={url} alt={name} draggable={false} onLoad={onLoad} />
+  if (!crop) return <img src={url} alt={name} draggable={false} onLoad={onLoad} onError={onFail} />
   const ratio = natural ? natural.w / natural.h : null
   return (
     <span
@@ -263,6 +295,7 @@ function CroppedImage({ url, name, crop, natural, onNatural }: { url: string; na
         alt={name}
         draggable={false}
         onLoad={onLoad}
+        onError={onFail}
         style={{ width: `${100 / crop.w}%`, left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` }}
       />
     </span>
@@ -390,8 +423,11 @@ function CropEditor({
   )
 }
 
-function VideoBox({ url }: { url: string }) {
+function VideoBox({ url, onFail }: { url: string; onFail: () => void }) {
   const src = usePlayableUrl(url)
+  useEffect(() => {
+    if (src === '') onFail()
+  }, [src, onFail])
   return <span className="embed-card embed-video">{src ? <video controls src={src} preload="metadata" /> : null}</span>
 }
 

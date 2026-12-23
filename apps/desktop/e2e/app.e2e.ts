@@ -77,7 +77,7 @@ test('tablero kanban', async ({ page }) => {
 test('sincronización: conectar con GitHub sin tokens y resolver conflictos', async ({ page }) => {
   await page.goto('/dev/mock.html')
   await page.locator('.sb-bottom .sb-sync').click()
-  await page.getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
+  await page.getByRole('button', { name: 'Conectar con GitHub' }).click()
   await expect(page.getByText('ABCD-1234')).toBeVisible()
   // el código va al portapapeles y se ve que se copió
   await expect(page.getByRole('button', { name: '¡Copiado!' })).toBeVisible()
@@ -114,6 +114,8 @@ test('sincronización: conectar con GitHub sin tokens y resolver conflictos', as
 test('sincronización con token: crear el repositorio da aviso y deja la automática', async ({ page }) => {
   await page.goto('/dev/mock.html?device=0')
   await page.locator('.sb-bottom .sb-sync').click()
+  // sin inicio de sesión por código, el token está en «Avanzado»
+  await page.getByText('Avanzado: conectar con un token').click()
   await page.getByPlaceholder('ghp_… / github_pat_…').fill('ghp_prueba_local')
   await page.getByRole('button', { name: 'Conectar', exact: true }).click()
   await expect(page.getByText('Conectado como')).toBeVisible()
@@ -129,14 +131,14 @@ test('ajustes de sincronización: conectar, crear el repositorio y cerrar sesió
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
   const settings = page.locator('.settings-body')
   await page.locator('.settings-nav').getByRole('button', { name: 'Sincronización' }).click()
-  await settings.getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
+  await settings.getByRole('button', { name: 'Conectar con GitHub' }).click()
   await expect(settings.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible({ timeout: 8000 })
   await settings.getByRole('button', { name: 'Crear repositorio privado' }).click()
   await expect(settings.getByRole('status')).toHaveText(/Sincronizado con GitHub/)
   await expect(settings.getByText('demo-onyx/vault-simulado', { exact: true })).toBeVisible()
   await expect(settings.getByRole('checkbox', { name: /Automático/ })).toBeChecked()
   await settings.getByRole('button', { name: 'Cerrar sesión' }).click()
-  await expect(settings.getByRole('button', { name: 'Iniciar sesión con GitHub' })).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Conectar con GitHub' })).toBeVisible()
   // el asistente no se abrió: todo pasó en ajustes
   await expect(page.locator('.sync-panel')).toHaveCount(0)
 })
@@ -169,13 +171,13 @@ test('inicio: ajustes con la cuenta de GitHub y clonar eligiendo uno de tus repo
   // sin proyecto: solo los ajustes de la app
   await expect(page.locator('.settings-nav').getByRole('button', { name: 'Plantillas' })).toHaveCount(0)
   await page.locator('.settings-nav').getByRole('button', { name: 'Sincronización' }).click()
-  await page.locator('.settings-body').getByRole('button', { name: 'Iniciar sesión con GitHub' }).click()
+  await page.locator('.settings-body').getByRole('button', { name: 'Conectar con GitHub' }).click()
   await expect(page.locator('.settings-body').getByText('Conectado como demo-onyx')).toBeVisible({ timeout: 8000 })
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Clonar desde GitHub/ }).click()
+  await page.getByRole('button', { name: /Traer un proyecto de GitHub/ }).click()
   await page.getByRole('option', { name: /demo-onyx\/notas/ }).click()
-  await expect(page.getByLabel('Dirección del repositorio')).toHaveValue('https://github.com/demo-onyx/notas.git')
-  await page.getByRole('button', { name: 'Clonar y abrir' }).click()
+  await expect(page.getByLabel('Dirección del proyecto en GitHub')).toHaveValue('https://github.com/demo-onyx/notas.git')
+  await page.getByRole('button', { name: 'Traer y abrir' }).click()
   await expect(page.locator('.launcher')).toHaveCount(0)
 })
 
@@ -1599,4 +1601,28 @@ test('si sincronizar falla, el botón explica el porqué y ofrece arreglarlo o q
   await page.locator('.confirm-dialog').getByRole('button', { name: 'Quitar la sincronización' }).click()
   await expect(button).toHaveAttribute('aria-label', /Conectar con GitHub|Solo en este equipo/)
   expect(await page.evaluate(() => (window as unknown as { __onyxSync: { remote: string | null } }).__onyxSync.remote)).toBeNull()
+})
+
+test('primer uso: idioma, aspecto y carpeta en una pantalla; se puede saltar y no vuelve', async ({ page }) => {
+  await page.goto('/dev/mock.html?firstrun=1')
+  await expect(page.getByRole('heading', { name: 'Te damos la bienvenida a Onyx' })).toBeVisible()
+  // el idioma cambia al momento
+  await page.getByRole('button', { name: 'English' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome to Onyx' })).toBeVisible()
+  await page.getByRole('button', { name: 'Light' }).click()
+  await expect(page.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.field-path')).toContainText('/home/demo/Documentos/Onyx')
+  await expect(page.getByRole('button', { name: 'Connect to GitHub' })).toBeVisible()
+  await page.getByRole('button', { name: 'Get started' }).click()
+  // después, la pantalla de proyectos (vacía) y la bienvenida ya no vuelve
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.getItem('onyx.firstRun'), localStorage.getItem('onyx.lang')])).toEqual(['1', 'en'])
+  await page.reload()
+  await expect(page.getByText('No projects yet')).toBeVisible()
+
+  // «Saltar» también la cierra para siempre
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await page.getByRole('button', { name: 'Saltar' }).click()
+  await expect(page.getByText('Aún no tienes proyectos')).toBeVisible()
 })

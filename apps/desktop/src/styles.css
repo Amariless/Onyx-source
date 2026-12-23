@@ -3990,7 +3990,7 @@ body[data-kanban-drag] {
   border-color: var(--onyx-green);
   color: var(--onyx-green);
 }
-/* «Iniciar sesión con GitHub», con los colores de GitHub */
+/* «Conectar con GitHub», con los colores de GitHub */
 .github-btn {
   display: inline-flex;
   align-items: center;
@@ -4694,4 +4694,29 @@ body[data-kanban-drag] {
   opacity: 0.4;
   cursor: default;
   background: none;
+}
+
+/* archivo del proyecto que no carga: se dice por qué */
+.media-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--onyx-radius);
+  border: 1px dashed var(--onyx-border);
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text-dim);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.media-problem .lucide {
+  flex: none;
+  margin-top: 1px;
+  color: var(--onyx-text-dim);
+}
+.media-problem strong {
+  display: block;
+  color: var(--onyx-text);
+  font-weight: 550;
+  word-break: break-word;
 }

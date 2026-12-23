@@ -108,7 +108,7 @@ export function ProjectSwitcher({
                   className="project-item"
                   disabled={!v.exists}
                   onClick={run(() => !isCurrent && actions.onSwitch(v.root))}
-                  title={v.exists ? v.root : `${v.root} — ${tr('project.missing')}`}
+                  title={v.exists ? v.root : `${v.root} (${tr('project.missing')})`}
                 >
                   <ProjectTile name={v.name} size={20} icon={v.icon ? { icon: v.icon, color: v.icon_color } : null} />
                   <span className="project-item-texts">

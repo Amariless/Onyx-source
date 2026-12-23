@@ -17,18 +17,16 @@
         "height": 880,
         "minWidth": 960,
         "minHeight": 600,
-        "center": true,
+        "create": false,
+        "visible": false,
+        "backgroundColor": "#0f0f13",
         "dragDropEnabled": false,
         "decorations": false
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https:; media-src 'self' asset: http://asset.localhost blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost; worker-src 'self' blob:; object-src 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; base-uri 'none'; form-action 'none'",
-      "devCsp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https:; media-src 'self' asset: http://asset.localhost blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost ws://localhost:5173 http://localhost:5173; worker-src 'self' blob:; object-src 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; base-uri 'none'; form-action 'none'",
-      "assetProtocol": {
-        "enable": true,
-        "scope": []
-      }
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' onyx: http://onyx.localhost data: blob: https:; media-src 'self' onyx: http://onyx.localhost blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost onyx: http://onyx.localhost; worker-src 'self' blob:; object-src 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' onyx: http://onyx.localhost data: blob: https:; media-src 'self' onyx: http://onyx.localhost blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost onyx: http://onyx.localhost ws://localhost:5173 http://localhost:5173; worker-src 'self' blob:; object-src 'none'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -41,8 +39,8 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "Notas local-first: bloques tipo Notion, vault Markdown tipo Obsidian",
-    "longDescription": "Onyx combina un editor de bloques WYSIWYG con un vault de notas Markdown en texto plano: tus notas siempre son tuyas.",
+    "shortDescription": "Notas y páginas en archivos Markdown, siempre tuyas",
+    "longDescription": "Onyx es un editor de páginas por bloques que guarda todo en archivos Markdown normales, en una carpeta tuya. Funciona sin conexión y se puede sincronizar con GitHub.",
     "publisher": "Onyx",
     "category": "Productivity",
     "copyright": "© 2026 Onyx",
@@ -52,10 +50,18 @@
         "depends": [
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0"
+        ],
+        "recommends": [
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-libav"
         ]
       },
       "rpm": {
-        "desktopTemplate": "onyx.desktop"
+        "desktopTemplate": "onyx.desktop",
+        "recommends": [
+          "gstreamer1-plugins-good",
+          "gstreamer1-libav"
+        ]
       },
       "appimage": {
         "bundleMediaFramework": true

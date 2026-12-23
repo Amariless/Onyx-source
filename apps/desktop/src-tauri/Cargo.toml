@@ -25,7 +25,10 @@ ureq = { version = "2", features = ["json"] }
 chrono = { workspace = true }
 blake3 = { workspace = true }
 ts-rs = { workspace = true }
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = [] }
+http-range = "0.1"
+percent-encoding = "2"
+tauri-utils = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-log = "2"

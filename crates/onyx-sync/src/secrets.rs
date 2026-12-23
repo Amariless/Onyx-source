@@ -70,7 +70,12 @@ impl Secrets {
 
     /// Guarda el token. Devuelve `true` si fue al llavero del sistema.
     pub fn set(&self, token: &str) -> Result<bool> {
-        if self.entry().is_some_and(|e| e.set_password(token).is_ok()) {
+        // algunos llaveros (p. ej. bloqueados o sin colección por defecto)
+        // aceptan guardar y luego no devuelven nada: se comprueba leyéndolo;
+        // si no vuelve, va al archivo y la sesión no se pierde al reiniciar
+        if self.entry().is_some_and(|e| {
+            e.set_password(token).is_ok() && e.get_password().ok().as_deref() == Some(token)
+        }) {
             let _ = std::fs::remove_file(&self.fallback);
             return Ok(true);
         }

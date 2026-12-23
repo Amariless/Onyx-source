@@ -93,9 +93,37 @@ export function setVaultRoot(root: string) {
   vaultRoot = root.replaceAll('\\', '/').replace(/\/$/, '')
 }
 
-/** URL visible por el webview para un archivo del vault (ruta relativa al vault). */
+/** Marca del proyecto abierto en las URL: la caché del webview no confunde
+ * `foto.png` de un proyecto con la de otro. */
+const vaultTag = () => {
+  let h = 0
+  for (const c of vaultRoot) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0
+  return (h >>> 0).toString(36)
+}
+
+/**
+ * URL visible por el webview para un archivo del vault (ruta relativa al
+ * vault). La sirve el protocolo `onyx://` del backend, que solo entrega
+ * archivos del proyecto abierto (vault_files.rs).
+ */
 export function vaultFileUrl(rel: string): string {
-  return convertFileSrc(`${vaultRoot}/${rel}`)
+  return `${convertFileSrc(rel.replace(/^\/+/, ''), 'onyx')}?p=${vaultTag()}`
+}
+
+/** URL servida por `onyx://` (un archivo del proyecto). */
+export const isVaultFileUrl = (url: string) => /^(onyx:|https?:\/\/onyx\.localhost)/i.test(url)
+
+/** Por qué no carga un archivo del proyecto, para decirlo con palabras (no «403»). */
+export async function fileProblem(url: string): Promise<'missing' | 'outside' | 'unreadable'> {
+  if (!isVaultFileUrl(url)) return 'unreadable'
+  try {
+    const r = await fetch(url, { method: 'HEAD' })
+    if (r.status === 404) return 'missing'
+    if (r.status === 403) return 'outside'
+  } catch {
+    /* sin respuesta */
+  }
+  return 'unreadable'
 }
 
 /**
@@ -104,7 +132,7 @@ export function vaultFileUrl(rel: string): string {
  * la raíz (`_onyx/…`), desde la raíz del vault.
  */
 export function assetUrl(src: string, notePath: string, files?: ReadonlySet<string>): string {
-  if (/^(https?:|data:|blob:|asset:)/.test(src)) return src
+  if (/^(https?:|data:|blob:|onyx:)/.test(src)) return src
   const rel = resolveFrom(notePath, src)
   if (rel === null) return src
   if (files && !files.has(rel)) {
@@ -144,6 +172,8 @@ export const api = {
   /** Cierra el proyecto abierto (vuelve a la lista de proyectos) */
   closeVault: () => invoke<void>('close_vault'),
   defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
+  /** Carpeta donde se crean y clonan los proyectos */
+  setVaultsDir: (path: string) => invoke<string>('set_vaults_dir', { path }),
   /** Proyecto nuevo en `parent/name` ('' = la carpeta de proyectos por defecto) */
   createVault: (parent: string, name: string) => invoke<VaultInfo>('create_vault', { parent, name }),
   /** Cambia el nombre de la carpeta del proyecto (lo cierra y lo vuelve a abrir si es el abierto) */

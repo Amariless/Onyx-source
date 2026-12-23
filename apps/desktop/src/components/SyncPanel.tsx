@@ -390,7 +390,15 @@ export function GithubLogin({
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  if (!deviceFlow) return <TokenLogin onConnected={onConnected} lang={lang} tr={tr} />
+  // sin inicio de sesión por código (compilación sin app de GitHub): el token,
+  // escondido en «Avanzado» (pedir un token asusta a quien no programa)
+  if (!deviceFlow)
+    return (
+      <details className="sync-advanced">
+        <summary>{tr('sync.tokenAdvanced')}</summary>
+        <TokenLogin onConnected={onConnected} lang={lang} tr={tr} />
+      </details>
+    )
 
   const copy = async (c: DeviceCode) => {
     const ok = await copyText(c.user_code)

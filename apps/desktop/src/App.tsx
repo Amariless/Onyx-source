@@ -28,7 +28,7 @@ import {
   Trash2,
   Waypoints,
 } from 'lucide-react'
-import { detectLang, t, type I18nKey, type Lang } from '@onyx/i18n'
+import { detectLang, langs, t, type I18nKey, type Lang } from '@onyx/i18n'
 import {
   addDays,
   buildPageTree,
@@ -93,6 +93,7 @@ import { useOutsideClose } from './components/popover'
 import { useZoom } from './zoom'
 import { isMobile } from './platform'
 import { Welcome } from './components/Welcome'
+import { FirstRun, firstRunPending } from './components/FirstRun'
 import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemContrast, systemLight, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
@@ -164,7 +165,7 @@ function writeJson(key: string, value: unknown) {
 const projectName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? 'Onyx'
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('onyx.lang') as Lang) || detectLang())
+  const [lang, setLang] = useState<Lang>(() => langs.find((l) => l === localStorage.getItem('onyx.lang')) ?? detectLang())
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
   /** Claro/oscuro rápido (paleta de comandos): el tema Onyx de ese esquema. */
   const setTheme = useCallback(
@@ -180,6 +181,8 @@ export function App() {
   // undefined = cargando, null = sin vault configurado
   const [vault, setVault] = useState<VaultInfo | null | undefined>(undefined)
   const [projects, setProjects] = useState<VaultEntry[]>([])
+  /** Bienvenida de primer uso; null hasta saber si hay proyectos */
+  const [firstRun, setFirstRun] = useState<boolean | null>(null)
   const [notes, setNotes] = useState<NoteSummary[]>([])
   const [files, setFiles] = useState<string[]>([])
   const filesRef = useRef(files)
@@ -314,9 +317,12 @@ export function App() {
 
   const refreshProjects = useCallback(async () => {
     try {
-      setProjects(await api.listVaults())
+      const list = await api.listVaults()
+      setProjects(list)
+      setFirstRun((f) => f ?? firstRunPending(list.length))
     } catch {
       setProjects([])
+      setFirstRun((f) => f ?? false)
     }
   }, [])
 
@@ -2173,7 +2179,7 @@ export function App() {
     { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
     { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
     { id: 'theme', label: tr('cmd.toggleTheme'), run: () => setTheme((x) => (x === 'dark' ? 'light' : 'dark')) },
-    { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => (l === 'es' ? 'en' : 'es')) },
+    { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => langs[(langs.indexOf(l) + 1) % langs.length]) },
     { id: 'settings', label: tr('cmd.settings'), run: () => setSettings('general') },
     { id: 'shortcuts', label: tr('keys.title'), run: () => setSettings('shortcuts') },
     { id: 'newProject', label: tr('project.new'), run: () => setProjectDialog('new') },
@@ -2271,7 +2277,21 @@ export function App() {
     />
   ) : null
 
-  if (vault === undefined) return <div className="boot" aria-busy="true" />
+  if (vault === undefined || (!vault && firstRun === null)) return <div className="boot" aria-busy="true" />
+
+  if (!vault && firstRun)
+    return (
+      <div className="app-frame is-welcome">
+        <FirstRun
+          lang={lang}
+          onLang={setLang}
+          appearance={appearance}
+          onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
+          onDone={() => setFirstRun(false)}
+          tr={tr}
+        />
+      </div>
+    )
 
   if (!vault)
     return (

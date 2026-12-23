@@ -549,9 +549,7 @@ impl Vault {
                     let full = expected.strip_suffix(".md").unwrap_or(expected).to_string();
                     if wiki_after.resolve(location, &short).as_deref() == Some(expected) {
                         short
-                    } else if wiki_after.resolve(location, &full).as_deref()
-                        == Some(expected)
-                    {
+                    } else if wiki_after.resolve(location, &full).as_deref() == Some(expected) {
                         full
                     } else {
                         format!("/{full}")

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Music, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { isVaultFileUrl } from '../api'
 
 const clock = (s: number) => {
   if (!Number.isFinite(s)) return '0:00'
@@ -7,16 +8,15 @@ const clock = (s: number) => {
   return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 }
 
-const LOCAL = /^(asset:|https?:\/\/asset\.localhost)/i
 
 /**
  * URL reproducible de un audio o vídeo del proyecto. WebKitGTK no lleva bien
- * los medios servidos por un esquema propio (`asset://`): pide trozos, falla
+ * los medios servidos por un esquema propio (`onyx://`): pide trozos, falla
  * y puede colgar la ventana. Se lee el archivo entero y se reproduce como
  * blob; las URL web van tal cual.
  */
 export function usePlayableUrl(url: string): string | null {
-  const local = LOCAL.test(url)
+  const local = isVaultFileUrl(url)
   const [blob, setBlob] = useState<string | null>(null)
   useEffect(() => {
     if (!local) return
@@ -40,8 +40,11 @@ export function usePlayableUrl(url: string): string | null {
 }
 
 /** Mini reproductor de un audio de la nota: play/pausa, avance, tiempo y volumen. */
-export function AudioPlayer({ url, name }: { url: string; name: string }) {
+export function AudioPlayer({ url, name, onFail }: { url: string; name: string; onFail?: () => void }) {
   const src = usePlayableUrl(url)
+  useEffect(() => {
+    if (src === '') onFail?.()
+  }, [src, onFail])
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(0)

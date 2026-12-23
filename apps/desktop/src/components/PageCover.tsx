@@ -422,7 +422,7 @@ export function CoverPicker({ anchor, hasCover, onPick, onClose, lang, tr }: Pic
                   key={h.full}
                   type="button"
                   className={`cover-thumb ${downloading === h.full ? 'is-loading' : ''}`}
-                  title={`${h.title} — ${h.credit}`}
+                  title={`${h.title}, ${h.credit}`}
                   disabled={downloading !== null}
                   onClick={() => void choose(h)}
                 >
