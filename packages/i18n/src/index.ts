@@ -30,7 +30,7 @@ export function t(lang: Lang, key: I18nKey, vars?: Record<string, string | numbe
   return out
 }
 
-export function detectLang(fallback: Lang = 'es'): Lang {
+export function detectLang(fallback: Lang = 'en'): Lang {
   if (typeof navigator === 'undefined') return fallback
   for (const wanted of navigator.languages?.length ? navigator.languages : [navigator.language]) {
     const base = wanted.toLowerCase().split('-')[0]
