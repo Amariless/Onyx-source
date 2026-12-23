@@ -29,6 +29,7 @@ import {
   Waypoints,
 } from 'lucide-react'
 import { detectLang, langs, t, type I18nKey, type Lang } from '@onyx/i18n'
+import type { LangPref } from './components/LangPicker'
 import {
   addDays,
   buildPageTree,
@@ -166,7 +167,15 @@ function writeJson(key: string, value: unknown) {
 const projectName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? 'Onyx'
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(() => langs.find((l) => l === localStorage.getItem('onyx.lang')) ?? detectLang())
+  // «auto» (de fábrica): el idioma del sistema, y lo sigue si cambia
+  const [langPref, setLangPref] = useState<LangPref>(() => langs.find((l) => l === localStorage.getItem('onyx.lang')) ?? 'auto')
+  const [systemLang, setSystemLang] = useState<Lang>(() => detectLang())
+  useEffect(() => {
+    const on = () => setSystemLang(detectLang())
+    window.addEventListener('languagechange', on)
+    return () => window.removeEventListener('languagechange', on)
+  }, [])
+  const lang: Lang = langPref === 'auto' ? systemLang : langPref
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
   /** Claro/oscuro rápido (paleta de comandos): el tema Onyx de ese esquema. */
   const setTheme = useCallback(
@@ -275,9 +284,9 @@ export function App() {
     }
   }, [appearance])
   useEffect(() => {
-    localStorage.setItem('onyx.lang', lang)
+    localStorage.setItem('onyx.lang', langPref)
     document.documentElement.lang = lang
-  }, [lang])
+  }, [lang, langPref])
 
   const flash = useCallback((text: string, action?: { label: string; run: () => void }) => {
     setToast({ text, action })
@@ -2247,7 +2256,7 @@ export function App() {
     { id: 'newBase', label: tr('cmd.newBase'), run: () => void newBase() },
     { id: 'newKanban', label: tr('cmd.newKanban'), run: () => void newKanban() },
     { id: 'theme', label: tr('cmd.toggleTheme'), run: () => setTheme((x) => (x === 'dark' ? 'light' : 'dark')) },
-    { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLang((l) => langs[(langs.indexOf(l) + 1) % langs.length]) },
+    { id: 'lang', label: tr('cmd.toggleLang'), run: () => setLangPref(langs[(langs.indexOf(lang) + 1) % langs.length]) },
     { id: 'settings', label: tr('cmd.settings'), run: () => setSettings('general') },
     { id: 'shortcuts', label: tr('keys.title'), run: () => setSettings('shortcuts') },
     { id: 'newProject', label: tr('project.new'), run: () => setProjectDialog('new') },
@@ -2309,7 +2318,8 @@ export function App() {
     <SettingsMenu
       section={settings}
       lang={lang}
-      onLang={setLang}
+      langPref={langPref}
+      onLang={setLangPref}
       appearance={appearance}
       onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
       callouts={callouts}
@@ -2352,7 +2362,8 @@ export function App() {
       <div className="app-frame is-welcome">
         <FirstRun
           lang={lang}
-          onLang={setLang}
+          langPref={langPref}
+          onLang={setLangPref}
           appearance={appearance}
           onAppearance={(patch) => setAppearance((a) => ({ ...a, ...patch }))}
           onDone={() => setFirstRun(false)}

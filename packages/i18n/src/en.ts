@@ -78,6 +78,7 @@ export const en: Record<keyof typeof es, string> = {
 
   'settings.title': 'Settings',
   'settings.language': 'Language',
+  'settings.languageAuto': 'Automatic ({lang})',
   'settings.theme': 'Theme',
   'settings.vault': 'Project folder',
   'settings.close': 'Close',

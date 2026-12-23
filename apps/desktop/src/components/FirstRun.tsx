@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Check, CheckSquare, FileText, FolderOpen, Square } from 'lucide-react'
-import { langNames, langs, type I18nKey, type Lang } from '@onyx/i18n'
+import type { I18nKey, Lang } from '@onyx/i18n'
 import type { GithubAccount } from '@onyx/format'
 import { api, errorText } from '../api'
 import { SYSTEM_THEME, type Appearance } from '../appearance'
 import { isMobile } from '../platform'
 import { GithubLogin } from './SyncPanel'
 import { WindowControls } from './Topbar'
+import { LangPicker, type LangPref } from './LangPicker'
 
 /** Marca de «la bienvenida ya se vio» (se salte o se termine) */
 export const FIRST_RUN_KEY = 'onyx.firstRun'
@@ -17,7 +18,8 @@ export function firstRunPending(projectCount: number): boolean {
 
 interface Props {
   lang: Lang
-  onLang: (lang: Lang) => void
+  langPref: LangPref
+  onLang: (pref: LangPref) => void
   appearance: Appearance
   onAppearance: (patch: Partial<Appearance>) => void
   onDone: () => void
@@ -34,8 +36,10 @@ const THEMES = [
  * Primera vez que se abre Onyx en este equipo (sin proyectos): idioma,
  * aspecto, dónde guardar los proyectos y, si se quiere, la cuenta de
  * GitHub. Una sola pantalla; todo se puede saltar y cambiar luego en Ajustes.
+ * Va dentro de la ventana, con sus botones, y se arrastra desde cualquier
+ * hueco (no solo desde la barra).
  */
-export function FirstRun({ lang, onLang, appearance, onAppearance, onDone, tr }: Props) {
+export function FirstRun({ lang, langPref, onLang, appearance, onAppearance, onDone, tr }: Props) {
   const mobile = isMobile()
   const [dir, setDir] = useState<string | null>(null)
   const [dirChanged, setDirChanged] = useState(false)
@@ -78,23 +82,17 @@ export function FirstRun({ lang, onLang, appearance, onAppearance, onDone, tr }:
         <span className="topbar-spacer" data-tauri-drag-region />
         {!mobile ? <WindowControls tr={tr} /> : null}
       </header>
-      <main className="first-run-body">
-        <div className="first-run-col">
+      <main className="first-run-body" data-tauri-drag-region>
+        <div className="first-run-col" data-tauri-drag-region>
           <h1>{tr('firstRun.title')}</h1>
           <p className="first-run-lead">{tr('firstRun.lead')}</p>
 
-          <section className="first-run-list" aria-label={tr('firstRun.title')}>
+          <section className="first-run-list" aria-label={tr('firstRun.title')} data-tauri-drag-region>
             <div className="first-run-row">
               <span className="first-run-label" id="fr-lang">
                 {tr('settings.language')}
               </span>
-              <div className="seg" role="group" aria-labelledby="fr-lang">
-                {langs.map((l) => (
-                  <button key={l} type="button" lang={l} aria-pressed={lang === l} className={lang === l ? 'is-active' : ''} onClick={() => onLang(l)}>
-                    {langNames[l]}
-                  </button>
-                ))}
-              </div>
+              <LangPicker pref={langPref} onPick={onLang} tr={tr} labelledBy="fr-lang" />
             </div>
 
             <div className="first-run-row is-stacked">
@@ -199,7 +197,7 @@ function Stage({ tr }: { tr: Props['tr'] }) {
   const t1 = tr('firstRun.sampleTask1')
   const t2 = tr('firstRun.sampleTask2')
   return (
-    <aside className="fr-stage" aria-hidden="true">
+    <aside className="fr-stage" aria-hidden="true" data-tauri-drag-region>
       <div className="fr-slab">
         <div className="fr-slab-side">
           <span className="fr-slab-brand" />

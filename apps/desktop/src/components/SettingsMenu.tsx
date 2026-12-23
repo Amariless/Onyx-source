@@ -22,13 +22,14 @@ import { appVersion, findNewVersion, setUpdateMode, updateMode, type NewVersion,
 import { isMobile } from '../platform'
 import { keyParts, SHORTCUTS } from '../shortcuts'
 import { LicensesDialog } from './LicensesDialog'
+import { LangPicker, type LangPref } from './LangPicker'
 import { PluginsSettings } from './PluginsSettings'
 import { AiSettings } from './AiSettings'
 import { setAiEnabled, useAiEnabled } from '../ai'
 import { IconPicker } from './IconPicker'
 import { JournalSettings, type JournalSave } from './JournalSettings'
 import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
-import { langNames, langs, type I18nKey, type Lang } from '@onyx/i18n'
+import type { I18nKey, Lang } from '@onyx/i18n'
 import { ACCENTS, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
@@ -48,7 +49,8 @@ interface Props {
   onSaveJournal: (j: JournalSave) => void
   onSaveSidebar: (s: SidebarConfig) => void
   lang: Lang
-  onLang: (l: Lang) => void
+  langPref: LangPref
+  onLang: (pref: LangPref) => void
   appearance: Appearance
   /** Cambia parte de la apariencia (se combina con la actual) */
   onAppearance: (patch: Partial<Appearance>) => void
@@ -261,7 +263,7 @@ const APP_SECTIONS: SettingsSection[] = ['general', 'appearance', 'sync', 'ai', 
 
 /** Ajustes de la app y del proyecto, por secciones (como los de Notion). */
 export function SettingsMenu(props: Props) {
-  const { lang, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
+  const { lang, langPref, onLang, appearance, onAppearance, vaultRoot, onChangeVault, onClose, tr, config, templates } = props
   const { callouts, onSaveCallouts, vaultName, onImport, onExport, onUpdateFound, onPluginsChanged, onAiSaved, sync } = props
   const [section, setSection] = useState<SettingsSection>(props.section ?? 'general')
   const aiOn = useAiEnabled()
@@ -302,13 +304,7 @@ export function SettingsMenu(props: Props) {
         return (
           <>
             <Row label={tr('settings.language')}>
-              <div className="seg seg-inline">
-                {langs.map((l) => (
-                  <button key={l} type="button" className={lang === l ? 'is-active' : ''} onClick={() => onLang(l)}>
-                    {langNames[l]}
-                  </button>
-                ))}
-              </div>
+              <LangPicker pref={langPref} onPick={onLang} tr={tr} className="seg seg-inline" />
             </Row>
             <StartupRow tr={tr} />
             {vaultRoot ? (

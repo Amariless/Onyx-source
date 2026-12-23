@@ -1608,6 +1608,11 @@ test('si sincronizar falla, el botón explica el porqué y ofrece arreglarlo o q
 test('primer uso: idioma, aspecto y carpeta en una pantalla; se puede saltar y no vuelve', async ({ page }) => {
   await page.goto('/dev/mock.html?firstrun=1')
   await expect(page.getByRole('heading', { name: 'Te damos la bienvenida a Onyx' })).toBeVisible()
+  // de fábrica, el idioma del sistema, dicho con su nombre
+  await expect(page.getByRole('button', { name: 'Automático (Español)' })).toHaveAttribute('aria-pressed', 'true')
+  // se arrastra desde los huecos, no solo desde la barra, y tiene sus botones de ventana
+  await expect(page.locator('.first-run-body[data-tauri-drag-region]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Cerrar' })).toBeVisible()
   // el idioma cambia al momento
   await page.getByRole('button', { name: 'English' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome to Onyx' })).toBeVisible()
@@ -1627,6 +1632,7 @@ test('primer uso: idioma, aspecto y carpeta en una pantalla; se puede saltar y n
   await page.reload()
   await page.getByRole('button', { name: 'Saltar' }).click()
   await expect(page.getByText('Aún no tienes proyectos')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('onyx.lang'))).toBe('auto')
 })
 
 test('archivo .md suelto: se abre solo, sin escribir nada al abrir, y el proyecto sigue debajo', async ({ page }) => {

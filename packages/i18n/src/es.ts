@@ -76,6 +76,7 @@ export const es = {
 
   'settings.title': 'Ajustes',
   'settings.language': 'Idioma',
+  'settings.languageAuto': 'Automático ({lang})',
   'settings.theme': 'Tema',
   'settings.vault': 'Carpeta del proyecto',
   'settings.close': 'Cerrar',
