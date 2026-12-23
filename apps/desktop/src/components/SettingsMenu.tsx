@@ -32,7 +32,7 @@ import { langNames, langs, type I18nKey, type Lang } from '@onyx/i18n'
 import { ACCENTS, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
-import { GithubLogin, IntervalChips, ManualRemote, RepoActions, RepoGone, RepoSetup, SyncFeedback, TokenLogin, repoLabel, repoPage, useSyncActions } from './SyncPanel'
+import { GithubLogin, IntervalChips, ManualRemote, RepoActions, RepoGone, RepoSetup, SyncFeedback, TokenFallback, repoLabel, repoPage, useSyncActions } from './SyncPanel'
 import type { GithubAccount } from '@onyx/format'
 import type { SyncController } from '../useSync'
 
@@ -210,7 +210,7 @@ function SyncSettings({ sync, vaultName, lang, tr }: { sync: SyncController; vau
             {tr('sync.localOnlyEnable')}
           </button>
         )}
-        {!account && info?.device_flow ? <TokenLogin onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
+        {!account && info?.device_flow ? <TokenFallback onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
         <ManualRemote current={remote} disabled={a.working} onSave={(url) => void a.setRemote(url)} tr={tr} />
       </details>
     </>

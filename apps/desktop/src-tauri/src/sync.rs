@@ -66,14 +66,24 @@ impl Default for SyncSettings {
 /// Se puede cambiar por variable de entorno al compilar o al ejecutar.
 const BUILTIN_CLIENT_ID: &str = "Ov23lik0XUMy5k6Kwh3a";
 
-/// `client_id` de la app OAuth de GitHub. Sin él, solo se puede conectar
-/// pegando un token.
+/// `client_id` de la app OAuth de GitHub: el de la variable de entorno (al
+/// ejecutar o al compilar) si tiene algo, y si no, el de Onyx. Cada fuente
+/// vacía se salta: en GitHub Actions un secreto que no existe llega como
+/// variable vacía, y antes eso anulaba también el de Onyx (la build publicada
+/// pedía pegar un token en lugar de abrir GitHub en el navegador).
 fn client_id() -> Option<String> {
-    std::env::var("ONYX_GITHUB_CLIENT_ID")
-        .ok()
-        .or_else(|| option_env!("ONYX_GITHUB_CLIENT_ID").map(String::from))
+    pick_client_id(
+        std::env::var("ONYX_GITHUB_CLIENT_ID").ok(),
+        option_env!("ONYX_GITHUB_CLIENT_ID"),
+    )
+}
+
+fn pick_client_id(runtime: Option<String>, compiled: Option<&str>) -> Option<String> {
+    let given = |s: &str| !s.trim().is_empty();
+    runtime
+        .filter(|s| given(s))
+        .or_else(|| compiled.filter(|s| given(s)).map(String::from))
         .or_else(|| Some(BUILTIN_CLIENT_ID.to_string()))
-        .filter(|s| !s.trim().is_empty())
 }
 
 fn app_dir(app: &AppHandle) -> Result<PathBuf> {
@@ -446,7 +456,22 @@ pub async fn clone_vault(app: AppHandle, url: String, parent: String) -> CmdResu
 
 #[cfg(test)]
 mod tests {
-    use super::repo_name;
+    use super::{pick_client_id, repo_name, BUILTIN_CLIENT_ID};
+
+    /// Un secreto de compilación vacío (GitHub Actions sin el secreto) no deja
+    /// a Onyx sin iniciar sesión con el navegador.
+    #[test]
+    fn un_client_id_vacio_no_anula_el_de_onyx() {
+        let builtin = Some(BUILTIN_CLIENT_ID.to_string());
+        assert_eq!(pick_client_id(None, Some("")), builtin);
+        assert_eq!(pick_client_id(Some(" ".into()), Some("")), builtin);
+        assert_eq!(pick_client_id(None, None), builtin);
+        assert_eq!(pick_client_id(None, Some("otro")), Some("otro".into()));
+        assert_eq!(
+            pick_client_id(Some("mio".into()), Some("otro")),
+            Some("mio".into())
+        );
+    }
 
     #[test]
     fn nombres_de_repositorio_validos() {

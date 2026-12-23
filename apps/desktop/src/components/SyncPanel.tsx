@@ -230,7 +230,7 @@ export function SyncPanel({ sync, vaultName, lang, onClose, tr }: Props) {
               {tr('sync.localOnlyEnable')}
             </button>
           )}
-          {!account && info?.device_flow ? <TokenLogin onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
+          {!account && info?.device_flow ? <TokenFallback onConnected={a.onConnected} lang={lang} tr={tr} /> : null}
           <ManualRemote current={remote} disabled={a.working} onSave={(url) => void a.setRemote(url)} tr={tr} />
         </details>
 
@@ -486,6 +486,21 @@ export function GithubLogin({
 }
 
 /** Conectar pegando un token personal de GitHub (opción avanzada). */
+/**
+ * El token como último recurso (redes que bloquean el inicio de sesión con
+ * código): escondido tras un enlace, para que nadie crea que hace falta.
+ */
+export function TokenFallback({ onConnected, lang, tr }: { onConnected: () => Promise<void>; lang: Lang; tr: Tr }) {
+  const [open, setOpen] = useState(false)
+  if (!open)
+    return (
+      <button type="button" className="link-button" onClick={() => setOpen(true)}>
+        {tr('sync.useToken')}
+      </button>
+    )
+  return <TokenLogin onConnected={onConnected} lang={lang} tr={tr} />
+}
+
 export function TokenLogin({ onConnected, lang, tr }: { onConnected: () => Promise<void>; lang: Lang; tr: Tr }) {
   const [token, setToken] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
