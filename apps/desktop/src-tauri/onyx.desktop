@@ -1,6 +1,8 @@
 [Desktop Entry]
 Categories={{categories}}
 Comment={{comment}}
+Comment[en]=Notes and pages kept as Markdown files you own
+Keywords=notas;páginas;markdown;wiki;notes;pages;
 Exec={{exec}}
 Icon={{icon}}
 Name={{name}}

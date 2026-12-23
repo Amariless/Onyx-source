@@ -38,6 +38,7 @@ fi
 "${PNPM[@]}" -C apps/desktop tauri build --bundles appimage
 
 APPIMAGE="$(ls -t target/release/bundle/appimage/*.AppImage | head -n1)"
+scripts/check-appimage.sh "$APPIMAGE"
 
 # Restos de instalaciones anteriores (AppImageLauncher, ~/.local/opt)
 for old in "$OLD_AIL_DIR"/Onyx*.AppImage; do
@@ -54,15 +55,23 @@ install -m 755 "$APPIMAGE" "$TMP"
 mv -f "$TMP" "$DEST/Onyx.AppImage"
 INSTALLED="$DEST/Onyx.AppImage"
 cp apps/desktop/src-tauri/icons/128x128.png "$DEST/icon.png"
+# el icono va al tema por nombre y el lanzador por PATH: así la entrada del
+# menú no lleva la ruta de la carpeta personal (con el nombre de usuario, que
+# hacía que el buscador de apps la encontrara al escribir ese nombre)
+ICONS="$HOME/.local/share/icons/hicolor/128x128/apps"
+mkdir -p "$ICONS"
+cp apps/desktop/src-tauri/icons/128x128.png "$ICONS/com.onyx.notes.png"
 # APPIMAGELAUNCHER_DISABLE: AppImageLauncher no pregunta si «integrarla»
 # (la movería a ~/Applications)
 cat > "$APPS/com.onyx.notes.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Onyx
-Comment=Notas local-first: bloques tipo Notion, vault Markdown tipo Obsidian
-Exec=env APPIMAGELAUNCHER_DISABLE=1 "$INSTALLED" %U
-Icon=$DEST/icon.png
+Comment=Notas y páginas en archivos Markdown, siempre tuyas
+Comment[en]=Notes and pages kept as Markdown files you own
+Keywords=notas;páginas;markdown;wiki;notes;pages;
+Exec=onyx %U
+Icon=com.onyx.notes
 Categories=Office;TextEditor;
 StartupWMClass=com.onyx.notes
 Terminal=false
@@ -76,7 +85,7 @@ APPIMAGELAUNCHER_DISABLE=1 exec "$INSTALLED" "\$@"
 LAUNCHER
 chmod 755 "$HOME/.local/bin/onyx"
 # Restos de instalaciones anteriores
-rm -f "$APPS/onyx.desktop" "$HOME/.local/bin/onyx.bin" "$HOME/.local/share/icons/hicolor/128x128/apps/onyx.png"
+rm -f "$APPS/onyx.desktop" "$HOME/.local/bin/onyx.bin" "$ICONS/onyx.png"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" || true
 
 echo "Onyx instalado en $INSTALLED ($(git rev-parse --short HEAD))"
