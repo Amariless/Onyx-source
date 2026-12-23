@@ -35,6 +35,11 @@ if ! command -v patchelf >/dev/null 2>&1; then
   fi
   export PATH="$TOOLS:$PATH"
 fi
+# solo los plugins de GStreamer que hacen falta (ver gst-plugins.sh)
+GSTREAMER_PLUGINS_DIR="$(scripts/gst-plugins.sh)"
+export GSTREAMER_PLUGINS_DIR
+# la carpeta del AppImage anterior no debe colar plugins que ya no van
+rm -rf target/release/bundle/appimage/Onyx.AppDir
 "${PNPM[@]}" -C apps/desktop tauri build --bundles appimage
 
 APPIMAGE="$(ls -t target/release/bundle/appimage/*.AppImage | head -n1)"
@@ -61,6 +66,8 @@ cp apps/desktop/src-tauri/icons/128x128.png "$DEST/icon.png"
 ICONS="$HOME/.local/share/icons/hicolor/128x128/apps"
 mkdir -p "$ICONS"
 cp apps/desktop/src-tauri/icons/128x128.png "$ICONS/com.onyx.notes.png"
+# MimeType: Onyx sale en «Abrir con» de los .md, sin hacerse el predeterminado
+# (eso lo decide quien usa el equipo; aquí no se toca mimeapps.list)
 # APPIMAGELAUNCHER_DISABLE: AppImageLauncher no pregunta si «integrarla»
 # (la movería a ~/Applications)
 cat > "$APPS/com.onyx.notes.desktop" <<DESKTOP
@@ -70,11 +77,12 @@ Name=Onyx
 Comment=Notas y páginas en archivos Markdown, siempre tuyas
 Comment[en]=Notes and pages kept as Markdown files you own
 Keywords=notas;páginas;markdown;wiki;notes;pages;
-Exec=onyx %U
+Exec=onyx %F
 Icon=com.onyx.notes
 Categories=Office;TextEditor;
 StartupWMClass=com.onyx.notes
 Terminal=false
+MimeType=text/markdown;
 DESKTOP
 
 mkdir -p "$HOME/.local/bin"
