@@ -1,4 +1,4 @@
-import { getVersion } from '@tauri-apps/api/app'
+import { BundleType, getBundleType, getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 
@@ -39,12 +39,18 @@ export const canInstall = (v: NewVersion) => !!v.update || (!!v.release?.downloa
 /** Lo que va debajo de las novedades en la página de GitHub (descargas, en español o inglés) no pinta nada en el aviso. */
 const onlyNews = (notes: string) => notes.split(/\*\*(?:Descargas|Downloads)\*\*/)[0].trim()
 
+/** ¿Instalada con un paquete de la distro (.deb o .rpm)? */
+const fromPackage = () => getBundleType().then((t) => t === BundleType.Deb || t === BundleType.Rpm, () => false)
+
 /** Busca una versión más nueva que la instalada. `null` si estás al día. */
 export async function findNewVersion(): Promise<NewVersion | null> {
   if (!isMobile()) {
     try {
       const update = await check({ timeout: 15_000 })
-      return update && { version: update.version, notes: onlyNews(update.body ?? ''), update }
+      if (!update) return null
+      const found = { version: update.version, notes: onlyNews(update.body ?? '') }
+      // .deb y .rpm: los cambia el gestor de paquetes, así que solo se avisa y se abre la descarga
+      return (await fromPackage()) ? found : { ...found, update }
     } catch {
       // build sin actualizador: al menos se avisa
     }
