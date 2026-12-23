@@ -1,7 +1,7 @@
 name: Release
 
-# Compila los instaladores de Windows (NSIS) y Linux (AppImage, en Ubuntu
-# 22.04 para que funcione en distros antiguas) al subir una etiqueta `v*`.
+# Compila los instaladores de Windows (NSIS) y Linux (AppImage, deb y
+# rpm, en Ubuntu 22.04 para que funcionen en distros antiguas) al subir una etiqueta `v*`.
 # En Windows pasa antes los tests (Rust y TS). Los deja como artefactos del
 # workflow: `scripts/release.sh` los descarga, los firma en local para el
 # actualizador (la clave nunca sube a GitHub), añade el APK de Android y
@@ -12,6 +12,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: build (${{ matrix.os }})
@@ -20,8 +23,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04
-            bundles: appimage
+            name: linux
+            bundles: appimage,deb,rpm
           - os: windows-latest
+            name: windows
             bundles: nsis
     runs-on: ${{ matrix.os }}
     steps:
@@ -70,8 +75,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: onyx-${{ matrix.bundles }}
+          name: onyx-${{ matrix.name }}
           path: |
             target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
             target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error

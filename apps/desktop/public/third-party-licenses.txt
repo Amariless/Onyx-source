@@ -1,6 +1,6 @@
 Onyx — avisos de licencia de terceros / third-party license notices
 
-Onyx incluye 576 crates de Rust y 276 paquetes de JavaScript de otros autores.
+Onyx incluye 598 crates de Rust y 275 paquetes de JavaScript de otros autores.
 Cada bloque lista los paquetes y, debajo, el texto de su licencia.
 Onyx bundles software by other authors. Each block lists the packages, then their license text.
 
@@ -1642,6 +1642,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
+cff-parser 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/jrmuizel/cff-parser
+ttf-parser 0.25.1 (Rust, MIT OR Apache-2.0) — https://github.com/harfbuzz/ttf-parser
+------------------------------------------------------------------------------
+Copyright (c) 2018 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==============================================================================
 cfg-if 1.0.5 (Rust, MIT OR Apache-2.0) — https://github.com/rust-lang/cfg-if
 filetime 0.2.29 (Rust, MIT/Apache-2.0) — https://github.com/alexcrichton/filetime
 git2 0.20.4 (Rust, MIT OR Apache-2.0) — https://github.com/rust-lang/git2-rs
@@ -2078,14 +2102,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-core-foundation 0.10.1 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
-core-foundation 0.9.4 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
-core-foundation-sys 0.8.7 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
-core-graphics 0.25.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
-core-graphics-types 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
-string_cache 0.9.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/string-cache
+core_detect 1.0.0 (Rust, MIT/Apache-2.0) — https://github.com/thomcc/core_detect
 ------------------------------------------------------------------------------
-Copyright (c) 2012-2013 Mozilla Foundation
+Copyright (c) 2017-2020 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3438,6 +3457,18 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+defmt-parser 1.0.0 (Rust, MIT OR Apache-2.0) — https://github.com/knurling-rs/defmt
+jni 0.22.4 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-rs
+jni-macros 0.22.4 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-rs
+jni-sys-macros 0.4.1 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-sys
+ndk 0.9.0 (Rust, MIT OR Apache-2.0) — https://github.com/rust-mobile/ndk
+ndk-context 0.1.1 (Rust, MIT OR Apache-2.0) — https://github.com/rust-windowing/android-ndk-rs
+ndk-sys 0.6.0+11769913 (Rust, MIT OR Apache-2.0) — https://github.com/rust-mobile/ndk
+rustls-platform-verifier-android 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/rustls/rustls-platform-verifier
+------------------------------------------------------------------------------
+(El paquete no incluye el texto de su licencia, MIT OR Apache-2.0. Texto oficial: https://spdx.org/licenses/MIT.html , https://spdx.org/licenses/Apache-2.0.html)
 
 ==============================================================================
 delaunator 5.1.0 (JS, ISC) — https://github.com/mapbox/delaunator#readme
@@ -5557,6 +5588,31 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 ==============================================================================
+ecb 0.1.2 (Rust, MIT) — https://github.com/magic-akari/ecb
+------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) magic-akari
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
 embed_plist 1.2.2 (Rust, MIT OR Apache-2.0) — https://github.com/nvzqz/embed-plist-rs
 ------------------------------------------------------------------------------
 MIT License
@@ -6317,6 +6373,9 @@ DEALINGS IN THE SOFTWARE.
 ==============================================================================
 heck 0.4.1 (Rust, MIT OR Apache-2.0) — https://github.com/withoutboats/heck
 heck 0.5.0 (Rust, MIT OR Apache-2.0) — https://github.com/withoutboats/heck
+unicode-bidi 0.3.18 (Rust, MIT OR Apache-2.0) — https://github.com/servo/unicode-bidi
+unicode-normalization 0.1.26 (Rust, (MIT OR Apache-2.0) AND Unicode-3.0) — https://github.com/unicode-rs/unicode-normalization
+unicode-properties 0.1.5 (Rust, (MIT OR Apache-2.0) AND Unicode-3.0) — https://github.com/unicode-rs/unicode-properties
 unicode-segmentation 1.13.3 (Rust, MIT OR Apache-2.0) — https://github.com/unicode-rs/unicode-segmentation
 ------------------------------------------------------------------------------
 Copyright (c) 2015 The Rust Project Developers
@@ -6978,6 +7037,31 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ==============================================================================
+ident_case 1.0.1 (Rust, MIT/Apache-2.0) — https://github.com/TedDriggs/ident_case
+simdutf8 0.1.5 (Rust, MIT OR Apache-2.0) — https://github.com/rusticstuff/simdutf8
+widestring 1.2.1 (Rust, MIT OR Apache-2.0) — https://github.com/VoidStarKat/widestring-rs
+------------------------------------------------------------------------------
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
 idna_adapter 1.2.2 (Rust, Apache-2.0 OR MIT) — https://github.com/hsivonen/idna_adapter
 ------------------------------------------------------------------------------
 Copyright (c) The rust-url developers
@@ -7294,18 +7378,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-defmt-parser 1.0.0 (Rust, MIT OR Apache-2.0) — https://github.com/knurling-rs/defmt
-jni 0.22.4 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-rs
-jni-macros 0.22.4 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-rs
-jni-sys-macros 0.4.1 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-sys
-ndk 0.9.0 (Rust, MIT OR Apache-2.0) — https://github.com/rust-mobile/ndk
-ndk-context 0.1.1 (Rust, MIT OR Apache-2.0) — https://github.com/rust-windowing/android-ndk-rs
-ndk-sys 0.6.0+11769913 (Rust, MIT OR Apache-2.0) — https://github.com/rust-mobile/ndk
-rustls-platform-verifier-android 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/rustls/rustls-platform-verifier
-------------------------------------------------------------------------------
-(El paquete no incluye el texto de su licencia, MIT OR Apache-2.0. Texto oficial: https://spdx.org/licenses/MIT.html , https://spdx.org/licenses/Apache-2.0.html)
-
-==============================================================================
 jni-sys 0.3.1 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-sys
 jni-sys 0.4.1 (Rust, MIT OR Apache-2.0) — https://github.com/jni-rs/jni-sys
 ------------------------------------------------------------------------------
@@ -7380,7 +7452,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-katex 0.16.22 (JS, MIT) — https://katex.org
 katex 0.16.47 (JS, MIT) — https://katex.org
 ------------------------------------------------------------------------------
 The MIT License (MIT)
@@ -7854,6 +7925,32 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+lopdf 0.42.0 (Rust, MIT) — https://github.com/J-F-Liu/lopdf.git
+pom 1.1.0 (Rust, MIT) — https://github.com/J-F-Liu/pom.git
+------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2016 Junfeng Liu
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 lucide-react 1.52.0 (JS, ISC) — https://lucide.dev
@@ -8366,6 +8463,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
+nom 8.0.0 (Rust, MIT) — https://github.com/rust-bakery/nom
+------------------------------------------------------------------------------
+Copyright (c) 2014-2019 Geoffroy Couprie
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 notify 8.2.0 (Rust, CC0-1.0) — https://github.com/notify-rs/notify.git
 ------------------------------------------------------------------------------
 Creative Commons CC0 1.0 Universal
@@ -8411,8 +8532,6 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 
 ==============================================================================
-file-id 0.2.3 (Rust, MIT OR Apache-2.0) — https://github.com/notify-rs/notify.git
-notify-debouncer-full 0.5.0 (Rust, MIT OR Apache-2.0) — https://github.com/notify-rs/notify.git
 notify-types 2.1.0 (Rust, MIT OR Apache-2.0) — https://github.com/notify-rs/notify.git
 ------------------------------------------------------------------------------
 Copyright (c) 2023 Notify Contributors
@@ -9049,6 +9168,56 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
+adobe-cmap-parser 0.4.1 (Rust, MIT) — https://github.com/jrmuizel/adobe-cmap-parser
+block2 0.6.2 (Rust, MIT) — https://github.com/madsmtm/objc2
+dlopen2 0.8.2 (Rust, MIT) — https://github.com/OpenByteDev/dlopen2
+dlopen2_derive 0.4.3 (Rust, MIT) — https://github.com/OpenByteDev/dlopen2
+objc2 0.6.4 (Rust, MIT) — https://github.com/madsmtm/objc2
+objc2-encode 4.1.0 (Rust, MIT) — https://github.com/madsmtm/objc2
+objc2-foundation 0.3.2 (Rust, MIT) — https://github.com/madsmtm/objc2
+pdf-extract 0.12.1 (Rust, MIT) — https://github.com/jrmuizel/pdf-extract
+remark-math 6.0.0 (JS, MIT) — https://github.com/remarkjs/remark-math/tree/main#readme
+ts-rs 10.1.0 (Rust, MIT) — https://github.com/Aleph-Alpha/ts-rs
+ts-rs-macros 10.1.0 (Rust, MIT) — https://github.com/Aleph-Alpha/ts-rs
+type1-encoding-parser 0.1.1 (Rust, MIT) — https://github.com/jrmuizel/type1-encoding-parser
+webview2-com 0.39.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
+webview2-com-macros 0.8.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
+webview2-com-sys 0.39.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
+------------------------------------------------------------------------------
+(El paquete no incluye el texto de su licencia, MIT. Texto oficial: https://spdx.org/licenses/MIT.html)
+
+==============================================================================
+idna 1.1.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url/
+percent-encoding 2.3.2 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url/
+url 2.5.8 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url
+------------------------------------------------------------------------------
+Copyright (c) 2013-2025 The rust-url developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 phf 0.13.1 (Rust, MIT) — https://github.com/rust-phf/rust-phf
 phf_generator 0.13.1 (Rust, MIT) — https://github.com/rust-phf/rust-phf
 phf_macros 0.13.1 (Rust, MIT) — https://github.com/rust-phf/rust-phf
@@ -9152,6 +9321,59 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+postscript 0.14.1 (Rust, Apache-2.0/MIT) — https://github.com/bodoni/postscript
+------------------------------------------------------------------------------
+# License
+
+The project is dual licensed under the terms of the Apache License, Version 2.0,
+and the MIT License. You may obtain copies of the two licenses at
+
+* https://www.apache.org/licenses/LICENSE-2.0 and
+* https://opensource.org/licenses/MIT, respectively.
+
+The following two notices apply to every file of the project.
+
+## The Apache License
+
+```
+Copyright 2015–2022 The postscript Developers
+
+Licensed under the Apache License, Version 2.0 (the “License”); you may not use
+this file except in compliance with the License. You may obtain a copy of the
+License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an “AS IS” BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+```
+
+## The MIT License
+
+```
+Copyright 2015–2022 The postscript Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the “Software”), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ==============================================================================
 powerfmt 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/jhpratt/powerfmt
@@ -9369,6 +9591,7 @@ r-efi 6.0.0 (Rust, MIT OR Apache-2.0 OR LGPL-2.1-or-later) — https://github.co
 (El paquete no incluye el texto de su licencia, MIT OR Apache-2.0 OR LGPL-2.1-or-later. Texto oficial: https://spdx.org/licenses/MIT.html , https://spdx.org/licenses/Apache-2.0.html , https://spdx.org/licenses/LGPL-2.1-or-later.html)
 
 ==============================================================================
+rand 0.10.4 (Rust, MIT OR Apache-2.0) — https://github.com/rust-random/rand
 rand 0.8.8 (Rust, MIT OR Apache-2.0) — https://github.com/rust-random/rand
 rand_chacha 0.3.1 (Rust, MIT OR Apache-2.0) — https://github.com/rust-random/rand
 rand_core 0.6.4 (Rust, MIT OR Apache-2.0) — https://github.com/rust-random/rand
@@ -9399,6 +9622,46 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+rand_core 0.10.1 (Rust, MIT OR Apache-2.0) — https://github.com/rust-random/rand_core
+------------------------------------------------------------------------------
+Copyright (c) 2018-2026 The Rand Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+rangemap 1.9.0 (Rust, MIT/Apache-2.0) — https://github.com/jeffparsons/rangemap
+------------------------------------------------------------------------------
+Copyright 2019 Jeffrey Parsons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 raw-window-handle 0.6.2 (Rust, MIT OR Apache-2.0 OR Zlib) — https://github.com/rust-windowing/raw-window-handle
@@ -10506,6 +10769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
+md-5 0.10.6 (Rust, MIT OR Apache-2.0) — https://github.com/RustCrypto/hashes
 sha1 0.10.7 (Rust, MIT OR Apache-2.0) — https://github.com/RustCrypto/hashes
 sha2 0.10.9 (Rust, MIT OR Apache-2.0) — https://github.com/RustCrypto/hashes
 ------------------------------------------------------------------------------
@@ -10572,31 +10836,6 @@ simd-adler32 0.3.10 (Rust, MIT) — https://github.com/mcountryman/simd-adler32
 MIT License
 
 Copyright (c) [2021] [Marvin Countryman]
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
-ident_case 1.0.1 (Rust, MIT/Apache-2.0) — https://github.com/TedDriggs/ident_case
-simdutf8 0.1.5 (Rust, MIT OR Apache-2.0) — https://github.com/rusticstuff/simdutf8
-widestring 1.2.1 (Rust, MIT OR Apache-2.0) — https://github.com/VoidStarKat/widestring-rs
-------------------------------------------------------------------------------
-MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -10998,6 +11237,64 @@ static_assertions 1.1.0 (Rust, MIT OR Apache-2.0) — https://github.com/nvzqz/s
 MIT License
 
 Copyright (c) 2017 Nikolai Vazquez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+core-foundation 0.10.1 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
+core-foundation 0.9.4 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
+core-foundation-sys 0.8.7 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
+core-graphics 0.25.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
+core-graphics-types 0.2.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/core-foundation-rs
+euclid 0.20.14 (Rust, MIT / Apache-2.0) — https://github.com/servo/euclid
+string_cache 0.9.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/string-cache
+------------------------------------------------------------------------------
+Copyright (c) 2012-2013 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+stringprep 0.1.5 (Rust, MIT/Apache-2.0) — https://github.com/sfackler/rust-stringprep
+------------------------------------------------------------------------------
+Copyright (c) 2017 The rust-stringprep Developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -12052,22 +12349,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-block2 0.6.2 (Rust, MIT) — https://github.com/madsmtm/objc2
-dlopen2 0.8.2 (Rust, MIT) — https://github.com/OpenByteDev/dlopen2
-dlopen2_derive 0.4.3 (Rust, MIT) — https://github.com/OpenByteDev/dlopen2
-objc2 0.6.4 (Rust, MIT) — https://github.com/madsmtm/objc2
-objc2-encode 4.1.0 (Rust, MIT) — https://github.com/madsmtm/objc2
-objc2-foundation 0.3.2 (Rust, MIT) — https://github.com/madsmtm/objc2
-remark-math 6.0.0 (JS, MIT) — https://github.com/remarkjs/remark-math/tree/main#readme
-ts-rs 10.1.0 (Rust, MIT) — https://github.com/Aleph-Alpha/ts-rs
-ts-rs-macros 10.1.0 (Rust, MIT) — https://github.com/Aleph-Alpha/ts-rs
-webview2-com 0.39.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
-webview2-com-macros 0.8.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
-webview2-com-sys 0.39.1 (Rust, MIT) — https://github.com/wravery/webview2-rs
-------------------------------------------------------------------------------
-(El paquete no incluye el texto de su licencia, MIT. Texto oficial: https://spdx.org/licenses/MIT.html)
-
-==============================================================================
 typenum 1.20.1 (Rust, MIT OR Apache-2.0) — https://github.com/paholg/typenum
 ------------------------------------------------------------------------------
 The MIT License (MIT)
@@ -12349,37 +12630,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-idna 1.1.0 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url/
-percent-encoding 2.3.2 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url/
-url 2.5.8 (Rust, MIT OR Apache-2.0) — https://github.com/servo/rust-url
-------------------------------------------------------------------------------
-Copyright (c) 2013-2025 The rust-url developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 urlpattern 0.6.0 (Rust, MIT) — https://github.com/denoland/rust-urlpattern
 ------------------------------------------------------------------------------
 MIT License
@@ -12405,6 +12655,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
+encoding_rs 0.8.44 (Rust, (Apache-2.0 OR MIT) AND BSD-3-Clause) — https://github.com/hsivonen/encoding_rs
+multiversion_no_op 1.0.0 (Rust, Apache-2.0 OR MIT) — https://github.com/hsivonen/multiversion_no_op
 utf8_iter 1.0.4 (Rust, Apache-2.0 OR MIT) — https://github.com/hsivonen/utf8_iter
 ------------------------------------------------------------------------------
 Copyright Mozilla Foundation
@@ -12668,6 +12920,31 @@ agreement.
 5.4. "Results" means any outcome obtained by computational analysis
 of Data, including for example machine learning models and models'
 insights.
+
+==============================================================================
+weezl 0.1.12 (Rust, MIT OR Apache-2.0) — https://github.com/image-rs/weezl
+------------------------------------------------------------------------------
+The MIT License (MIT)
+
+Copyright (c) HeroicKatora 2020
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 winapi 0.3.9 (Rust, MIT/Apache-2.0) — https://github.com/retep998/winapi-rs
@@ -13049,6 +13326,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
+chacha20 0.10.2 (Rust, MIT OR Apache-2.0) — https://github.com/RustCrypto/stream-ciphers
 zeroize_derive 1.5.0 (Rust, Apache-2.0 OR MIT) — https://github.com/RustCrypto/utils
 ------------------------------------------------------------------------------
 Copyright (c) 2019-2026 The RustCrypto Project Developers

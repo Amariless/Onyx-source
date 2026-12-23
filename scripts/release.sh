@@ -66,6 +66,10 @@ cp "$APPIMAGE_SRC" "$APPIMAGE"
 "$ROOT/scripts/check-appimage.sh" "$APPIMAGE"
 cp "$SETUP_SRC" "$SETUP"
 cp dist/Onyx.apk "$APK"
+DEB="$OUT/Onyx_${VERSION}_amd64.deb"
+RPM="$OUT/Onyx-${VERSION}-1.x86_64.rpm"
+cp "$(find "$OUT/ci" -name '*.deb' | head -n1)" "$DEB"
+cp "$(find "$OUT/ci" -name '*.rpm' | head -n1)" "$RPM"
 chmod +x "$APPIMAGE"
 
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
@@ -98,10 +102,16 @@ BODY="${NOTES:-Onyx $VERSION}
 
 **Downloads**
 - Windows: \`Onyx_${VERSION}_x64-setup.exe\`
-- Linux: \`Onyx_${VERSION}_amd64.AppImage\` (make it executable first)
+- Ubuntu, Debian, Linux Mint: \`Onyx_${VERSION}_amd64.deb\`
+- Fedora, openSUSE: \`Onyx-${VERSION}-1.x86_64.rpm\` (on openSUSE: \`sudo zypper install --allow-unsigned-rpm ./Onyx-${VERSION}-1.x86_64.rpm\`)
+- Any other Linux: \`Onyx_${VERSION}_amd64.AppImage\` (make it executable first)
 - Android 8.0+: \`Onyx_${VERSION}_android-arm64.apk\`
 
-Installed desktop versions update themselves. On Android, the app downloads the update and you only need to accept the install."
-gh release create "$TAG" --repo "$PUBLIC" --title "Onyx $VERSION" --notes "$BODY" \
-  "$SETUP" "$APPIMAGE" "$APK" "$OUT/latest.json" "$SETUP.sig" "$APPIMAGE.sig"
+Installed desktop versions update themselves. On Android, the app downloads the update and you only need to accept the install.
+
+Source code: [Amariless/Onyx-source](https://github.com/Amariless/Onyx-source)"
+(cd "$OUT" && sha256sum ./*.exe ./*.AppImage ./*.deb ./*.rpm ./*.apk | sed 's#\./##' > SHA256SUMS)
+# ONYX_DRAFT=1: se queda en borrador, para probarla antes
+gh release create "$TAG" ${ONYX_DRAFT:+--draft} --repo "$PUBLIC" --title "Onyx $VERSION" --notes "$BODY" \
+  "$SETUP" "$APPIMAGE" "$DEB" "$RPM" "$APK" "$OUT/SHA256SUMS" "$OUT/latest.json" "$SETUP.sig" "$APPIMAGE.sig"
 echo "== Publicado: https://github.com/$PUBLIC/releases/tag/$TAG"
