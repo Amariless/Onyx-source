@@ -22,6 +22,16 @@ if [ ! -f apps/desktop/src-tauri/gen/android/keystore.properties ]; then
   exit 1
 fi
 
+# sin rutas de esta máquina dentro de la biblioteca: los mensajes de pánico
+# llevan la ruta de cada archivo fuente (~/.cargo/registry/…) y el OpenSSL que
+# va dentro guarda su carpeta de instalación y la línea del compilador (con la
+# del NDK). Por eso se compila fuera de la carpeta personal (/var/tmp, en disco)
+# con el NDK enlazado allí, y lo demás se reescribe con --remap-path-prefix.
+BUILD_DIR="${ONYX_ANDROID_BUILD_DIR:-/var/tmp/onyx-android}"
+mkdir -p "$BUILD_DIR"
+ln -sfn "$NDK_HOME" "$BUILD_DIR/ndk"
+export NDK_HOME="$BUILD_DIR/ndk" CARGO_TARGET_DIR="$BUILD_DIR/target"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
 "${PNPM[@]}" -C apps/desktop tauri android build --apk --target aarch64
 
 APK="$(ls -t apps/desktop/src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk | head -n1)"

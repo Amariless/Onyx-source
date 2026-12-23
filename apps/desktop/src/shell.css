@@ -2396,6 +2396,8 @@ button.settings-callout-icon:hover {
 }
 .fr-swatch-art {
   display: block;
+  /* el WebView de Android no la estira dentro del botón (salía con ancho 0) */
+  width: 100%;
   height: 58px;
   border-radius: 5px;
   overflow: hidden;
