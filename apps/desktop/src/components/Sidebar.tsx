@@ -148,6 +148,13 @@ const DRAG_TYPE = 'application/x-onyx-page'
 const SECTION_DRAG = 'application/x-onyx-section'
 const nodeId = (n: PageNode) => n.path ?? `dir:${n.folder}`
 
+/**
+ * Líneas que se pintan de cada nivel del árbol antes de «Mostrar más»: con
+ * miles de páginas en una carpeta (o en la raíz) pintarlas todas congelaba la
+ * ventana varios segundos y llenaba la memoria.
+ */
+const TREE_CHUNK = 200
+
 function load(key: string, fallback: string[]): Set<string> {
   try {
     const raw = localStorage.getItem(key)
@@ -240,6 +247,8 @@ const SidebarView = memo(function SidebarView(props: Props) {
   const treeKey = `onyx.tree:${vaultRoot}`
   const sectionsKey = `onyx.sections:${vaultRoot}`
   const [expanded, setExpanded] = useState<Set<string>>(() => load(treeKey, []))
+  /** Cuántas líneas se ven de cada nivel largo (carpeta o sección) */
+  const [shown, setShown] = useState<Map<string, number>>(() => new Map())
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => load(sectionsKey, ['tags']))
   const [menu, setMenu] = useState<{ x: number; y: number; node: PageNode } | null>(null)
   const [sectionMenu, setSectionMenu] = useState<{ x: number; y: number; id: string | null } | null>(null)
@@ -842,8 +851,32 @@ const SidebarView = memo(function SidebarView(props: Props) {
             </button>
           </span>
         </div>
-        {open && hasChildren ? <div role="group">{node.children.map((c) => renderNode(c, depth + 1))}</div> : null}
+        {open && hasChildren ? <div role="group">{renderLevel(`folder:${node.folder ?? id}`, node.children, depth + 1)}</div> : null}
       </div>
+    )
+  }
+
+  /** Un nivel del árbol: las primeras líneas y «Mostrar más» (la página abierta se ve siempre). */
+  const renderLevel = (key: string, list: PageNode[], depth: number): ReactNode => {
+    let limit = shown.get(key) ?? TREE_CHUNK
+    if (list.length > limit && selected) {
+      const at = list.findIndex((n) => n.path === selected || (!!n.folder && selected.startsWith(`${n.folder}/`)))
+      if (at >= limit) limit = at + 1
+    }
+    if (list.length <= limit) return list.map((n) => renderNode(n, depth))
+    const rest = list.length - limit
+    return (
+      <>
+        {list.slice(0, limit).map((n) => renderNode(n, depth))}
+        <button
+          type="button"
+          className="tree-more"
+          style={{ paddingLeft: 26 + depth * 14 }}
+          onClick={() => setShown((m) => new Map(m).set(key, limit + TREE_CHUNK))}
+        >
+          {tr('tree.showMore', { n: Math.min(TREE_CHUNK, rest), rest })}
+        </button>
+      </>
     )
   }
 
@@ -1023,7 +1056,7 @@ const SidebarView = memo(function SidebarView(props: Props) {
             </button>
           ) : (
             <div className="tree" role="tree" onKeyDown={onTreeKey}>
-              {nodes.map((n) => renderNode(n, 0))}
+              {renderLevel(`section:${id}`, nodes, 0)}
             </div>
           )
         ) : null}

@@ -19,10 +19,9 @@
 //! estaba en disco (el editor solo ve el cuerpo), la marca BOM y los finales
 //! de línea CRLF se conservan, y abrir y cerrar sin editar no escribe nada.
 
+use crate::watch::{self as quiet, QuietWatcher};
 use crate::{changes_content, AppState, CmdError, CmdResult};
-use notify_debouncer_full::{
-    new_debouncer, notify::RecommendedWatcher, notify::RecursiveMode, Debouncer, RecommendedCache,
-};
+use notify::RecursiveMode;
 use onyx_core::{facts, frontmatter_len, links::resolve_markdown};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -109,7 +108,7 @@ struct LooseFile {
     media: HashSet<PathBuf>,
     /// Se leyó como texto (demasiado grande): no se escribe encima
     large: bool,
-    _watch: Option<Debouncer<RecommendedWatcher, RecommendedCache>>,
+    _watch: Option<QuietWatcher>,
 }
 
 #[derive(Default)]
@@ -298,44 +297,44 @@ fn register(app: &AppHandle, state: &AppState, path: PathBuf) -> LooseTarget {
 
 /// Vigila solo ese archivo (su carpeta sin entrar en subcarpetas: así se ve
 /// también cuando otro programa lo sustituye al guardar).
-fn watch(
-    app: AppHandle,
-    id: u32,
-    path: &Path,
-) -> anyhow::Result<Debouncer<RecommendedWatcher, RecommendedCache>> {
+fn watch(app: AppHandle, id: u32, path: &Path) -> anyhow::Result<QuietWatcher> {
     let dir = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("sin carpeta"))?;
     let target = path.to_path_buf();
-    let mut debouncer = new_debouncer(Duration::from_millis(300), None, move |res| {
-        let Ok(events) = res else { return };
-        let events: Vec<notify_debouncer_full::DebouncedEvent> = events;
-        let touched = events
-            .iter()
-            .filter(|e| changes_content(&e.kind))
-            .any(|e| e.paths.iter().any(|p| p == &target));
-        if !touched {
-            return;
-        }
-        let state = app.state::<AppState>();
-        let known = match state.loose.inner.lock().files.get(&id) {
-            Some(f) => f.hash,
-            None => return,
-        };
-        let now = fs::read(&target).ok().map(|b| blake3::hash(&b));
-        if now.is_some() && now == known {
-            return; // lo escribió Onyx
-        }
-        let _ = app.emit(
-            "loose-changed",
-            LooseChanged {
-                id,
-                gone: now.is_none(),
-            },
-        );
-    })?;
-    debouncer.watch(dir, RecursiveMode::NonRecursive)?;
-    Ok(debouncer)
+    let watcher = quiet::watch(
+        dir,
+        RecursiveMode::NonRecursive,
+        Duration::from_millis(300),
+        "onyx-suelto",
+        move |res| {
+            let Ok(events) = res else { return };
+            let touched = events
+                .iter()
+                .filter(|e| changes_content(&e.kind))
+                .any(|e| e.paths.iter().any(|p| p == &target));
+            if !touched {
+                return;
+            }
+            let state = app.state::<AppState>();
+            let known = match state.loose.inner.lock().files.get(&id) {
+                Some(f) => f.hash,
+                None => return,
+            };
+            let now = fs::read(&target).ok().map(|b| blake3::hash(&b));
+            if now.is_some() && now == known {
+                return; // lo escribió Onyx
+            }
+            let _ = app.emit(
+                "loose-changed",
+                LooseChanged {
+                    id,
+                    gone: now.is_none(),
+                },
+            );
+        },
+    )?;
+    Ok(watcher)
 }
 
 /// Lo que enlaza la nota y puede enseñarse: medios de su carpeta o más abajo.

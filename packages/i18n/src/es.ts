@@ -245,6 +245,7 @@ export const es = {
   'tree.expand': 'Desplegar',
   'tree.collapse': 'Plegar',
   'tree.addChild': 'Añadir subpágina',
+  'tree.showMore': 'Mostrar {n} más · quedan {rest}',
   'tree.more': 'Más opciones',
   'tree.toRoot': 'Mover a la raíz',
   'tree.confirmDeleteWithChildren': 'Se moverá a la papelera junto con sus {n} subpáginas. ¿Continuar?',

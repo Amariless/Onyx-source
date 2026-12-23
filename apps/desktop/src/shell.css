@@ -6847,3 +6847,20 @@ button.settings-callout-icon:hover {
   content-visibility: auto;
   contain-intrinsic-size: auto 1200px;
 }
+
+/* «Mostrar más» al final de un nivel largo del árbol */
+.tree-more {
+  display: block;
+  width: 100%;
+  padding-block: 5px;
+  padding-right: 8px;
+  border-radius: var(--onyx-radius-s);
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--onyx-text-dim);
+}
+.tree-more:hover,
+.tree-more:focus-visible {
+  background: var(--onyx-surface-2);
+  color: var(--onyx-text);
+}

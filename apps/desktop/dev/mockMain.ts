@@ -508,6 +508,16 @@ const looseWrites: { id: number; body: string; base: string | null }[] = []
     await emit('loose-open', null)
   },
 }
+// `?many=10000`: un proyecto enorme (medir la interfaz con miles de notas)
+{
+  const many = Number(new URLSearchParams(location.search).get('many') ?? 0)
+  // `&flat`: todas en la raíz, sin carpetas
+  const folders = new URLSearchParams(location.search).has('flat') ? [''] : ['Diario/', 'Proyectos/', 'Lecturas/', 'Ideas/', 'Trabajo/Clientes/', 'Trabajo/Reuniones/', 'Personal/', 'Archivo/2025/', 'Archivo/2024/']
+  for (let i = 0; i < many; i++) {
+    const link = `Nota ${(i * 7919) % many}`
+    files.set(`${folders[i % folders.length]}Nota ${i}.md`, `# Nota ${i}\n\nTexto de la nota ${i} con un enlace a [[${link}]] y #etiqueta${i % 40}.\n\n- [ ] tarea ${i}\n`)
+  }
+}
 // colores del escritorio simulados (un KDE con Breeze oscuro)
 let systemColors: Record<string, string | null> = { scheme: null, bg: '#202326', surface: '#141618', text: '#fcfcfc', text_dim: '#a1a9b1', accent: '#3daee9', source: 'kde' }
 ;(window as unknown as Record<string, unknown>).__onyxSystemColors = async (c: Record<string, string | null>) => {

@@ -20,11 +20,9 @@ mod plugins;
 mod sync;
 mod system_colors;
 mod vault_files;
+mod watch;
 
 use anyhow::{anyhow, Result};
-use notify_debouncer_full::{
-    new_debouncer, notify::RecommendedWatcher, Debouncer, RecommendedCache,
-};
 use onyx_core::facts::{self, NoteFacts, TaskInfo};
 use onyx_core::history::{History, Snapshot};
 use onyx_core::links::{resolve_markdown, resolve_wiki, WikiIndex};
@@ -266,7 +264,7 @@ impl From<anyhow::Error> for CmdError {
 type CmdResult<T> = std::result::Result<T, CmdError>;
 
 struct WatcherGuard {
-    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    _watcher: watch::QuietWatcher,
 }
 
 /// Un vault abierto con todo lo que cuelga de él.
@@ -617,15 +615,17 @@ fn vault_data_dir(app: &AppHandle, root: &std::path::Path) -> Result<PathBuf> {
 /// Vigila el vault y emite `vault-changed` con las rutas (relativas) que
 /// cambian fuera de la app. Mantiene el índice y la lista de archivos al día.
 fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut debouncer = new_debouncer(Duration::from_millis(300), None, move |events| {
-        let _ = tx.send(events);
-    })?;
-    debouncer.watch(session.vault.root(), notify::RecursiveMode::Recursive)?;
     let weak = Arc::downgrade(&session);
-    std::thread::spawn(move || {
-        while let Ok(result) = rx.recv() {
-            let Some(session) = weak.upgrade() else { break };
+    let root = session.vault.root().to_path_buf();
+    let watcher = watch::watch(
+        &root,
+        notify::RecursiveMode::Recursive,
+        Duration::from_millis(300),
+        "onyx-vigilante",
+        move |result| {
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
             let events = match result {
                 Ok(events) => events,
                 // p. ej. la cola de avisos del sistema se desbordó (una copia
@@ -636,7 +636,7 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
                     session.refresh_files();
                     resync_index(&session);
                     let _ = app.emit("vault-changed", ChangedNotes { paths: vec![] });
-                    continue;
+                    return;
                 }
             };
             let mut rels: Vec<String> = events
@@ -649,7 +649,7 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
             rels.sort();
             rels.dedup();
             if rels.is_empty() {
-                continue;
+                return;
             }
             session.refresh_files();
             let mut changed = Vec::new();
@@ -688,18 +688,16 @@ fn spawn_watcher(app: AppHandle, session: Arc<Session>) -> Result<WatcherGuard> 
             if !changed.is_empty() {
                 let _ = app.emit("vault-changed", ChangedNotes { paths: changed });
             }
-        }
-    });
-    Ok(WatcherGuard {
-        _debouncer: debouncer,
-    })
+        },
+    )?;
+    Ok(WatcherGuard { _watcher: watcher })
 }
 
 /// ¿El aviso puede significar contenido nuevo? Abrir o leer un archivo no:
 /// el propio vigilante (y el índice) leen las notas, y contarlo como cambio
 /// lo hacía avisarse a sí mismo sin fin. Cerrar tras escribir sí cuenta.
-fn changes_content(kind: &notify_debouncer_full::notify::EventKind) -> bool {
-    use notify_debouncer_full::notify::event::{AccessKind, AccessMode, EventKind};
+fn changes_content(kind: &notify::EventKind) -> bool {
+    use notify::event::{AccessKind, AccessMode, EventKind};
     match kind {
         EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
         EventKind::Access(_) => false,
@@ -2338,25 +2336,29 @@ mod tests {
     /// fin (CPU al 100 % en reposo, más con miles de notas).
     #[test]
     fn leer_una_nota_no_cuenta_como_cambio() {
-        use notify_debouncer_full::notify::RecursiveMode;
+        use notify::RecursiveMode;
         let dir = tempfile::tempdir().unwrap();
         let note = dir.path().join("Nota.md");
         fs::write(&note, "# hola").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut d = new_debouncer(Duration::from_millis(50), None, move |r| {
-            let _ = tx.send(r);
-        })
+        let _w = watch::watch(
+            dir.path(),
+            RecursiveMode::Recursive,
+            Duration::from_millis(50),
+            "prueba",
+            move |r| {
+                let _ = tx.send(r);
+            },
+        )
         .unwrap();
-        d.watch(dir.path(), RecursiveMode::Recursive).unwrap();
         std::thread::sleep(Duration::from_millis(100));
-        let relevant =
-            |rx: &std::sync::mpsc::Receiver<notify_debouncer_full::DebounceEventResult>| {
-                let mut n = 0;
-                while let Ok(Ok(events)) = rx.recv_timeout(Duration::from_millis(400)) {
-                    n += events.iter().filter(|e| changes_content(&e.kind)).count();
-                }
-                n
-            };
+        let relevant = |rx: &std::sync::mpsc::Receiver<watch::Batch>| {
+            let mut n = 0;
+            while let Ok(Ok(events)) = rx.recv_timeout(Duration::from_millis(400)) {
+                n += events.iter().filter(|e| changes_content(&e.kind)).count();
+            }
+            n
+        };
         for _ in 0..3 {
             let _ = fs::read(&note).unwrap();
         }

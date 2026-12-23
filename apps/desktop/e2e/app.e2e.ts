@@ -1750,3 +1750,42 @@ test('tema «Colores del escritorio»: toma los del sistema, se actualiza solo y
   // y se guarda como un tema más
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('onyx.appearance') ?? '{}').theme)).toBe('desktop')
 })
+
+test('miles de páginas en un nivel: se pintan por tandas y la abierta se ve siempre', async ({ page }) => {
+  await page.goto('/dev/mock.html?many=1000&flat')
+  const tree = page.locator('.sb-block .tree').first()
+  await expect(tree.locator('.tree-more')).toContainText('Mostrar 200 más')
+  const rows = await tree.locator(':scope > .tree-branch').count()
+  expect(rows).toBeLessThanOrEqual(201)
+  await tree.locator('.tree-more').click()
+  expect(await tree.locator(':scope > .tree-branch').count()).toBeGreaterThan(rows + 150)
+  // una página del fondo, abierta desde la búsqueda: su línea aparece en el árbol
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Nota 997')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.tree-row.is-active')).toContainText('Nota 997')
+})
+
+test('grafo enorme: la simulación va en un worker y la ventana no se congela', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/dev/mock.html?many=3000')
+  const workers: string[] = []
+  page.on('worker', (w) => workers.push(w.url()))
+  await page.getByRole('button', { name: 'Grafo' }).click()
+  await expect(page.locator('canvas')).toBeVisible()
+  await expect.poll(() => workers.some((u) => u.includes('graphWorker'))).toBe(true)
+  // el hilo de la interfaz sigue respondiendo mientras se coloca
+  const worst = await page.evaluate(async () => {
+    let worst = 0
+    const t0 = performance.now()
+    while (performance.now() - t0 < 3000) {
+      const a = performance.now()
+      await new Promise((r) => setTimeout(r, 0))
+      worst = Math.max(worst, performance.now() - a)
+    }
+    return worst
+  })
+  expect(worst).toBeLessThan(400)
+  expect(errors).toEqual([])
+})

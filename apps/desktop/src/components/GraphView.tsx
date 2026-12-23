@@ -18,6 +18,19 @@ import { loadVaultData } from '../queryData'
 import { buildGraph, type GraphNode } from '../graph'
 import { useOutsideClose } from './popover'
 import { ColorWheel } from './ColorWheel'
+import type { FromWorker, ToWorker } from '../graphWorker'
+
+/** A partir de cuántos puntos la simulación va en un worker (la interfaz no se congela). */
+const WORKER_FROM = 1500
+
+/** Lo que el grafo usa de la simulación: la de d3 o su doble en un worker. */
+interface SimLike {
+  alphaTarget(t: number): SimLike
+  alpha(): number
+  alpha(a: number): SimLike
+  restart(): SimLike
+  stop(): void
+}
 
 type Node = GraphNode & SimulationNodeDatum
 /** Sitio de una etiqueta junto a su punto y su estado (se desliza y aparece poco a poco). */
@@ -578,40 +591,110 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     ro.observe(wrap)
     resize()
 
-    const sim: Simulation<Node, Link> = forceSimulation(nodes)
-      .force('link', forceLink<Node, Link>(links).distance(55).strength(0.4))
-      .force('charge', forceManyBody().strength(-140).distanceMax(500))
-      // (sin forceCenter: al arrastrar una nota, todo el grafo se desplazaba
-      // en sentido contrario, como si la cámara la persiguiera)
-      // atracción suave al centro: las notas sueltas no se alejan sin fin
-      .force('x', forceX(0).strength(0.07))
-      .force('y', forceY(0).strength(0.07))
-      .force('collide', forceCollide<Node>((n) => radius(n) + 3).strength(0.8))
-      // menos rozamiento: los enlaces actúan como muelles y las notas rebotan
-      .velocityDecay(0.26)
-      .on('end', () => {
-        perf.lastTick = 0
-        reportPerf()
+    const onTick = () => {
+      const now = performance.now()
+      if (perf.lastTick) {
+        const gap = now - perf.lastTick
+        perf.frames++
+        if (gap > 50) perf.slow++
+        perf.worst = Math.max(perf.worst, gap)
+      }
+      perf.lastTick = now
+      for (const n of nodes) positions.set(n.id, { x: n.x!, y: n.y! })
+      // un solo dibujo por fotograma (el de una animación pendiente sobra)
+      if (frame) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+      draw()
+    }
+    const onEnd = () => {
+      perf.lastTick = 0
+      reportPerf()
+    }
+    const startAlpha = known >= nodes.length * 0.8 ? 0.08 : 1
+    const indexOf = new Map(nodes.map((n, i) => [n, i]))
+    /** Fija o suelta un punto (en el worker hay que decírselo; en d3 basta con fx/fy). */
+    let pin: (n: Node) => void = () => {}
+    let unpin: (n: Node) => void = () => {}
+    let sim: SimLike
+    let worker: Worker | null = null
+    if (nodes.length >= WORKER_FROM) {
+      const w = new Worker(new URL('../graphWorker.ts', import.meta.url), { type: 'module' })
+      worker = w
+      const say = (m: ToWorker) => w.postMessage(m)
+      let alpha = startAlpha
+      let target = 0
+      let latest: Float32Array | null = null
+      let pending = 0
+      w.onmessage = (e: MessageEvent<FromWorker>) => {
+        if (e.data.type === 'end') return onEnd()
+        alpha = e.data.alpha
+        latest = e.data.pos
+        // solo se dibuja la última posición: si el worker va más rápido que el dibujo, no se acumulan
+        if (pending) return
+        pending = requestAnimationFrame(() => {
+          pending = 0
+          const pos = latest!
+          for (let i = 0; i < nodes.length; i++) {
+            nodes[i].x = pos[i * 2]
+            nodes[i].y = pos[i * 2 + 1]
+          }
+          onTick()
+        })
+      }
+      const pos = new Float32Array(nodes.length * 2)
+      const radii = new Float32Array(nodes.length)
+      nodes.forEach((n, i) => {
+        pos[i * 2] = n.x ?? NaN
+        pos[i * 2 + 1] = n.y ?? NaN
+        radii[i] = radius(n)
       })
-      // si casi todo ya estaba colocado, solo se ajusta un poco (sin saltos)
-      .alpha(known >= nodes.length * 0.8 ? 0.08 : 1)
-      .on('tick', () => {
-        const now = performance.now()
-        if (perf.lastTick) {
-          const gap = now - perf.lastTick
-          perf.frames++
-          if (gap > 50) perf.slow++
-          perf.worst = Math.max(perf.worst, gap)
-        }
-        perf.lastTick = now
-        for (const n of nodes) positions.set(n.id, { x: n.x!, y: n.y! })
-        // un solo dibujo por fotograma (el de una animación pendiente sobra)
-        if (frame) {
-          cancelAnimationFrame(frame)
-          frame = 0
-        }
-        draw()
+      const pairs = new Uint32Array(links.length * 2)
+      links.forEach((l, i) => {
+        pairs[i * 2] = indexOf.get(l.source as Node)!
+        pairs[i * 2 + 1] = indexOf.get(l.target as Node)!
       })
+      say({ type: 'init', pos, radius: radii, links: pairs, alpha: startAlpha })
+      pin = (n) => say({ type: 'fix', i: indexOf.get(n)!, x: n.fx!, y: n.fy! })
+      unpin = (n) => say({ type: 'free', i: indexOf.get(n)!, vx: n.vx ?? 0, vy: n.vy ?? 0 })
+      const proxy: SimLike = {
+        alphaTarget: (t: number) => {
+          target = t
+          return proxy
+        },
+        alpha: ((a?: number) => {
+          if (a === undefined) return alpha
+          alpha = a
+          return proxy
+        }) as SimLike['alpha'],
+        restart: () => {
+          say({ type: 'heat', target, alpha })
+          return proxy
+        },
+        stop: () => {
+          cancelAnimationFrame(pending)
+          say({ type: 'stop' })
+        },
+      }
+      sim = proxy
+    } else {
+      sim = forceSimulation(nodes)
+        .force('link', forceLink<Node, Link>(links).distance(55).strength(0.4))
+        .force('charge', forceManyBody().strength(-140).distanceMax(500))
+        // (sin forceCenter: al arrastrar una nota, todo el grafo se desplazaba
+        // en sentido contrario, como si la cámara la persiguiera)
+        // atracción suave al centro: las notas sueltas no se alejan sin fin
+        .force('x', forceX(0).strength(0.07))
+        .force('y', forceY(0).strength(0.07))
+        .force('collide', forceCollide<Node>((n) => radius(n) + 3).strength(0.8))
+        // menos rozamiento: los enlaces actúan como muelles y las notas rebotan
+        .velocityDecay(0.26)
+        .on('end', onEnd)
+        // si casi todo ya estaba colocado, solo se ajusta un poco (sin saltos)
+        .alpha(startAlpha)
+        .on('tick', onTick) as unknown as SimLike
+    }
 
     // la primera vez, los primeros pasos se calculan antes de mostrarlo: aparece
     // casi colocado en lugar de pasar segundos moviéndose (que es cuando más se
@@ -619,8 +702,8 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
     if (known < nodes.length * 0.8) {
       const n = nodes.length
       const warm = n > 1500 ? 0 : reducedMotion() ? 260 : n <= 400 ? 140 : 0
-      if (warm) {
-        sim.tick(warm)
+      if (warm && !worker) {
+        ;(sim as unknown as Simulation<Node, Link>).tick(warm)
         for (const node of nodes) positions.set(node.id, { x: node.x!, y: node.y! })
         draw()
       }
@@ -662,6 +745,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       if (node) {
         node.fx = node.x
         node.fy = node.y
+        pin(node)
         sim.alphaTarget(0.18).restart()
       }
     }
@@ -688,6 +772,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         const p = toWorld(e)
         drag.node.fx = p.x
         drag.node.fy = p.y
+        pin(drag.node)
       } else {
         v.x = drag.ox + e.clientX - drag.startX
         v.y = drag.oy + e.clientY - drag.startY
@@ -712,6 +797,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         const fling = reducedMotion() ? 0 : 16
         node.vx = (vx * fling) / v.k
         node.vy = (vy * fling) / v.k
+        unpin(node)
         sim.alphaTarget(0).alpha(Math.max(sim.alpha(), 0.35)).restart()
         if (!moved) {
           if (node.kind === 'note') actions.current.onOpen(node.id)

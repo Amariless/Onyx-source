@@ -247,6 +247,7 @@ export const en: Record<keyof typeof es, string> = {
   'tree.expand': 'Expand',
   'tree.collapse': 'Collapse',
   'tree.addChild': 'Add subpage',
+  'tree.showMore': 'Show {n} more · {rest} left',
   'tree.more': 'More options',
   'tree.toRoot': 'Move to top level',
   'tree.confirmDeleteWithChildren': 'It will be moved to the trash with its {n} subpages. Continue?',
