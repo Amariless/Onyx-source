@@ -46,6 +46,12 @@ jobs:
           # audio y vídeo dentro del AppImage (bundleMediaFramework)
           sudo apt-get install -y patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio
 
+      # el AppImage se lleva solo los plugins de GStreamer que usa (ver el script):
+      # unos 20 MB menos y el mismo audio y vídeo
+      - name: Plugins de GStreamer
+        if: runner.os == 'Linux'
+        run: echo "GSTREAMER_PLUGINS_DIR=$(scripts/gst-plugins.sh)" >> "$GITHUB_ENV"
+
       - run: pnpm install --frozen-lockfile
 
       # el CI de cada push solo prueba en Linux: antes de publicar, también en

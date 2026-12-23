@@ -36,8 +36,8 @@ const android = () => (window as { OnyxAndroid?: AndroidBridge }).OnyxAndroid
 /** ¿Onyx puede instalarla sin salir de la app? Si no, se abre la página de descarga. */
 export const canInstall = (v: NewVersion) => !!v.update || (!!v.release?.download && !!android()?.installUpdate)
 
-/** Lo que va debajo de las novedades en la página de GitHub no pinta nada en el aviso. */
-const onlyNews = (notes: string) => notes.split('**Descargas**')[0].trim()
+/** Lo que va debajo de las novedades en la página de GitHub (descargas, en español o inglés) no pinta nada en el aviso. */
+const onlyNews = (notes: string) => notes.split(/\*\*(?:Descargas|Downloads)\*\*/)[0].trim()
 
 /** Busca una versión más nueva que la instalada. `null` si estás al día. */
 export async function findNewVersion(): Promise<NewVersion | null> {

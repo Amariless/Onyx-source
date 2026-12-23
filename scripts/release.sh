@@ -10,7 +10,7 @@
 #      ~/.tauri/onyx-updater.key nunca sube a GitHub) y escribe latest.json.
 #   4. Crea la release pública con todo.
 #
-# Uso: scripts/release.sh ["notas de la versión"]
+# Uso: scripts/release.sh ["notas"]  (sin notas: docs/release-notes/<versión>.md)
 # Requisitos: gh (con sesión), la clave del actualizador y lo de Android.
 set -euo pipefail
 
@@ -24,6 +24,10 @@ command -v pnpm >/dev/null 2>&1 && PNPM=(pnpm)
 
 VERSION="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
 TAG="v$VERSION"
+# notas por defecto: docs/release-notes/<versión>.md (en inglés, para usuarios)
+if [ -z "$NOTES" ] && [ -f "docs/release-notes/$VERSION.md" ]; then
+  NOTES="$(cat "docs/release-notes/$VERSION.md")"
+fi
 OUT="$ROOT/dist/release/$TAG"
 echo "== Onyx $TAG"
 
@@ -92,12 +96,12 @@ JS
 # 4. release pública
 BODY="${NOTES:-Onyx $VERSION}
 
-**Descargas**
+**Downloads**
 - Windows: \`Onyx_${VERSION}_x64-setup.exe\`
-- Linux: \`Onyx_${VERSION}_amd64.AppImage\` (dale permiso de ejecución)
+- Linux: \`Onyx_${VERSION}_amd64.AppImage\` (make it executable first)
 - Android 8.0+: \`Onyx_${VERSION}_android-arm64.apk\`
 
-Las versiones de escritorio instaladas se actualizan solas; en Android, la app la descarga y solo hay que aceptar la instalación."
+Installed desktop versions update themselves. On Android, the app downloads the update and you only need to accept the install."
 gh release create "$TAG" --repo "$PUBLIC" --title "Onyx $VERSION" --notes "$BODY" \
   "$SETUP" "$APPIMAGE" "$APK" "$OUT/latest.json" "$SETUP.sig" "$APPIMAGE.sig"
 echo "== Publicado: https://github.com/$PUBLIC/releases/tag/$TAG"
