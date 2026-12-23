@@ -66,7 +66,7 @@ export function PdfView({ url, compact = false, height, active = false, onOpen, 
       .then((d) => {
         loaded = d
         if (alive) setDoc(d)
-        else void d.destroy()
+        else void d.loadingTask.destroy()
       })
       .catch((e) => {
         if (!alive) return
@@ -76,7 +76,7 @@ export function PdfView({ url, compact = false, height, active = false, onOpen, 
       })
     return () => {
       alive = false
-      void loaded?.destroy()
+      void loaded?.loadingTask.destroy()
     }
     // onError es solo un aviso
     // eslint-disable-next-line react-hooks/exhaustive-deps

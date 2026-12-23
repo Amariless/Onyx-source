@@ -9,3 +9,7 @@ allowBuilds:
   "@tauri-apps/cli-win32-x64-msvc": true
   "@tauri-apps/cli-darwin-x64": true
   "@tauri-apps/cli-darwin-arm64": true
+
+# mermaid pide una KaTeX anterior, con un aviso de seguridad
+overrides:
+  "mermaid>katex": 0.19.1
