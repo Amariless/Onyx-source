@@ -1811,3 +1811,10 @@ test('archivo soltado donde nadie lo recoge: la ventana no navega y en Windows d
   await expect(toast.locator('.toast-action')).toHaveText('Abrir un archivo .md suelto…')
   expect(page.url()).toContain('/dev/mock.html')
 })
+
+test('primer uso en un sistema con un idioma que Onyx no tiene: sale en inglés', async ({ browser }) => {
+  const page = await (await browser.newContext({ locale: 'ja-JP' })).newPage()
+  await page.goto('http://localhost:5174/dev/mock.html?firstrun=1')
+  await expect(page.getByRole('heading', { name: 'Welcome to Onyx' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Automatic (English)' })).toHaveAttribute('aria-pressed', 'true')
+})
