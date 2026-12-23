@@ -873,6 +873,32 @@ export function App() {
     }
   }, [receiveLoose])
   const pickLoose = useCallback(() => void api.loosePick().then(receiveLoose).catch(showError), [receiveLoose, showError])
+  // un archivo soltado donde nadie lo recoge no debe hacer navegar al webview
+  // (en Windows el arrastre nativo va apagado y WebView2 abriría el archivo en
+  // lugar de la interfaz); allí, además, se dice cómo abrir un .md suelto
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const over = (e: DragEvent) => {
+      if (hasFiles(e) && !e.defaultPrevented) {
+        e.preventDefault()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'
+      }
+    }
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e) || e.defaultPrevented) return
+      e.preventDefault()
+      const md = [...(e.dataTransfer?.files ?? [])].some((f) => /\.(md|markdown)$/i.test(f.name))
+      if (md && /Windows/.test(navigator.userAgent) && !isMobile()) {
+        flash(tr('loose.dropHint'), { label: tr('loose.openFile'), run: pickLoose })
+      }
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
+  }, [flash, tr, pickLoose])
   const closeLoose = useCallback((id: number) => {
     void api.looseClose(id).catch(() => {})
     setLoose((list) => {

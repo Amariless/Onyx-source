@@ -1215,6 +1215,7 @@ export const es = {
   'error.loose_not_text': 'No es texto UTF-8: Onyx no lo puede abrir sin estropearlo',
   'loose.region': 'Archivo suelto',
   'loose.openFile': 'Abrir un archivo .md suelto…',
+  'loose.dropHint': 'En Windows, un .md suelto se abre con doble clic, con «Abrir con» o desde aquí.',
   'loose.close': 'Cerrar {name}',
   'loose.under': 'Debajo sigue abierto {name}',
   'loose.scope': 'Archivo suelto: se edita y se guarda en su sitio. Sin proyecto no hay búsqueda, enlaces entre páginas ni sincronización.',

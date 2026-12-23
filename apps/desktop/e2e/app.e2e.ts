@@ -1789,3 +1789,25 @@ test('grafo enorme: la simulación va en un worker y la ventana no se congela', 
   expect(worst).toBeLessThan(400)
   expect(errors).toEqual([])
 })
+
+test('archivo soltado donde nadie lo recoge: la ventana no navega y en Windows dice cómo abrir el .md', async ({ browser }) => {
+  const page = await (await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140' })).newPage()
+  await page.goto('http://localhost:5174/dev/mock.html')
+  await expect(page.locator('.sidebar')).toBeVisible({ timeout: 20_000 })
+  const prevented = await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['# hola'], 'nota.md', { type: 'text/markdown' }))
+    const opts = { dataTransfer: dt, bubbles: true, cancelable: true }
+    const target = document.querySelector('.sidebar') ?? document.body
+    const over = new DragEvent('dragover', opts)
+    target.dispatchEvent(over)
+    const drop = new DragEvent('drop', opts)
+    target.dispatchEvent(drop)
+    return [over.defaultPrevented, drop.defaultPrevented]
+  })
+  expect(prevented).toEqual([true, true])
+  const toast = page.locator('.toast')
+  await expect(toast).toContainText('doble clic')
+  await expect(toast.locator('.toast-action')).toHaveText('Abrir un archivo .md suelto…')
+  expect(page.url()).toContain('/dev/mock.html')
+})

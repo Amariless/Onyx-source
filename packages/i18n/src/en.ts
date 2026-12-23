@@ -1217,6 +1217,7 @@ export const en: Record<keyof typeof es, string> = {
   'error.loose_not_text': 'It isn’t UTF-8 text: Onyx can’t open it without damaging it',
   'loose.region': 'Loose file',
   'loose.openFile': 'Open a loose .md file…',
+  'loose.dropHint': 'On Windows, open a loose .md file by double clicking it, with "Open with", or from here.',
   'loose.close': 'Close {name}',
   'loose.under': '{name} is still open underneath',
   'loose.scope': 'Loose file: edited and saved where it is. Without a project there’s no search, no links between pages and no sync.',
