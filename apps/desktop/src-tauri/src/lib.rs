@@ -487,6 +487,12 @@ fn fit_window(w: &tauri::WebviewWindow, first_run: bool) {
         .ok()
         .flatten()
         .or_else(|| w.primary_monitor().ok().flatten())
+        // sin monitor principal (Wayland, Xvfb, algunos Xwayland): el primero
+        .or_else(|| {
+            w.available_monitors()
+                .ok()
+                .and_then(|v| v.into_iter().next())
+        })
     else {
         return;
     };
@@ -504,7 +510,12 @@ fn fit_window(w: &tauri::WebviewWindow, first_run: bool) {
         960f64.min(aw * 0.9),
         600f64.min(ah * 0.9),
     )));
-    let current = w.outer_size().map(|s| s.to_logical::<f64>(scale)).ok();
+    // aún sin mostrar, GTK dice 0x0: entonces vale el tamaño de la configuración
+    let current = w
+        .outer_size()
+        .ok()
+        .filter(|s| s.width > 0 && s.height > 0)
+        .map(|s| s.to_logical::<f64>(scale));
     let pos = w.outer_position().map(|p| p.to_logical::<f64>(scale)).ok();
     let (mut width, mut height) = current.map_or((1440.0, 880.0), |s| (s.width, s.height));
     if first_run {
@@ -2112,7 +2123,11 @@ pub fn run() {
             }
             #[cfg(desktop)]
             if first_run {
-                if let Some(m) = app.primary_monitor().ok().flatten() {
+                if let Some(m) = app.primary_monitor().ok().flatten().or_else(|| {
+                    app.available_monitors()
+                        .ok()
+                        .and_then(|v| v.into_iter().next())
+                }) {
                     let (x, y, width, height) = first_geometry(&m);
                     window = window.inner_size(width, height).position(x, y);
                 }
