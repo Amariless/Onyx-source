@@ -177,6 +177,7 @@ export const api = {
   looseOpenDropped: (paths: string[]) => invoke<LooseTarget[]>('loose_open_dropped', { paths }),
   /** Elige archivos .md con el diálogo del sistema */
   loosePick: () => invoke<LooseTarget[]>('loose_pick'),
+  looseReveal: (id: number) => invoke<void>('loose_reveal', { id }),
   looseRead: (id: number) => invoke<LooseDoc>('loose_read', { id }),
   /** Guarda; con `base`, solo si el disco no cambió desde entonces. Devuelve la huella nueva */
   looseWrite: (id: number, body: string, base: string | null) => invoke<string>('loose_write', { id, body, base }),

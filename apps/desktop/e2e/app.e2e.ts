@@ -1689,9 +1689,9 @@ test('archivo .md suelto: se abre solo, sin escribir nada al abrir, y el proyect
 
 test('archivo .md suelto que no se puede abrir: se dice por qué y no se puede escribir encima', async ({ page }) => {
   await page.goto('/dev/mock.html?welcome=1')
-  await page.evaluate(() => (window as unknown as { __onyxLoose: { arrive: (id: number, name: string, body: string) => Promise<void> } }).__onyxLoose.arrive(5, 'enorme.md', 'x'))
+  await page.evaluate(() => (window as unknown as { __onyxLoose: { arrive: (id: number, name: string, body: string) => Promise<void> } }).__onyxLoose.arrive(5, 'gigante.md', 'x'))
   const view = page.locator('.loose-view')
-  await expect(view.getByText(/Es demasiado grande para el editor de páginas \(2.6 MB/)).toBeVisible()
+  await expect(view.getByText(/Es demasiado grande para abrirlo aquí \(80.0 MB; hasta 64 MB/)).toBeVisible()
   await expect(view.locator('.ProseMirror')).toBeHidden()
   await view.locator('.editor-content').click({ position: { x: 600, y: 330 } })
   await page.evaluate(() => (document.querySelector('.loose-view .ProseMirror') as HTMLElement | null)?.focus())
@@ -1699,6 +1699,27 @@ test('archivo .md suelto que no se puede abrir: se dice por qué y no se puede e
   await page.waitForTimeout(1000)
   expect(await page.evaluate(() => (window as unknown as { __onyxLoose: { writes: unknown[] } }).__onyxLoose.writes.length)).toBe(0)
   // se cierra y queda la pantalla de proyectos
-  await view.getByRole('button', { name: 'Cerrar enorme.md' }).click()
+  await view.getByRole('button', { name: 'Cerrar gigante.md' }).click()
   await expect(page.getByText('Empezar').first()).toBeVisible()
+})
+
+test('archivo .md suelto de más de 2 MB: entero como texto, sin cortar y sin escribir encima', async ({ page }) => {
+  await page.goto('/dev/mock.html?welcome=1')
+  await page.evaluate(() => (window as unknown as { __onyxLoose: { arrive: (id: number, name: string, body: string) => Promise<void> } }).__onyxLoose.arrive(6, 'enorme.md', 'x'))
+  const view = page.locator('.loose-view')
+  await expect(view.getByText(/Pesa más de 2 MB/)).toBeVisible()
+  await expect(view.locator('.ProseMirror')).toBeHidden()
+  const text = view.locator('.loose-text')
+  // entero: empieza por el frontmatter y acaba en «FIN»; las marcas no se interpretan
+  const got = await text.evaluate((el) => el.textContent ?? '')
+  expect(got.startsWith('---\ntitle: enorme\n---\nUna línea')).toBe(true)
+  expect(got.endsWith('FIN')).toBe(true)
+  expect(got.split('\n').length).toBe(40004)
+  expect(await text.locator('pre').count()).toBeGreaterThan(50)
+  await text.click()
+  await page.keyboard.type('nada')
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(() => (window as unknown as { __onyxLoose: { writes: unknown[] } }).__onyxLoose.writes.length)).toBe(0)
+  await view.getByRole('button', { name: 'Mostrar en su carpeta' }).click()
+  expect(await page.evaluate(() => (window as unknown as { __onyxLoose: { revealed: number[] } }).__onyxLoose.revealed)).toEqual([6])
 })

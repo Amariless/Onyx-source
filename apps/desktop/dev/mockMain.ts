@@ -520,14 +520,22 @@ mockIPC(
           return loosePending.splice(0).map(looseTarget)
         case 'loose_open_dropped':
           return []
+        case 'loose_reveal':
+          ;((window as unknown as { __onyxLoose: { revealed: number[] } }).__onyxLoose.revealed ??= []).push(a.id)
+          return null
         case 'loose_pick':
           addLoose(2, 'Otra nota.md', 'Texto de **otra** nota.\n')
           return [looseTarget(2)]
         case 'loose_read': {
-          if (looseFiles.get(a.id)?.name === 'enorme.md') return Promise.reject({ code: 'loose_too_big', message: '2.6 MB' })
+          if (looseFiles.get(a.id)?.name === 'gigante.md') return Promise.reject({ code: 'loose_too_big', message: '80.0 MB' })
           const f = looseFiles.get(a.id)
           if (!f) return Promise.reject({ code: 'loose_missing', message: '' })
-          return { body: f.body, frontmatter: false, readonly: f.readonly, hash: `h${f.version}` }
+          // «enorme.md»: más de lo que aguanta el editor, entero como texto
+          if (f.name === 'enorme.md') {
+            const line = 'Una línea de un archivo muy grande, con **marcas** que no se interpretan.\n'
+            return { body: `---\ntitle: enorme\n---\n${line.repeat(40000)}FIN`, frontmatter: true, readonly: false, hash: `h${f.version}`, large: true }
+          }
+          return { body: f.body, frontmatter: false, readonly: f.readonly, hash: `h${f.version}`, large: false }
         }
         case 'loose_write': {
           const f = looseFiles.get(a.id)

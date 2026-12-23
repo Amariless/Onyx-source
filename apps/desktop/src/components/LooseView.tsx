@@ -188,6 +188,8 @@ function LooseEditor({
   const [problem, setProblem] = useState<Problem>(null)
   const [error, setError] = useState<string | null>(null)
   const [fatal, setFatal] = useState<string | null>(null)
+  /** Demasiado grande para el editor: el archivo entero, como texto */
+  const [large, setLarge] = useState<string | null>(null)
   const [find, setFind] = useState<{ replace: boolean; initial: string; seq: number } | null>(null)
   const [slash, setSlashRaw] = useState<SlashState | null>(null)
   const slashRef = useRef<SlashState | null>(null)
@@ -270,6 +272,20 @@ function LooseEditor({
   const load = useCallback(async () => {
     if (!editor) return
     const doc = await api.looseRead(file.id)
+    if (doc.large) {
+      // demasiado grande para el editor: entero como texto, y nada se guarda encima
+      disk.current = { md: doc.body, source: null, hash: null }
+      editor.setEditable(false)
+      dirty.current = false
+      setLarge(doc.body)
+      setReadonly(doc.readonly)
+      setFrontmatter(false)
+      setProblem(null)
+      setError(null)
+      setStatus('saved')
+      return
+    }
+    setLarge(null)
     const { doc: content, source } = openMarkdown(doc.body)
     disk.current = { md: doc.body, source, hash: doc.hash }
     suppress.current = true
@@ -458,11 +474,21 @@ function LooseEditor({
                 {dir}
               </span>
             </p>
-            <p className="loose-scope">
-              {tr('loose.scope')} {frontmatter ? tr('loose.frontmatter') : ''}
-              {statusText && !readonly ? <span className={`loose-status is-${status}`}> · {statusText}</span> : null}
-            </p>
-            {readonly ? (
+            {large === null ? (
+              <p className="loose-scope">
+                {tr('loose.scope')} {frontmatter ? tr('loose.frontmatter') : ''}
+                {statusText && !readonly ? <span className={`loose-status is-${status}`}> · {statusText}</span> : null}
+              </p>
+            ) : null}
+            {large !== null ? (
+              <div className="loose-banner" role="status">
+                <FileText size={14} />
+                <span>{tr('loose.large')}</span>
+                <button type="button" className="btn-ghost btn-small" onClick={() => void api.looseReveal(file.id).catch((e) => setError(errorText(lang, e)))}>
+                  {tr('loose.reveal')}
+                </button>
+              </div>
+            ) : readonly ? (
               <p className="loose-banner" role="status">
                 <Lock size={14} /> {tr('loose.readonly')}
               </p>
@@ -492,13 +518,14 @@ function LooseEditor({
             {error ? <p className="error-text">{error}</p> : null}
             {fatal ? <p className="error-text">{fatal}</p> : null}
           </div>
-          <div className="editor-body" hidden={!!fatal}>
+          <div className="editor-body" hidden={!!fatal || large !== null}>
             <EditorContent editor={editor} />
           </div>
-          {editor && !readonly ? <FormatMenu editor={editor} tr={tr} /> : null}
+          {large !== null ? <LooseText text={large} label={file.name} /> : null}
+          {editor && !readonly && large === null ? <FormatMenu editor={editor} tr={tr} /> : null}
         </div>
-        {editor && !readonly ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
-        {editor && find ? <FindBar editor={editor} replace={find.replace} initial={find.initial} seq={find.seq} onClose={() => setFind(null)} tr={tr} /> : null}
+        {editor && !readonly && large === null ? <TableControls editor={editor} wrapRef={wrapRef} tr={tr} /> : null}
+        {editor && find && large === null ? <FindBar editor={editor} replace={find.replace} initial={find.initial} seq={find.seq} onClose={() => setFind(null)} tr={tr} /> : null}
         {slash && editor ? (
           <SlashMenuView
             x={slash.x}
@@ -513,5 +540,36 @@ function LooseEditor({
         ) : null}
       </div>
     </EditorEnvContext.Provider>
+  )
+}
+
+/**
+ * Un archivo demasiado grande para el editor, entero y sin editar. Va en
+ * trozos con `content-visibility: auto`: el navegador solo maqueta y pinta
+ * los que se ven, así que abrir decenas de MB no congela la ventana.
+ */
+function LooseText({ text, label }: { text: string; label: string }) {
+  const chunks = useMemo(() => {
+    const out: string[] = []
+    const size = 32_000
+    for (let at = 0; at < text.length; ) {
+      let end = Math.min(text.length, at + size)
+      if (end < text.length) {
+        const nl = text.indexOf('\n', end)
+        end = nl === -1 ? text.length : nl + 1
+      }
+      out.push(text.slice(at, end))
+      at = end
+    }
+    return out
+  }, [text])
+  return (
+    <div className="loose-text" tabIndex={0} role="document" aria-label={label}>
+      {chunks.map((c, i) => (
+        <pre key={i} className="loose-text-chunk">
+          {c}
+        </pre>
+      ))}
+    </div>
   )
 }

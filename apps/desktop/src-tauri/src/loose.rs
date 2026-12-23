@@ -35,9 +35,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
 /// Más grande que esto no se abre en el editor de páginas: medido, 1 MB tarda
-/// unos 4 s en abrirse y 2,5 MB deja la ventana sin responder más de 10 s
-/// (y casi 2 GB de memoria). Mejor decirlo que colgarse.
-const MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// unos 4 s en abrirse (casi todo en analizar el Markdown) y 2,5 MB deja la
+/// ventana sin responder más de 10 s (y casi 2 GB de memoria). Por encima se
+/// enseña entero como texto, sin editar.
+const EDITOR_MAX: u64 = 2 * 1024 * 1024;
+/// Ni como texto: más que esto no cabe con holgura en la memoria del webview.
+const TEXT_MAX: u64 = 64 * 1024 * 1024;
 
 /// Extensiones que se abren como archivo suelto.
 pub fn is_markdown(path: &Path) -> bool {
@@ -83,6 +86,9 @@ pub struct LooseDoc {
     pub readonly: bool,
     /// Huella de lo que hay en disco: guardar comprueba que no cambió
     pub hash: String,
+    /// Demasiado grande para el editor: `body` es el archivo entero (con su
+    /// frontmatter) y se enseña como texto, sin editar
+    pub large: bool,
 }
 
 /// Aviso de que el archivo cambió fuera de Onyx (o se borró).
@@ -101,6 +107,8 @@ struct LooseFile {
     hash: Option<blake3::Hash>,
     /// Lo que la nota enlaza y `onyx://` puede servir
     media: HashSet<PathBuf>,
+    /// Se leyó como texto (demasiado grande): no se escribe encima
+    large: bool,
     _watch: Option<Debouncer<RecommendedWatcher, RecommendedCache>>,
 }
 
@@ -276,6 +284,7 @@ fn register(app: &AppHandle, state: &AppState, path: PathBuf) -> LooseTarget {
             path,
             hash: None,
             media: HashSet::new(),
+            large: false,
             _watch: watch,
         },
     );
@@ -380,7 +389,7 @@ fn split(raw: &str) -> (&str, &str) {
 
 fn read_doc(path: &Path) -> CmdResult<(LooseDoc, blake3::Hash, String)> {
     let meta = fs::metadata(path).map_err(|_| err("loose_missing", path.display().to_string()))?;
-    if meta.len() > MAX_BYTES {
+    if meta.len() > TEXT_MAX {
         return Err(err(
             "loose_too_big",
             format!("{:.1} MB", meta.len() as f64 / (1024.0 * 1024.0)),
@@ -390,14 +399,23 @@ fn read_doc(path: &Path) -> CmdResult<(LooseDoc, blake3::Hash, String)> {
     let hash = blake3::hash(&bytes);
     let raw =
         String::from_utf8(bytes).map_err(|_| err("loose_not_text", path.display().to_string()))?;
+    let large = meta.len() > EDITOR_MAX;
     let (head, body) = split(&raw);
-    let body = body.replace("\r\n", "\n");
+    let frontmatter = head.trim_start_matches('\u{feff}').starts_with("---");
+    // como texto se enseña todo, frontmatter incluido
+    let body = if large {
+        raw.trim_start_matches('\u{feff}')
+    } else {
+        body
+    }
+    .replace("\r\n", "\n");
     Ok((
         LooseDoc {
-            frontmatter: head.trim_start_matches('\u{feff}').starts_with("---"),
+            frontmatter,
             readonly: is_readonly(path),
             hash: hash.to_hex().to_string(),
             body: body.clone(),
+            large,
         },
         hash,
         body,
@@ -508,6 +526,14 @@ pub async fn loose_pick(app: AppHandle) -> CmdResult<Vec<LooseTarget>> {
         .collect())
 }
 
+/// Enseña el archivo en su carpeta (para abrirlo con otro programa).
+#[cfg(desktop)]
+#[tauri::command]
+pub fn loose_reveal(state: State<'_, AppState>, id: u32) -> CmdResult<()> {
+    let path = state.loose.path_of(id)?;
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| err("io", e.to_string()))
+}
+
 #[tauri::command]
 pub async fn loose_read(state: State<'_, AppState>, id: u32) -> CmdResult<LooseDoc> {
     let path = state.loose.path_of(id)?;
@@ -515,10 +541,16 @@ pub async fn loose_read(state: State<'_, AppState>, id: u32) -> CmdResult<LooseD
     let (doc, hash, body) = tauri::async_runtime::spawn_blocking(move || read_doc(&read))
         .await
         .map_err(|e| err("io", e.to_string()))??;
-    let media = linked_media(&path, &body);
+    // como texto no se enseña ningún medio: no se abre la puerta a ninguno
+    let media = if doc.large {
+        HashSet::new()
+    } else {
+        linked_media(&path, &body)
+    };
     if let Some(f) = state.loose.inner.lock().files.get_mut(&id) {
         f.hash = Some(hash);
         f.media = media;
+        f.large = doc.large;
     }
     Ok(doc)
 }
@@ -533,6 +565,16 @@ pub async fn loose_write(
     base: Option<String>,
 ) -> CmdResult<String> {
     let path = state.loose.path_of(id)?;
+    if state
+        .loose
+        .inner
+        .lock()
+        .files
+        .get(&id)
+        .is_some_and(|f| f.large)
+    {
+        return Err(err("loose_readonly", path.display().to_string()));
+    }
     let target = path.clone();
     let written = body.clone();
     let hash = tauri::async_runtime::spawn_blocking(move || -> CmdResult<blake3::Hash> {
@@ -625,6 +667,29 @@ mod tests {
         assert_eq!(compose(Some("a\n"), "b\n"), "b\n");
         assert_eq!(compose(Some("\u{feff}a\n"), "b\n"), "\u{feff}b\n");
         assert_eq!(compose(None, "b\n"), "b\n");
+    }
+
+    #[test]
+    fn grande_se_lee_entero_como_texto() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("p.md");
+        fs::write(&small, "---\nt: 1\n---\nHola\r\n").unwrap();
+        let (doc, _, _) = read_doc(&small).unwrap();
+        assert!(!doc.large);
+        assert_eq!(doc.body, "Hola\n");
+        // más que el editor aguanta: entero, con su frontmatter, sin cortar
+        let big = dir.path().join("g.md");
+        let mut raw = String::from("\u{feff}---\nt: 1\n---\n");
+        while raw.len() as u64 <= EDITOR_MAX {
+            raw.push_str("Una línea de texto bastante normal, con acentos: ñandú.\r\n");
+        }
+        raw.push_str("FIN");
+        fs::write(&big, &raw).unwrap();
+        let (doc, _, _) = read_doc(&big).unwrap();
+        assert!(doc.large && doc.frontmatter);
+        assert!(doc.body.starts_with("---\nt: 1\n---\nUna línea"));
+        assert!(doc.body.ends_with("ñandú.\nFIN"));
+        assert_eq!(doc.body.len(), raw.len() - 3 - raw.matches("\r\n").count());
     }
 
     #[test]

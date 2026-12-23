@@ -2203,6 +2203,8 @@ pub fn run() {
             loose::loose_open_dropped,
             #[cfg(desktop)]
             loose::loose_pick,
+            #[cfg(desktop)]
+            loose::loose_reveal,
             loose::loose_read,
             loose::loose_write,
             loose::loose_close,

@@ -19,4 +19,9 @@ readonly: boolean,
 /**
  * Huella de lo que hay en disco: guardar comprueba que no cambió
  */
-hash: string, };
+hash: string, 
+/**
+ * Demasiado grande para el editor: `body` es el archivo entero (con su
+ * frontmatter) y se enseña como texto, sin editar
+ */
+large: boolean, };

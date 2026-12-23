@@ -6810,4 +6810,30 @@ button.settings-callout-icon:hover {
   .loose-head {
     padding: 28px 20px 0;
   }
+  .loose-text {
+    padding: 0 20px 48px;
+  }
+}
+
+/* archivo suelto demasiado grande para el editor: entero, como texto */
+.loose-text {
+  max-width: var(--onyx-page-width);
+  margin: 18px auto 0;
+  padding: 0 56px 64px;
+  box-sizing: border-box;
+  user-select: text;
+  font-family: var(--onyx-font-mono, monospace);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--onyx-text);
+  outline: none;
+}
+.loose-text-chunk {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* solo se maqueta y se pinta lo que se ve */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1200px;
 }
