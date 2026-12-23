@@ -141,11 +141,12 @@ pub fn paths_from_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> V
                 let rest = rest.strip_prefix("localhost").unwrap_or(rest);
                 let decoded = percent_encoding::percent_decode_str(rest).decode_utf8_lossy();
                 // Windows: file:///C:/…
-                let decoded = if decoded.len() > 3 && decoded.as_bytes()[2] == b':' {
-                    decoded[1..].to_string()
-                } else {
-                    decoded.to_string()
-                };
+                let decoded =
+                    if decoded.starts_with('/') && decoded.as_bytes().get(2) == Some(&b':') {
+                        decoded[1..].to_string()
+                    } else {
+                        decoded.to_string()
+                    };
                 PathBuf::from(decoded)
             }
             None => PathBuf::from(&arg),
@@ -593,6 +594,7 @@ mod tests {
                 format!("file://{}/Mis%20notas/otra.markdown", dir.path().display()),
                 "Mis notas/foto.png".into(),
                 "no-existe.md".into(),
+                "file://é:nota.md".into(), // dirección mal formada: se ignora
             ],
             dir.path(),
         );
