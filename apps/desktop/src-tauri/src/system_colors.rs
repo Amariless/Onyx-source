@@ -46,6 +46,10 @@ fn hex(r: u8, g: u8, b: u8) -> String {
 fn parse_color(v: &str) -> Option<String> {
     let v = v.trim();
     if let Some(h) = v.strip_prefix('#') {
+        // h[..6] corta por bytes: con un carácter no ASCII ahí, panic
+        if !h.is_ascii() {
+            return None;
+        }
         let h = match h.len() {
             6 => h.to_string(),
             8 => h[..6].to_string(),
@@ -404,6 +408,14 @@ mod tests {
     #[ignore]
     fn portal_de_verdad() {
         println!("portal: {:?}", from_portal());
+    }
+
+    #[test]
+    fn un_color_con_caracteres_raros_no_rompe() {
+        // 8 bytes tras «#» pero no ASCII: antes h[..6] partía un carácter
+        assert_eq!(parse_color("#aaaaañb"), None);
+        assert_eq!(parse_color("#ñññ"), None);
+        assert_eq!(parse_color("#3584E4ff"), Some("#3584e4".into()));
     }
 
     #[test]

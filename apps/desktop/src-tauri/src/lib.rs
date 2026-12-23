@@ -1045,6 +1045,13 @@ fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
     if let Ok(docs) = app.path().document_dir() {
         return Ok(docs.join("Onyx"));
     }
+    // sin xdg-user-dirs no hay «Documentos» configurado: ~/Documents si
+    // existe y, si no, ~/Onyx (a la vista, no escondido en ~/.local/share)
+    #[cfg(desktop)]
+    if let Ok(home) = app.path().home_dir() {
+        let docs = home.join("Documents");
+        return Ok(if docs.is_dir() { docs } else { home }.join("Onyx"));
+    }
     Ok(app
         .path()
         .app_data_dir()

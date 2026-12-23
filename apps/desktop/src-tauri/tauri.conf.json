@@ -34,8 +34,9 @@
     "targets": "all",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ],
@@ -48,8 +49,7 @@
       "deb": {
         "desktopTemplate": "onyx.desktop",
         "depends": [
-          "libwebkit2gtk-4.1-0",
-          "libgtk-3-0"
+          "libssl3 | libssl3t64"
         ],
         "recommends": [
           "gstreamer1.0-plugins-good",
@@ -58,6 +58,10 @@
       },
       "rpm": {
         "desktopTemplate": "onyx.desktop",
+        "depends": [
+          "libssl.so.3()(64bit)",
+          "libcrypto.so.3()(64bit)"
+        ],
         "recommends": [
           "gstreamer1-plugins-good",
           "gstreamer1-libav"
