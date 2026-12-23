@@ -62,7 +62,8 @@ import {
   type TagCount,
   type TaskInfo,
 } from '@onyx/format'
-import { api, errorText, isCmdError, setVaultRoot, vaultFileUrl, type ReleaseInfo, type VaultEntry, type VaultInfo } from './api'
+import { api, errorText, isCmdError, setVaultRoot, vaultFileUrl, type LooseTarget, type ReleaseInfo, type VaultEntry, type VaultInfo } from './api'
+import { LooseView, type LooseTab } from './components/LooseView'
 import { BasePage } from './components/BasePage'
 import { Calendar } from './components/Calendar'
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette'
@@ -771,6 +772,7 @@ export function App() {
     }
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      if (document.querySelector('.loose-view')) return
       e.preventDefault()
       e.stopPropagation()
       later(e.key === 'ArrowLeft' ? -1 : 1)
@@ -795,6 +797,72 @@ export function App() {
     },
     [go, view],
   )
+
+  // ── archivos .md sueltos (abiertos con Onyx, sin proyecto; ver loose.rs) ──
+  const [loose, setLoose] = useState<LooseTab[]>([])
+  const [looseActive, setLooseActive] = useState(0)
+  const receiveLoose = useCallback(
+    (targets: LooseTarget[]) => {
+      const free = targets.filter((t): t is LooseTab => t.id !== null)
+      // del proyecto abierto: se abre dentro de él, con sus enlaces y búsqueda
+      const inside = targets.find((t) => t.vault_rel)
+      if (inside?.vault_rel && !free.length) void selectNote(inside.vault_rel)
+      if (!free.length) return
+      setLoose((list) => [...list, ...free.filter((f) => !list.some((l) => l.id === f.id))])
+      setLooseActive(free[free.length - 1].id)
+    },
+    [selectNote],
+  )
+  const booted = vault !== undefined
+  useEffect(() => {
+    if (!booted) return
+    const take = () => void api.loosePending().then(receiveLoose).catch(() => {})
+    take()
+    const off = api.onLooseOpen(take)
+    return () => void off.then((f) => f()).catch(() => {})
+  }, [booted, receiveLoose])
+  // un .md soltado en la ventana, fuera de una página abierta (en ella se adjunta)
+  useEffect(() => {
+    if (isMobile()) return
+    let unlisten: (() => void) | null = null
+    let alive = true
+    api
+      .onFileDrop((e) => {
+        if (e.type !== 'drop') return
+        const md = e.paths.filter((p) => /\.(md|markdown)$/i.test(p))
+        if (!md.length || md.length !== e.paths.length) return
+        const over = document.elementFromPoint(e.x, e.y)
+        if (over?.closest('.editor-wrap:not(.loose-editor)') && !document.querySelector('.loose-view')) return
+        void api.looseOpenDropped(md).then(receiveLoose).catch(() => {})
+      })
+      .then((f) => (alive ? (unlisten = f) : f()))
+      .catch(() => {})
+    return () => {
+      alive = false
+      unlisten?.()
+    }
+  }, [receiveLoose])
+  const pickLoose = useCallback(() => void api.loosePick().then(receiveLoose).catch(showError), [receiveLoose, showError])
+  const closeLoose = useCallback((id: number) => {
+    void api.looseClose(id).catch(() => {})
+    setLoose((list) => {
+      const next = list.filter((f) => f.id !== id)
+      setLooseActive((a) => (a === id ? (next[next.length - 1]?.id ?? 0) : a))
+      return next
+    })
+  }, [])
+  const looseLayer = loose.length ? (
+    <LooseView
+      files={loose}
+      active={looseActive}
+      onActivate={setLooseActive}
+      onClose={closeLoose}
+      onOpenMore={isMobile() ? undefined : pickLoose}
+      projectName={vault ? config.project.name || projectName(vault.root) : null}
+      lang={lang}
+      tr={tr}
+    />
+  ) : null
 
   // ── pestañas ──────────────────────────────────────────────────────────
 
@@ -2085,7 +2153,7 @@ export function App() {
   useEffect(() => {
     // en burbuja: el editor se queda F2 si hay un adjunto elegido (lo renombra él)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F2' || e.defaultPrevented || (e.target as HTMLElement).closest?.('.tree, .dialog')) return
+      if (e.key !== 'F2' || e.defaultPrevented || (e.target as HTMLElement).closest?.('.tree, .dialog') || document.querySelector('.loose-view')) return
       if (view !== 'note' || !selectedRef.current) return
       e.preventDefault()
       renameCurrent()
@@ -2290,6 +2358,7 @@ export function App() {
           onDone={() => setFirstRun(false)}
           tr={tr}
         />
+        {looseLayer}
       </div>
     )
 
@@ -2316,6 +2385,7 @@ export function App() {
             void api.reorderVaults(roots).catch(showError)
           }}
           onOpenFolder={(root) => void api.openVaultFolder(root).catch(showError)}
+          onOpenFile={pickLoose}
           error={error}
           tr={tr}
         />
@@ -2327,6 +2397,7 @@ export function App() {
             <span>{toast.text}</span>
           </div>
         ) : null}
+        {looseLayer}
       </div>
     )
 
@@ -3030,6 +3101,7 @@ export function App() {
           </div>
         </div>
       ) : null}
+      {looseLayer}
     </div>
   )
 }

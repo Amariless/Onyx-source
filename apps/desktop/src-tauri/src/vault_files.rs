@@ -65,9 +65,16 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
 /// Registra el protocolo en el constructor de la app.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
-        let root = ctx
-            .app_handle()
-            .state::<crate::AppState>()
+        let state = ctx.app_handle().state::<crate::AppState>();
+        // `?loose=<id>`: un medio que enlaza un archivo suelto (loose.rs)
+        if let Some(id) = loose_id(&request) {
+            let scope = state.loose.media_scope(id);
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(respond_loose(scope.as_ref(), &request))
+            });
+            return;
+        }
+        let root = state
             .session
             .read()
             .as_ref()
@@ -79,17 +86,53 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
     })
 }
 
+fn loose_id(request: &Request<Vec<u8>>) -> Option<u32> {
+    request
+        .uri()
+        .query()?
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("loose="))?
+        .parse()
+        .ok()
+}
+
+fn refuse(status: StatusCode, why: &str) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(why.as_bytes().to_vec())
+        .unwrap()
+}
+
+/// Un medio de un archivo suelto: la ruta (relativa a la carpeta del archivo)
+/// tiene que ser exactamente uno de los que la nota enlaza.
+fn respond_loose(
+    scope: Option<&(PathBuf, std::collections::HashSet<PathBuf>)>,
+    request: &Request<Vec<u8>>,
+) -> Response<Vec<u8>> {
+    let Some((dir, allowed)) = scope else {
+        return refuse(StatusCode::NOT_FOUND, "no-vault");
+    };
+    let rel = percent_encoding::percent_decode(request.uri().path().as_bytes()).decode_utf8_lossy();
+    let path = match resolve(dir, &rel) {
+        Ok(p) if allowed.contains(&p) => p,
+        Err(Refusal::Missing) => return refuse(StatusCode::NOT_FOUND, "missing"),
+        _ => {
+            log::warn!("medio de un archivo suelto no permitido: {rel}");
+            return refuse(StatusCode::FORBIDDEN, "outside");
+        }
+    };
+    let base = Response::builder().header(ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    serve(&path, request, base).unwrap_or_else(|e| {
+        log::warn!("no se pudo leer {}: {e}", path.display());
+        refuse(StatusCode::INTERNAL_SERVER_ERROR, "io")
+    })
+}
+
 fn respond(root: Option<&Path>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let rel = percent_encoding::percent_decode(request.uri().path().as_bytes()).decode_utf8_lossy();
     let base = Response::builder().header(ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    let refuse = |status: StatusCode, why: &str| {
-        Response::builder()
-            .status(status)
-            .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(CONTENT_TYPE, "text/plain; charset=utf-8")
-            .body(why.as_bytes().to_vec())
-            .unwrap()
-    };
     let path = match root.ok_or(Refusal::NoVault).and_then(|r| resolve(r, &rel)) {
         Ok(p) => p,
         Err(Refusal::Missing) => {
@@ -225,6 +268,29 @@ mod tests {
             respond(None, &req("a.png", None)).status(),
             StatusCode::NOT_FOUND
         );
+    }
+
+    /// De un archivo suelto, solo lo que enlaza: ni el vecino ni lo de fuera.
+    #[test]
+    fn archivo_suelto_solo_sus_medios() {
+        let dir = tempfile::tempdir().unwrap();
+        let notas = dir.path().canonicalize().unwrap().join("notas");
+        std::fs::create_dir_all(notas.join("img")).unwrap();
+        std::fs::write(notas.join("img/a b.png"), b"x").unwrap();
+        std::fs::write(notas.join("vecino.png"), b"x").unwrap();
+        std::fs::write(dir.path().join("fuera.png"), b"x").unwrap();
+        let scope = (notas.clone(), [notas.join("img/a b.png")].into());
+        let get = |p: &str| respond_loose(Some(&scope), &req(&format!("{p}?loose=1"), None));
+        assert_eq!(get("img/a%20b.png").status(), StatusCode::OK);
+        assert_eq!(get("vecino.png").status(), StatusCode::FORBIDDEN);
+        assert_eq!(get("../fuera.png").status(), StatusCode::FORBIDDEN);
+        assert_eq!(get("no.png").status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            respond_loose(None, &req("img/a%20b.png?loose=9", None)).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(loose_id(&req("x.png?loose=7", None)), Some(7));
+        assert_eq!(loose_id(&req("x.png?p=abc", None)), None);
     }
 
     #[test]

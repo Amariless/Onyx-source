@@ -30,6 +30,11 @@ export interface EditorEnv {
   extensions: () => Extensions
   /** Iconos de las páginas (los enlaces los muestran) */
   icons: ReadonlyMap<string, PageIconData>
+  /**
+   * Archivo suelto (sin proyecto): URL de un medio por su ruta relativa a la
+   * carpeta de la nota. Sin proyecto no hay renombrar, abrir ni notas incrustadas.
+   */
+  fileUrl?: (rel: string) => string
 }
 
 export const EditorEnvContext = createContext<EditorEnv>({

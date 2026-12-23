@@ -990,8 +990,11 @@ function MediaView({ node, selected, updateAttributes, editor, getPos }: NodeVie
   const { label, size } = splitAlt(node.attrs.alt as string | null)
   const rel = resolveFrom(env.notePath, path)
   const kind = (web?.kind ?? fileKind(rel ?? path)) as string
-  const url = assetUrl(path, env.notePath, env.fileSet)
-  const vaultPath = rel && env.fileSet.has(rel) ? rel : (resolveFrom('', path) ?? rel)
+  // en un archivo suelto, lo de fuera de su carpeta llega al backend y este
+  // lo rechaza (se explica por qué en lugar de un «no se pudo abrir»)
+  const external = /^[a-z][\w+.-]*:/i.test(path)
+  const url = env.fileUrl && !external ? env.fileUrl(rel ?? path) : assetUrl(path, env.notePath, env.fileSet)
+  const vaultPath = env.fileUrl ? null : rel && env.fileSet.has(rel) ? rel : (resolveFrom('', path) ?? rel)
   return (
     <NodeViewWrapper as="span" className={`media ${selected ? 'is-selected' : ''}`}>
       <MediaBlock
@@ -1068,7 +1071,12 @@ export const Embed = Node.create({
       const path = String(node.attrs.path ?? '')
       return (
         <NodeViewWrapper className={`embed ${selected ? 'is-selected' : ''}`}>
-          <Media kind={fileKind(path)} url={assetUrl(path, env.notePath, env.fileSet)} name={baseName(path)} vaultPath={path} />
+          <Media
+            kind={fileKind(path)}
+            url={env.fileUrl ? env.fileUrl(path) : assetUrl(path, env.notePath, env.fileSet)}
+            name={baseName(path)}
+            vaultPath={env.fileUrl ? null : path}
+          />
         </NodeViewWrapper>
       )
     }))
@@ -1230,8 +1238,15 @@ function WikiEmbedView({ node, selected, updateAttributes, editor, getPos }: Nod
   const target = String(node.attrs.target ?? '')
   const alias = node.attrs.alias as string | null
   const [file, subpath] = splitWikiTarget(target)
-  // `![[#Sección]]`: sección de la propia nota
-  const resolved = file.trim() ? resolveWiki(env.notePath, file, env.files) : env.notePath
+  // `![[#Sección]]`: sección de la propia nota. En un archivo suelto (sin
+  // proyecto) solo se resuelven medios, por su ruta junto a la nota
+  const resolved = !file.trim()
+    ? env.notePath
+    : env.fileUrl
+      ? fileKind(file) === 'note'
+        ? null
+        : file.trim()
+      : resolveWiki(env.notePath, file, env.files)
   const size = parseSize(alias)
   let body: JSX.Element
   if (!resolved) {
@@ -1255,8 +1270,8 @@ function WikiEmbedView({ node, selected, updateAttributes, editor, getPos }: Nod
     body = (
       <MediaBlock
         kind={kind === ('note' as MediaKind) ? 'file' : kind}
-        url={vaultFileUrl(resolved)}
-        vaultPath={resolved}
+        url={env.fileUrl ? env.fileUrl(resolved) : vaultFileUrl(resolved)}
+        vaultPath={env.fileUrl ? null : resolved}
         name={name}
         size={size ?? {}}
         crop={null}

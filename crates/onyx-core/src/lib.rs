@@ -871,7 +871,10 @@ fn frontmatter_header(raw: &str) -> &str {
     &raw[..len]
 }
 
-fn frontmatter_len(raw: &str) -> usize {
+/// Bytes del principio que son frontmatter (con las líneas en blanco que lo
+/// siguen); 0 si no hay. Sin contar una posible marca BOM delante si no hay
+/// frontmatter.
+pub fn frontmatter_len(raw: &str) -> usize {
     let bom = if raw.starts_with('\u{feff}') { 3 } else { 0 };
     let rest = &raw[bom..];
     let after = if rest.starts_with("---\n") {

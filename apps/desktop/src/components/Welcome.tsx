@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowRight, FolderOpen, GitBranch, MoreHorizontal, Plus, Settings, Trash2, X } from 'lucide-react'
+import { ArrowRight, FileText, FolderOpen, GitBranch, MoreHorizontal, Plus, Settings, Trash2, X } from 'lucide-react'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import type { VaultEntry } from '../api'
 import { isMobile } from '../platform'
@@ -26,6 +26,8 @@ interface Props {
   onReorder: (roots: string[]) => void
   /** Abre la carpeta del proyecto en el explorador */
   onOpenFolder: (root: string) => void
+  /** Abre un archivo .md suelto, sin proyecto (solo escritorio) */
+  onOpenFile?: () => void
   error: string | null
   lang: Lang
   tr: (key: I18nKey, vars?: Record<string, string | number>) => string
@@ -38,7 +40,7 @@ const NO_COLOR = 'var(--onyx-accent)'
  * Pantalla de inicio de la app (sin proyecto abierto): los proyectos de
  * este equipo como tarjetas, y a un lado cómo empezar otro.
  */
-export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onSettings, onForget, onDelete, onReorder, onOpenFolder, error, lang, tr }: Props) {
+export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onSettings, onForget, onDelete, onReorder, onOpenFolder, onOpenFile, error, lang, tr }: Props) {
   const [dialog, setDialog] = useState<'new' | 'clone' | null>(null)
   const [menu, setMenu] = useState<{ root: string; at: DOMRect } | null>(null)
   const mobile = isMobile()
@@ -167,6 +169,11 @@ export function Welcome({ projects, onOpen, onChoose, onCreate, onClone, onSetti
               </span>
             </button>
           </div>
+          {!mobile && onOpenFile ? (
+            <button type="button" className="link-button launcher-file" onClick={onOpenFile}>
+              <FileText size={14} /> {tr('loose.openFile')}
+            </button>
+          ) : null}
           {error ? <p className="error-text">{error}</p> : null}
           <p className="launcher-desc">{tr('welcome.desc')}</p>
         </aside>

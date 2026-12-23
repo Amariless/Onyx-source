@@ -3,9 +3,12 @@ Categories={{categories}}
 Comment={{comment}}
 Comment[en]=Notes and pages kept as Markdown files you own
 Keywords=notas;páginas;markdown;wiki;notes;pages;
-Exec={{exec}}
+Exec={{exec}} %F
 Icon={{icon}}
 Name={{name}}
 StartupWMClass=com.onyx.notes
 Terminal=false
 Type=Application
+{{#if mime_type}}
+MimeType={{mime_type}}
+{{/if}}

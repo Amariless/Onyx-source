@@ -54,7 +54,7 @@ export function MediaBlock(props: Props): JSX.Element {
   const [captionOpen, setCaptionOpen] = useState(false)
   const captionRef = useRef<HTMLInputElement>(null)
   /** Por qué no carga el archivo (se pregunta al backend solo si falla) */
-  const [problem, setProblem] = useState<'missing' | 'outside' | 'unreadable' | null>(null)
+  const [problem, setProblem] = useState<Awaited<ReturnType<typeof fileProblem>> | null>(null)
   useEffect(() => setProblem(null), [url])
   const fail = useCallback(() => {
     void fileProblem(url).then(setProblem)

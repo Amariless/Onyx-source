@@ -810,6 +810,8 @@ test.describe('móvil', () => {
     await page.goto('/dev/mock.html')
     await page.getByRole('navigation', { name: 'Navegación' }).getByRole('button', { name: 'Páginas' }).click()
     await expect(page.locator('.app-frame.nav-open')).toBeVisible()
+    // el cajón entra deslizándose: medir las filas a mitad de camino las deja fuera de la pantalla
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
     const touch = (type: string, x: number, y: number) =>
       page.evaluate(
         ([type, x, y]) => {
@@ -1625,4 +1627,78 @@ test('primer uso: idioma, aspecto y carpeta en una pantalla; se puede saltar y n
   await page.reload()
   await page.getByRole('button', { name: 'Saltar' }).click()
   await expect(page.getByText('Aún no tienes proyectos')).toBeVisible()
+})
+
+test('archivo .md suelto: se abre solo, sin escribir nada al abrir, y el proyecto sigue debajo', async ({ page }) => {
+  await page.goto('/dev/mock.html?loose=1')
+  const view = page.locator('.loose-view')
+  await expect(view.getByRole('heading', { name: 'Lista de la compra' })).toBeVisible()
+  await expect(view.locator('.loose-path')).toContainText('/home/demo/Descargas')
+  await expect(view.getByText(/Sin proyecto no hay búsqueda/)).toBeVisible()
+  await expect(view.locator('.onyx-page li').first()).toContainText('pan')
+  // abrir y esperar: ni un byte escrito
+  await page.waitForTimeout(1200)
+  type Loose = { writes: { id: number; body: string; base: string | null }[]; closed: number[]; external: (id: number, body: string | null) => Promise<void>; arrive: (id: number, name: string, body: string) => Promise<void> }
+  const loose = () => page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.writes.length)
+  expect(await loose()).toBe(0)
+  // los atajos del proyecto de debajo no se disparan (Ctrl+N no crea una página)
+  await page.keyboard.press('Control+n')
+  await expect(page.locator('.dialog-overlay')).toHaveCount(0)
+
+  // editar: se guarda en su sitio, comprobando que el disco no cambió
+  await view.locator('.onyx-page h1').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' semanal')
+  await expect(view.getByText('Guardado')).toBeVisible()
+  const first = await page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.writes[0])
+  expect(first.base).toBe('h1')
+  expect(first.body).toContain('# Compra semanal')
+  expect(first.body).toContain('<div align="center">html</div>')
+
+  // cambiado fuera sin nada pendiente: se recarga solo
+  await page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.external(1, '# Desde fuera\n'))
+  await expect(view.locator('.onyx-page h1')).toHaveText('Desde fuera')
+
+  // los enlaces entre páginas necesitan proyecto: se dice, sin error
+  await view.locator('.onyx-page h1').click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/tabla')
+  await expect(page.locator('.slash-menu')).toBeVisible()
+  await expect(page.locator('.slash-menu')).not.toContainText('Página')
+  await page.keyboard.press('Escape')
+
+  // borrado fuera: se ofrece guardarlo de nuevo
+  await page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.external(1, null))
+  await expect(view.getByText('El archivo se borró o se movió fuera de Onyx.')).toBeVisible()
+  await view.getByRole('button', { name: 'Guardarlo de nuevo aquí' }).click()
+  await expect(view.getByText('El archivo se borró')).toHaveCount(0)
+
+  // otro desde fuera con Onyx abierto: llega a esta ventana, en otra pestaña
+  await page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.arrive(3, 'Diario.md', 'Hoy.\n'))
+  await expect(view.getByRole('tab', { name: /Diario\.md/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(view.getByRole('heading', { name: 'Diario' })).toBeVisible()
+
+  // cerrar los dos: el proyecto sigue abierto debajo, como estaba
+  await view.getByRole('button', { name: 'Cerrar Diario.md' }).click()
+  await view.getByRole('button', { name: 'Cerrar Lista de la compra.md' }).click()
+  await expect(view).toHaveCount(0)
+  await expect(page.locator('.sidebar')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __onyxLoose: Loose }).__onyxLoose.closed.sort())).toEqual([1, 3])
+})
+
+test('archivo .md suelto que no se puede abrir: se dice por qué y no se puede escribir encima', async ({ page }) => {
+  await page.goto('/dev/mock.html?welcome=1')
+  await page.evaluate(() => (window as unknown as { __onyxLoose: { arrive: (id: number, name: string, body: string) => Promise<void> } }).__onyxLoose.arrive(5, 'enorme.md', 'x'))
+  const view = page.locator('.loose-view')
+  await expect(view.getByText(/Es demasiado grande para el editor de páginas \(2.6 MB/)).toBeVisible()
+  await expect(view.locator('.ProseMirror')).toBeHidden()
+  await view.locator('.editor-content').click({ position: { x: 600, y: 330 } })
+  await page.evaluate(() => (document.querySelector('.loose-view .ProseMirror') as HTMLElement | null)?.focus())
+  await page.keyboard.type('texto que no debe guardarse')
+  await page.waitForTimeout(1000)
+  expect(await page.evaluate(() => (window as unknown as { __onyxLoose: { writes: unknown[] } }).__onyxLoose.writes.length)).toBe(0)
+  // se cierra y queda la pantalla de proyectos
+  await view.getByRole('button', { name: 'Cerrar enorme.md' }).click()
+  await expect(page.getByText('Empezar').first()).toBeVisible()
 })

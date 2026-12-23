@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react'
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 /** ¿Hay un diálogo abierto? (los atajos de la app no actúan por debajo) */
-export const dialogOpen = () => document.querySelector('.dialog-overlay') !== null
+/** Hay un diálogo (o un archivo suelto encima de todo): los atajos de la app esperan. */
+export const dialogOpen = () => document.querySelector('.dialog-overlay, .loose-view') !== null
 
 /**
  * Lo que hace todo diálogo: Esc lo cierra, el foco no se escapa a lo de

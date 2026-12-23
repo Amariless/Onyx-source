@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, FolderOpen } from 'lucide-react'
+import { Check, CheckSquare, FileText, FolderOpen, Square } from 'lucide-react'
 import { langNames, langs, type I18nKey, type Lang } from '@onyx/i18n'
 import type { GithubAccount } from '@onyx/format'
 import { api, errorText } from '../api'
@@ -97,14 +97,30 @@ export function FirstRun({ lang, onLang, appearance, onAppearance, onDone, tr }:
               </div>
             </div>
 
-            <div className="first-run-row">
+            <div className="first-run-row is-stacked">
               <span className="first-run-label" id="fr-theme">
                 {tr('firstRun.theme')}
               </span>
-              <div className="seg" role="group" aria-labelledby="fr-theme">
+              <div className="fr-swatches" role="group" aria-labelledby="fr-theme">
                 {THEMES.map((t) => (
-                  <button key={t.id} type="button" aria-pressed={theme === t.id} className={theme === t.id ? 'is-active' : ''} onClick={() => onAppearance({ theme: t.id })}>
-                    {tr(t.label)}
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={theme === t.id}
+                    className={`fr-swatch is-${t.id === SYSTEM_THEME ? 'system' : t.id} ${theme === t.id ? 'is-active' : ''}`}
+                    onClick={() => onAppearance({ theme: t.id })}
+                  >
+                    <span className="fr-swatch-art" aria-hidden="true">
+                      <span className="fr-swatch-page">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </span>
+                    <span className="fr-swatch-name">
+                      {theme === t.id ? <Check size={13} /> : null}
+                      {tr(t.label)}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -166,7 +182,49 @@ export function FirstRun({ lang, onLang, appearance, onAppearance, onDone, tr }:
             </button>
           </div>
         </div>
+        {!mobile ? <Stage tr={tr} /> : null}
       </main>
     </div>
+  )
+}
+
+/**
+ * Lo que Onyx es, a la vista: una página con bloques (en el idioma y el
+ * aspecto elegidos, que cambian al momento) y debajo el archivo Markdown
+ * que queda en la carpeta.
+ */
+function Stage({ tr }: { tr: Props['tr'] }) {
+  const title = tr('firstRun.sampleTitle')
+  const lead = tr('firstRun.sampleLead')
+  const t1 = tr('firstRun.sampleTask1')
+  const t2 = tr('firstRun.sampleTask2')
+  return (
+    <aside className="fr-stage" aria-hidden="true">
+      <div className="fr-slab">
+        <div className="fr-slab-side">
+          <span className="fr-slab-brand" />
+          <i className="is-active" />
+          <i />
+          <i />
+        </div>
+        <div className="fr-slab-page">
+          <span className="fr-slab-title">{title}</span>
+          <span className="fr-slab-text">{lead}</span>
+          <span className="fr-slab-task is-done">
+            <CheckSquare size={15} /> {t1}
+          </span>
+          <span className="fr-slab-task">
+            <Square size={15} /> {t2}
+          </span>
+        </div>
+      </div>
+      <div className="fr-file">
+        <span className="fr-file-name">
+          <FileText size={13} /> {title}.md
+        </span>
+        <pre>{`# ${title}\n\n${lead}\n\n- [x] ${t1}\n- [ ] ${t2}`}</pre>
+      </div>
+      <p className="fr-stage-caption">{tr('firstRun.sampleCaption')}</p>
+    </aside>
   )
 }

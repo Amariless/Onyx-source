@@ -13,6 +13,7 @@ mod covers;
 mod export;
 mod link_preview;
 mod logs;
+mod loose;
 mod media;
 mod pdf_text;
 mod plugins;
@@ -437,6 +438,8 @@ fn stamp_of(path: &std::path::Path) -> Option<FileStamp> {
 #[derive(Default)]
 pub struct AppState {
     session: RwLock<Option<Arc<Session>>>,
+    /// Archivos `.md` sueltos abiertos (fuera de cualquier proyecto)
+    loose: loose::LooseState,
 }
 
 impl AppState {
@@ -2003,13 +2006,29 @@ pub fn run() {
     // clase de X11.
     #[cfg(target_os = "linux")]
     gtk::glib::set_prgname(Some("com.onyx.notes"));
+    // AppImage: el programa arranca en la carpeta del AppImage (WebKit busca
+    // allí sus procesos auxiliares). Mientras se mira si ya hay un Onyx
+    // abierto, la carpeta es la de verdad, para que `onyx nota.md` con una
+    // ruta relativa llegue bien a la ventana que ya está; en `setup` se vuelve.
+    #[cfg(target_os = "linux")]
+    let appimage_dir = std::env::var_os("APPDIR").and_then(|_| {
+        let inside = std::env::current_dir().ok()?;
+        std::env::set_current_dir(loose::launch_dir()).ok()?;
+        Some(inside)
+    });
     let builder = vault_files::register(tauri::Builder::default().plugin(logs::plugin()));
     // Escritorio: una sola ventana de Onyx (abrirlo otra vez trae la que hay:
     // dos procesos escribiendo el mismo proyecto acabarían pisándose), su
     // tamaño y posición se recuerdan, y se actualiza solo (en el móvil, la tienda)
     #[cfg(desktop)]
     let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // `onyx nota.md` (o «Abrir con») con Onyx ya abierto: a esta ventana
+            let files =
+                loose::paths_from_args(args.into_iter().skip(1), std::path::Path::new(&cwd));
+            if app.state::<AppState>().loose.push_pending(files) {
+                let _ = app.emit("loose-open", ());
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -2036,9 +2055,20 @@ pub fn run() {
     builder
         .manage(AppState::default())
         .manage(ai::AiRuns::default())
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(target_os = "linux")]
+            if let Some(dir) = &appimage_dir {
+                let _ = std::env::set_current_dir(dir);
+            }
             let handle = app.handle().clone();
             logs::start(&handle);
+            // `onyx nota.md`, doble clic o «Abrir con» (Linux y Windows: llega
+            // como argumento; macOS, con `RunEvent::Opened`)
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            {
+                let files = loose::paths_from_args(std::env::args().skip(1), &loose::launch_dir());
+                app.state::<AppState>().loose.push_pending(files);
+            }
             // lo que dejó una actualización ya instalada (instalador, APK)
             let leftovers = handle.clone();
             std::thread::spawn(move || media::clean_update_leftovers(&leftovers));
@@ -2160,8 +2190,22 @@ pub fn run() {
             }
             Ok(())
         })
+        // archivos soltados en la ventana (Linux): la interfaz solo podrá abrir
+        // como archivo suelto lo que el usuario soltó de verdad
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<AppState>().loose.offer(paths);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             vault_info,
+            loose::loose_pending,
+            loose::loose_open_dropped,
+            #[cfg(desktop)]
+            loose::loose_pick,
+            loose::loose_read,
+            loose::loose_write,
+            loose::loose_close,
             open_vault,
             list_vaults,
             reorder_vaults,
@@ -2256,8 +2300,19 @@ pub fn run() {
             sync::github_create_repo,
             sync::clone_vault
         ])
-        .run(context())
-        .expect("error ejecutando Onyx");
+        .build(context())
+        .expect("error ejecutando Onyx")
+        .run(|_app, _event| {
+            // macOS: abrir un .md con Onyx llega como evento, no como argumento
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                let files: Vec<String> = urls.iter().map(|u| u.to_string()).collect();
+                let files = loose::paths_from_args(files, std::path::Path::new("/"));
+                if _app.state::<AppState>().loose.push_pending(files) {
+                    let _ = _app.emit("loose-open", ());
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -2345,6 +2400,9 @@ mod tests {
         NoteRecord::export_all().unwrap();
         CssSnippet::export_all().unwrap();
         sync::SyncInfo::export_all().unwrap();
+        loose::LooseTarget::export_all().unwrap();
+        loose::LooseDoc::export_all().unwrap();
+        loose::LooseChanged::export_all().unwrap();
         plugins::PluginInfo::export_all().unwrap();
         ai::AiSettings::export_all().unwrap();
         ai::AiMessage::export_all().unwrap();

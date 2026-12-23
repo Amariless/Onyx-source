@@ -15,5 +15,20 @@
         "decorations": false
       }
     ]
+  },
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "mimeType": "text/markdown",
+        "name": "Markdown",
+        "description": "Markdown",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

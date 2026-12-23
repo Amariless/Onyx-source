@@ -711,6 +711,8 @@ export function NoteEditor(props: Props) {
     let unlisten: (() => void) | null = null
     api
       .onFileDrop((e) => {
+        // con un archivo suelto encima, lo soltado no es para esta página
+        if (document.querySelector('.loose-view')) return
         const r = wrap.getBoundingClientRect()
         const inside = e.x >= r.left && e.x <= r.right && e.y >= r.top && e.y <= r.bottom
         wrap.classList.toggle('is-file-over', e.type === 'over' && inside)

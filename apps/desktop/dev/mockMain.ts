@@ -474,6 +474,40 @@ mockConvertFileSrc('linux')
     return asset(p, proto)
   }
 }
+// archivos .md sueltos (loose.rs): `?loose=1` llega uno como al abrirlo con Onyx
+const looseFiles = new Map<number, { name: string; path: string; body: string; version: number; readonly: boolean }>()
+const loosePending: number[] = []
+const addLoose = (id: number, name: string, body: string, readonly = false) => {
+  looseFiles.set(id, { name, path: `/home/demo/Descargas/${name}`, body, version: 1, readonly })
+}
+const looseTarget = (id: number) => {
+  const f = looseFiles.get(id)!
+  return { id, vault_rel: null, name: f.name, path: f.path }
+}
+if (new URLSearchParams(location.search).get('loose') === '1') {
+  addLoose(1, 'Lista de la compra.md', '# Compra\n\n- [ ] pan\n- [x] café\n\n<div align="center">html</div>\n')
+  loosePending.push(1)
+}
+const looseWrites: { id: number; body: string; base: string | null }[] = []
+;(window as unknown as Record<string, unknown>).__onyxLoose = {
+  writes: looseWrites,
+  closed: [] as number[],
+  /** Otro programa cambia (o borra, con `null`) el archivo */
+  external: async (id: number, body: string | null) => {
+    const f = looseFiles.get(id)!
+    if (body === null) looseFiles.delete(id)
+    else Object.assign(f, { body, version: f.version + 1 })
+    const { emit } = await import('@tauri-apps/api/event')
+    await emit('loose-changed', { id, gone: body === null })
+  },
+  /** Llega uno nuevo desde otra instancia (`onyx otra.md` con Onyx abierto) */
+  arrive: async (id: number, name: string, body: string) => {
+    addLoose(id, name, body)
+    loosePending.push(id)
+    const { emit } = await import('@tauri-apps/api/event')
+    await emit('loose-open', null)
+  },
+}
 const newer = new URLSearchParams(location.search).get('update')
 mockIPC(
   (cmd, payload) => {
@@ -482,6 +516,31 @@ mockIPC(
       switch (cmd) {
         case 'vault_info':
           return vaultOpen.root ? { root: vaultOpen.root } : null
+        case 'loose_pending':
+          return loosePending.splice(0).map(looseTarget)
+        case 'loose_open_dropped':
+          return []
+        case 'loose_pick':
+          addLoose(2, 'Otra nota.md', 'Texto de **otra** nota.\n')
+          return [looseTarget(2)]
+        case 'loose_read': {
+          if (looseFiles.get(a.id)?.name === 'enorme.md') return Promise.reject({ code: 'loose_too_big', message: '2.6 MB' })
+          const f = looseFiles.get(a.id)
+          if (!f) return Promise.reject({ code: 'loose_missing', message: '' })
+          return { body: f.body, frontmatter: false, readonly: f.readonly, hash: `h${f.version}` }
+        }
+        case 'loose_write': {
+          const f = looseFiles.get(a.id)
+          if (a.base && !f) return Promise.reject({ code: 'loose_missing', message: '' })
+          if (a.base && f && a.base !== `h${f.version}`) return Promise.reject({ code: 'loose_changed', message: '' })
+          looseWrites.push({ id: a.id, body: a.body, base: a.base })
+          if (f) Object.assign(f, { body: a.body, version: f.version + 1 })
+          else addLoose(a.id, 'recuperado.md', a.body)
+          return `h${looseFiles.get(a.id)!.version}`
+        }
+        case 'loose_close':
+          ;((window as unknown as { __onyxLoose: { closed: number[] } }).__onyxLoose.closed).push(a.id)
+          return null
         case 'open_vault':
         case 'create_vault':
           vaultOpen.root = cmd === 'open_vault' ? a.path : `${a.parent || '/home/demo/Documentos/Onyx'}/${a.name}`

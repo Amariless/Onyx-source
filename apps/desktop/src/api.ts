@@ -40,6 +40,9 @@ import {
   type VaultEntry,
   type PageIcon,
   type TrashEntry,
+  type LooseTarget,
+  type LooseDoc,
+  type LooseChanged,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
 
@@ -58,7 +61,7 @@ const invoke: typeof rawInvoke = (cmd, args, options) =>
   }) as never
 
 
-export type { VaultInfo, VaultEntry, PageIcon, TrashEntry }
+export type { VaultInfo, VaultEntry, PageIcon, TrashEntry, LooseTarget, LooseDoc, LooseChanged }
 
 /** Lo que se sabe de una página web enlazada (ver `link_preview.rs`). */
 export interface LinkPreview {
@@ -110,16 +113,25 @@ export function vaultFileUrl(rel: string): string {
   return `${convertFileSrc(rel.replace(/^\/+/, ''), 'onyx')}?p=${vaultTag()}`
 }
 
+/**
+ * URL de un medio que enlaza un archivo suelto (`rel`, relativo a su carpeta):
+ * el backend solo sirve los que la nota enlaza dentro de esa carpeta (loose.rs).
+ */
+export function looseFileUrl(id: number, rel: string): string {
+  return `${convertFileSrc(rel.replace(/^\/+/, ''), 'onyx')}?loose=${id}`
+}
+
 /** URL servida por `onyx://` (un archivo del proyecto). */
 export const isVaultFileUrl = (url: string) => /^(onyx:|https?:\/\/onyx\.localhost)/i.test(url)
 
 /** Por qué no carga un archivo del proyecto, para decirlo con palabras (no «403»). */
-export async function fileProblem(url: string): Promise<'missing' | 'outside' | 'unreadable'> {
+export async function fileProblem(url: string): Promise<'missing' | 'outside' | 'unreadable' | 'looseMissing' | 'looseOutside'> {
   if (!isVaultFileUrl(url)) return 'unreadable'
+  const loose = /[?&]loose=/.test(url)
   try {
     const r = await fetch(url, { method: 'HEAD' })
-    if (r.status === 404) return 'missing'
-    if (r.status === 403) return 'outside'
+    if (r.status === 404) return loose ? 'looseMissing' : 'missing'
+    if (r.status === 403) return loose ? 'looseOutside' : 'outside'
   } catch {
     /* sin respuesta */
   }
@@ -159,6 +171,18 @@ export function isCmdError(e: unknown, code: string): boolean {
 /** Puerta única al backend Rust: toda la IPC de la app pasa por aquí. */
 export const api = {
   vaultInfo: () => invoke<VaultInfo | null>('vault_info'),
+  /** Archivos .md pedidos al arrancar o desde otra instancia (ver loose.rs) */
+  loosePending: () => invoke<LooseTarget[]>('loose_pending'),
+  /** Abre como archivos sueltos los .md soltados en la ventana */
+  looseOpenDropped: (paths: string[]) => invoke<LooseTarget[]>('loose_open_dropped', { paths }),
+  /** Elige archivos .md con el diálogo del sistema */
+  loosePick: () => invoke<LooseTarget[]>('loose_pick'),
+  looseRead: (id: number) => invoke<LooseDoc>('loose_read', { id }),
+  /** Guarda; con `base`, solo si el disco no cambió desde entonces. Devuelve la huella nueva */
+  looseWrite: (id: number, body: string, base: string | null) => invoke<string>('loose_write', { id, body, base }),
+  looseClose: (id: number) => invoke<void>('loose_close', { id }),
+  onLooseOpen: (cb: () => void) => listen('loose-open', () => cb()),
+  onLooseChanged: (cb: (e: LooseChanged) => void) => listen<LooseChanged>('loose-changed', (ev) => cb(ev.payload)),
   openVault: (root: string) => invoke<VaultInfo>('open_vault', { path: root }),
   /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
   listVaults: () => invoke<VaultEntry[]>('list_vaults'),
