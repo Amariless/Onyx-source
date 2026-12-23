@@ -389,6 +389,8 @@ export const es = {
   'settings.reduceMotionHint': 'Sin transiciones ni desplazamientos suaves. Si el sistema lo pide, Onyx ya lo hace aunque esté apagado.',
   'settings.systemContrast': 'El tema «Sistema» pasa a alto contraste si el sistema lo pide.',
   'theme.system': 'Sistema',
+  'theme.desktop': 'Colores del escritorio',
+  'settings.desktopColors': 'Fondo, texto y acento del escritorio (KDE, GNOME, Windows…); cambia solo si cambian. Lo que el sistema no diga, y el contraste del texto, los pone Onyx.',
   'theme.onyx-dark': 'Onyx oscuro',
   'theme.onyx-light': 'Onyx claro',
   'theme.sepia': 'Sepia',

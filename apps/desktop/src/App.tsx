@@ -96,7 +96,7 @@ import { useZoom } from './zoom'
 import { isMobile } from './platform'
 import { Welcome } from './components/Welcome'
 import { FirstRun, firstRunPending } from './components/FirstRun'
-import { applyAppearance, loadAppearance, saveAppearance, SYSTEM_THEME, systemContrast, systemLight, themeOf, type Appearance } from './appearance'
+import { applyAppearance, DESKTOP_THEME, loadAppearance, saveAppearance, setDesktopColors, SYSTEM_THEME, systemContrast, systemLight, themeOf, type Appearance } from './appearance'
 import { configCallouts, parseSnippetCallouts, type CalloutType } from './callouts'
 import type { QueryActions } from './queryData'
 import { deferredView, lazyView } from './lazyView'
@@ -281,6 +281,27 @@ export function App() {
     for (const mq of mqs) mq.addEventListener('change', on)
     return () => {
       for (const mq of mqs) mq.removeEventListener('change', on)
+    }
+  }, [appearance])
+  // «Colores del escritorio»: se leen al elegirlo y llegan solos si cambian
+  useEffect(() => {
+    if (appearance.theme !== DESKTOP_THEME) return
+    let live = true
+    const use = (c: Parameters<typeof setDesktopColors>[0]) => {
+      if (!live) return
+      setDesktopColors(c)
+      applyAppearance(appearance)
+    }
+    void api.systemColors().then(use, () => {})
+    const off = api.onSystemColors(use)
+    // sin datos de color del sistema, el claro/oscuro del webview manda
+    const mq = systemLight()
+    const onScheme = () => applyAppearance(appearance)
+    mq.addEventListener('change', onScheme)
+    return () => {
+      live = false
+      mq.removeEventListener('change', onScheme)
+      void off.then((f) => f())
     }
   }, [appearance])
   useEffect(() => {

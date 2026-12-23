@@ -508,6 +508,13 @@ const looseWrites: { id: number; body: string; base: string | null }[] = []
     await emit('loose-open', null)
   },
 }
+// colores del escritorio simulados (un KDE con Breeze oscuro)
+let systemColors: Record<string, string | null> = { scheme: null, bg: '#202326', surface: '#141618', text: '#fcfcfc', text_dim: '#a1a9b1', accent: '#3daee9', source: 'kde' }
+;(window as unknown as Record<string, unknown>).__onyxSystemColors = async (c: Record<string, string | null>) => {
+  systemColors = c
+  const { emit } = await import('@tauri-apps/api/event')
+  await emit('system-colors', c)
+}
 const newer = new URLSearchParams(location.search).get('update')
 mockIPC(
   (cmd, payload) => {
@@ -520,6 +527,8 @@ mockIPC(
           return loosePending.splice(0).map(looseTarget)
         case 'loose_open_dropped':
           return []
+        case 'system_colors':
+          return systemColors
         case 'loose_reveal':
           ;((window as unknown as { __onyxLoose: { revealed: number[] } }).__onyxLoose.revealed ??= []).push(a.id)
           return null

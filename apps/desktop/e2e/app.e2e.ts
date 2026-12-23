@@ -1729,3 +1729,24 @@ test('archivo .md suelto de más de 2 MB: entero como texto, sin cortar y sin es
   await view.getByRole('button', { name: 'Mostrar en su carpeta' }).click()
   expect(await page.evaluate(() => (window as unknown as { __onyxLoose: { revealed: number[] } }).__onyxLoose.revealed)).toEqual([6])
 })
+
+test('tema «Colores del escritorio»: toma los del sistema, se actualiza solo y el texto se lee', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.locator('.settings-nav').getByRole('button', { name: 'Apariencia' }).click()
+  await page.getByRole('button', { name: 'Colores del escritorio' }).click()
+  const token = (name: string) => page.evaluate((n) => document.documentElement.style.getPropertyValue(n), name)
+  await expect.poll(() => token('--onyx-bg')).toBe('#202326')
+  expect(await token('--onyx-accent')).toBe('#3daee9')
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  // el sistema pasa a claro con un texto poco legible: llega solo y el texto se corrige
+  await page.evaluate(() =>
+    (window as unknown as { __onyxSystemColors: (c: object) => Promise<void> }).__onyxSystemColors({ scheme: 'light', bg: '#ffffff', surface: '#f7f7f7', text: '#b0b0b0', text_dim: null, accent: '#3daee9', source: 'kde' }),
+  )
+  await expect.poll(() => token('--onyx-bg')).toBe('#ffffff')
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+  const text = await token('--onyx-text')
+  expect(text).not.toBe('#b0b0b0')
+  // y se guarda como un tema más
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('onyx.appearance') ?? '{}').theme)).toBe('desktop')
+})

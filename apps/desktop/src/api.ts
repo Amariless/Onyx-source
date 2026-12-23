@@ -42,6 +42,7 @@ import {
   type TrashEntry,
   type LooseTarget,
   type LooseDoc,
+  type SystemColors,
   type LooseChanged,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
@@ -61,7 +62,7 @@ const invoke: typeof rawInvoke = (cmd, args, options) =>
   }) as never
 
 
-export type { VaultInfo, VaultEntry, PageIcon, TrashEntry, LooseTarget, LooseDoc, LooseChanged }
+export type { VaultInfo, VaultEntry, PageIcon, TrashEntry, LooseTarget, LooseDoc, LooseChanged, SystemColors }
 
 /** Lo que se sabe de una página web enlazada (ver `link_preview.rs`). */
 export interface LinkPreview {
@@ -184,6 +185,9 @@ export const api = {
   looseClose: (id: number) => invoke<void>('loose_close', { id }),
   onLooseOpen: (cb: () => void) => listen('loose-open', () => cb()),
   onLooseChanged: (cb: (e: LooseChanged) => void) => listen<LooseChanged>('loose-changed', (ev) => cb(ev.payload)),
+  /** Colores del escritorio; la primera llamada empieza a vigilar sus cambios (evento `system-colors`) */
+  systemColors: () => invoke<SystemColors>('system_colors'),
+  onSystemColors: (cb: (c: SystemColors) => void) => listen<SystemColors>('system-colors', (ev) => cb(ev.payload)),
   openVault: (root: string) => invoke<VaultInfo>('open_vault', { path: root }),
   /** Proyectos abiertos alguna vez en este equipo (el actual primero) */
   listVaults: () => invoke<VaultEntry[]>('list_vaults'),

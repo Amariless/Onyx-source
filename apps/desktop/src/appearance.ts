@@ -107,6 +107,22 @@ const WIDTHS: Record<PageWidth, string> = { narrow: '640px', normal: '740px', wi
 
 /** Claro u oscuro según el sistema. */
 export const SYSTEM_THEME = 'system'
+/** Los colores del escritorio (fondo, superficie, texto y acento). */
+export const DESKTOP_THEME = 'desktop'
+
+/** Lo que dijo el sistema de sus colores (lo rellena la app al elegir el tema). */
+export interface DesktopColors {
+  scheme?: string | null
+  bg?: string | null
+  surface?: string | null
+  text?: string | null
+  text_dim?: string | null
+  accent?: string | null
+}
+let desktopColors: DesktopColors | null = null
+export function setDesktopColors(c: DesktopColors | null) {
+  desktopColors = c
+}
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: SYSTEM_THEME, accent: null, fontSize: 16, editorFont: 'sans', width: 'normal', reduceMotion: false }
 
@@ -163,6 +179,7 @@ export const systemContrast = () => window.matchMedia('(prefers-contrast: more),
 export const systemReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)')
 
 export const themeOf = (id: string): ThemeDef => {
+  if (id === DESKTOP_THEME) return desktopTheme(desktopColors)
   const wanted = id !== SYSTEM_THEME ? id : systemContrast().matches ? 'contrast' : systemLight().matches ? 'onyx-light' : 'onyx-dark'
   return THEMES.find((t) => t.id === wanted) ?? THEMES[0]
 }
@@ -197,6 +214,77 @@ export function contrastOf(hex: string): string {
   const l = luminance(c)
   // contraste con blanco (L=1) frente a contraste con #0f0f13 (L≈0.0056)
   return 1.05 / (l + 0.05) >= (l + 0.05) / 0.0556 ? '#ffffff' : '#0f0f13'
+}
+
+/** Contraste WCAG entre dos colores `#rrggbb` (1 a 21). */
+export function contrastRatio(a: string, b: string): number {
+  const ca = rgb(a)
+  const cb = rgb(b)
+  if (!ca || !cb) return 1
+  const [hi, lo] = [luminance(ca), luminance(cb)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** `a` llevado hacia `b` en la proporción `t` (0 = a, 1 = b). */
+function mix(a: string, b: string, t: number): string {
+  const ca = rgb(a) ?? [0, 0, 0]
+  const cb = rgb(b) ?? [0, 0, 0]
+  return `#${ca.map((v, i) => Math.round(v + (cb[i] - v) * t).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Acerca `color` a `toward` hasta que contraste lo pedido con `bg`. */
+function readable(color: string, bg: string, toward: string, min: number): string {
+  for (let t = 0; t <= 1.0001; t += 0.05) {
+    const c = mix(color, toward, t)
+    if (contrastRatio(c, bg) >= min) return c
+  }
+  return toward
+}
+
+/** Paleta de Onyx (styles.css) para lo que el sistema no diga. */
+const BASE = {
+  dark: { bg: '#0f0f13', surface: '#16161c', text: '#e9e9ee', dim: '#9a9aa8', accent: '#8b7cf6' },
+  light: { bg: '#fafaf9', surface: '#ffffff', text: '#1b1b20', dim: '#6d6d78', accent: '#6c5ce7' },
+}
+
+/**
+ * Tema con los colores del escritorio. Lo que falte sale de la paleta de
+ * Onyx; el texto contrasta siempre 4,5:1 con el fondo y la superficie, y el
+ * acento 3:1 con el fondo.
+ */
+export function desktopTheme(c: DesktopColors | null): ThemeDef {
+  const valid = (v?: string | null) => (v && rgb(v) ? v : null)
+  const sysBg = valid(c?.bg)
+  const wanted: 'dark' | 'light' =
+    c?.scheme === 'dark' || c?.scheme === 'light' ? c.scheme : systemLight().matches ? 'light' : 'dark'
+  // si el sistema da un fondo, manda el fondo (un esquema «oscuro» con fondo claro sería ilegible)
+  const scheme: 'dark' | 'light' = sysBg ? (luminance(rgb(sysBg)!) > 0.35 ? 'light' : 'dark') : wanted
+  const base = BASE[scheme]
+  const bg = sysBg ?? base.bg
+  const ink = scheme === 'dark' ? '#ffffff' : '#000000'
+  const surface = valid(c?.surface) ?? (sysBg ? mix(bg, ink, 0.04) : base.surface)
+  const sysText = valid(c?.text)
+  const text =
+    sysText && contrastRatio(sysText, bg) >= 4.5 && contrastRatio(sysText, surface) >= 4.5
+      ? sysText
+      : readable(readable(sysText ?? base.text, bg, ink, 4.5), surface, ink, 4.5)
+  const dim = readable(valid(c?.text_dim) ?? mix(text, bg, 0.35), bg, text, 4.5)
+  const accent = readable(valid(c?.accent) ?? base.accent, bg, ink, 3)
+  return {
+    id: DESKTOP_THEME,
+    scheme,
+    preview: [bg, text, accent],
+    tokens: {
+      '--onyx-bg': bg,
+      '--onyx-surface': surface,
+      '--onyx-surface-2': mix(bg, text, 0.08),
+      '--onyx-border': mix(bg, text, 0.16),
+      '--onyx-text': text,
+      '--onyx-text-dim': dim,
+      '--onyx-accent': accent,
+      '--onyx-code-bg': mix(bg, text, 0.05),
+    },
+  }
 }
 
 const APPLIED = new Set<string>()

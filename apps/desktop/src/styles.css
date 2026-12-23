@@ -3534,6 +3534,10 @@ body[data-kanban-drag] {
   font-size: 12.5px;
   text-align: left;
 }
+/* el elegido (los de muestra ya lo marcan con su borde en línea) */
+.settings-theme.is-active {
+  border-color: var(--onyx-accent);
+}
 .settings-theme-dot {
   width: 10px;
   height: 10px;

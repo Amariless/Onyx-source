@@ -2608,6 +2608,11 @@ button.settings-callout-icon:hover {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
+  /* en pantallas bajas, «Saltar» y «Empezar» siguen a la vista */
+  position: sticky;
+  bottom: -32px;
+  padding: 16px 0 32px;
+  background: linear-gradient(to bottom, transparent, var(--onyx-bg) 18px);
 }
 @media (max-width: 520px) {
   .first-run-actions .btn-primary {
@@ -6155,6 +6160,11 @@ button.settings-callout-icon:hover {
 }
 .settings-theme.is-system .settings-theme-dot {
   background: linear-gradient(90deg, #f4f4f6 50%, #17171c 50%);
+  box-shadow: inset 0 0 0 1px var(--onyx-border);
+}
+/* los colores del escritorio: el acento del momento sobre su fondo */
+.settings-theme.is-desktop .settings-theme-dot {
+  background: conic-gradient(var(--onyx-accent) 0 120deg, var(--onyx-text) 0 240deg, var(--onyx-surface-2) 0);
   box-shadow: inset 0 0 0 1px var(--onyx-border);
 }
 [data-platform='mobile'] .props-row {

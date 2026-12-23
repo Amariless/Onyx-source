@@ -391,6 +391,8 @@ export const en: Record<keyof typeof es, string> = {
   'settings.reduceMotionHint': 'No transitions or smooth scrolling. If your system asks for it, Onyx already does this even when off.',
   'settings.systemContrast': 'The «System» theme switches to high contrast when your system asks for it.',
   'theme.system': 'System',
+  'theme.desktop': 'Desktop colors',
+  'settings.desktopColors': 'Background, text and accent from your desktop (KDE, GNOME, Windows…); updates by itself when they change. Onyx fills in anything missing and keeps text readable.',
   'theme.onyx-dark': 'Onyx dark',
   'theme.onyx-light': 'Onyx light',
   'theme.sepia': 'Sepia',

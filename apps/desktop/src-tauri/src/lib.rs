@@ -18,6 +18,7 @@ mod media;
 mod pdf_text;
 mod plugins;
 mod sync;
+mod system_colors;
 mod vault_files;
 
 use anyhow::{anyhow, Result};
@@ -440,6 +441,8 @@ pub struct AppState {
     session: RwLock<Option<Arc<Session>>>,
     /// Archivos `.md` sueltos abiertos (fuera de cualquier proyecto)
     loose: loose::LooseState,
+    /// Colores del escritorio (tema «Colores del escritorio»)
+    system_colors: system_colors::SystemColorsState,
 }
 
 impl AppState {
@@ -2196,10 +2199,20 @@ pub fn run() {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 window.state::<AppState>().loose.offer(paths);
             }
+            // Windows no avisa de un acento nuevo: se relee al cambiar de
+            // tema o al volver a la ventana (en Linux llegan solos)
+            #[cfg(windows)]
+            if matches!(
+                event,
+                tauri::WindowEvent::ThemeChanged(_) | tauri::WindowEvent::Focused(true)
+            ) {
+                system_colors::refresh(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             vault_info,
             loose::loose_pending,
+            system_colors::system_colors,
             loose::loose_open_dropped,
             #[cfg(desktop)]
             loose::loose_pick,
@@ -2405,6 +2418,7 @@ mod tests {
         loose::LooseTarget::export_all().unwrap();
         loose::LooseDoc::export_all().unwrap();
         loose::LooseChanged::export_all().unwrap();
+        system_colors::SystemColors::export_all().unwrap();
         plugins::PluginInfo::export_all().unwrap();
         ai::AiSettings::export_all().unwrap();
         ai::AiMessage::export_all().unwrap();

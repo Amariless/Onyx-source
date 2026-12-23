@@ -30,7 +30,7 @@ import { IconPicker } from './IconPicker'
 import { JournalSettings, type JournalSave } from './JournalSettings'
 import type { NoteSummary, ResolvedConfig, SidebarConfig } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
-import { ACCENTS, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
+import { ACCENTS, DESKTOP_THEME, SYSTEM_THEME, THEMES, themeOf, type Appearance, type EditorFont, type PageWidth } from '../appearance'
 import type { CalloutType } from '../callouts'
 import { PageGlyph } from '../icons'
 import { GithubLogin, IntervalChips, ManualRemote, RepoActions, RepoGone, RepoSetup, SyncFeedback, TokenFallback, repoLabel, repoPage, useSyncActions } from './SyncPanel'
@@ -346,6 +346,17 @@ export function SettingsMenu(props: Props) {
                   <span className="settings-theme-dot" />
                   {tr('theme.system')}
                 </button>
+                {!isMobile() ? (
+                  <button
+                    type="button"
+                    className={`settings-theme is-desktop ${appearance.theme === DESKTOP_THEME ? 'is-active' : ''}`}
+                    onClick={() => set({ theme: DESKTOP_THEME })}
+                    title={tr('settings.desktopColors')}
+                  >
+                    <span className="settings-theme-dot" />
+                    {tr('theme.desktop')}
+                  </button>
+                ) : null}
                 {THEMES.map((t) => {
                   const [bg, text, accent] = t.preview
                   return (
