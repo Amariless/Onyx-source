@@ -168,6 +168,28 @@ límite de las peticiones HTTP, sin consolas en Windows.
 - No se cambia: abrir una carpeta crea su página (las carpetas son páginas).
 - Pendiente: probar la actualización en un teléfono real.
 
+## Revisión final para la 1.0 (2026-12-23)
+
+Repaso de lo que puede costar notas: guardado, cambios de fuera de Onyx,
+importación de Notion, historial, papelera y `.md` sueltos. También la
+actualización desde la 0.4.0 publicada, Android y el tema oscuro.
+
+| Riesgo | Qué pasaba | Ahora |
+|---|---|---|
+| **Nota que no es UTF-8** (Latin-1 de otro programa) | Fallaba al leerse y el editor quedaba vacío, invisible pero editable: lo tecleado la sustituía, sin pasar por el historial (que solo guarda texto). | La vista dice que no es UTF-8 y que el archivo sigue intacto, con «Reintentar». `write_note`/`write_text` no escriben encima de un archivo que no es UTF-8. Si la carga falla, por la causa que sea, solo lectura. |
+| **Cambio de fuera mientras se escribe** | Se guardaba lo del editor encima (lo de fuera sí quedaba en el historial) sin decir nada. Si se deshacía lo propio, la página no se recargaba. | Aviso con un botón al historial; con nada propio que guardar, se carga lo de fuera. |
+| **Nota que es un enlace simbólico** | El guardado atómico sustituía el enlace por una copia; el original no cambiaba. | Se escribe en el destino y se conservan los permisos. |
+| **Importar de Notion** | Un `_onyx/config.json` que no era JSON válido se sustituía por uno nuevo (solo con el orden de lo importado). | No se toca; se pierde solo el orden de lo importado. Escritura atómica. |
+| **Textos** | Etiquetas de accesibilidad fijas en español o con símbolos (volumen, brillo, zoom del PDF, profundidad del grafo, quitar un valor) y teclas «Mayús»/«Supr» en inglés. | En el idioma de la interfaz. |
+
+Ya estaba bien: escritura atómica con `sync_all`, historial forzado cuando
+lo de disco vino de fuera, papelera con índice y restauración a su sitio,
+renombrados que reescriben enlaces de forma transaccional, `.md` sueltos que
+comprueban la huella antes de guardar y conservan BOM, CRLF y permisos, y la
+importación de Notion sin pisar nada del proyecto. El tema oscuro se repasó
+pantalla a pantalla (editor, bloques especiales, tablero, grafo, ajustes,
+diálogos) sin nada que corregir.
+
 ## Después de la 1.0
 
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
