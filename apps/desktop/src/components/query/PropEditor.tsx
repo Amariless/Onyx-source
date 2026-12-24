@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropType } from '@onyx/format'
+import { uiText } from '../../uiText'
 
 /**
  * Editor del valor de una propiedad según su tipo (como Obsidian): texto,
@@ -156,7 +157,7 @@ function ListEditor({
           <button
             type="button"
             className="prop-chip-x"
-            aria-label="×"
+            aria-label={uiText('prop.removeValue', { value: item })}
             onClick={() => onChange(items.filter((_, j) => j !== i))}
           >
             ×

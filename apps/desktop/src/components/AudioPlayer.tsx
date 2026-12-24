@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Music, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { isVaultFileUrl } from '../api'
+import { uiText } from '../uiText'
 
 const clock = (s: number) => {
   if (!Number.isFinite(s)) return '0:00'
@@ -111,7 +112,7 @@ export function AudioPlayer({ url, name, onFail }: { url: string; name: string; 
       <span className="audio-time">
         {clock(time)} / {clock(duration)}
       </span>
-      <button type="button" className="sb-icon-btn sb-mini" onMouseDown={(e) => e.preventDefault()} onClick={() => setMuted((m) => !m)} aria-label="Volumen">
+      <button type="button" className="sb-icon-btn sb-mini" onMouseDown={(e) => e.preventDefault()} onClick={() => setMuted((m) => !m)} aria-label={uiText(muted ? 'audio.unmute' : 'audio.mute')} aria-pressed={muted}>
         {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
       </button>
     </span>

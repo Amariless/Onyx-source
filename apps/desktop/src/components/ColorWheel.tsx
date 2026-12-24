@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { uiText } from '../uiText'
 
 /**
  * Rueda de color propia (no el diálogo del sistema): tono y saturación en
@@ -109,7 +110,7 @@ export function ColorWheel({ value, onChange }: Props) {
         value={Math.round(hsv.v * 100)}
         style={{ background: `linear-gradient(to right, #000, ${toHex(...hsvToRgb({ ...hsv, v: 1 }))})` }}
         onChange={(e) => commit({ ...hsv, v: Number(e.target.value) / 100 })}
-        aria-label="Brillo"
+        aria-label={uiText('color.brightness')}
       />
       <div className="color-wheel-fields">
         <span className="color-wheel-preview" style={{ background: hex }} />

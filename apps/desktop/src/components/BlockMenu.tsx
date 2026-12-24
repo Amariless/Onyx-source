@@ -36,6 +36,7 @@ import { deleteBlocks, duplicateBlocks, moveBlocks, turnIntoBlocks, type BlockRe
 import { applyColor, ColorPalette } from '../textColor'
 import { blockIdOf, ensureBlockId, isMediaLine } from '../blockLinks'
 import { MEDIA_ACTION, type MediaAction } from './MediaBlock'
+import { keyParts } from '../shortcuts'
 
 export const TURN_INTO: { kind: TurnInto; icon: LucideIcon; label: I18nKey }[] = [
   { kind: 'paragraph', icon: Pilcrow, label: 'block.paragraph' },
@@ -180,9 +181,9 @@ export function BlockMenu({ editor, targets, top, left, wrap, notePath, pages, o
           },
         ]
       : []),
-    { id: 'up', icon: ArrowUp, label: tr('block.moveUp'), run: act((b) => moveBlocks(editor, b, -1)), kbd: 'Ctrl+Mayús+↑', group: 4 },
-    { id: 'down', icon: ArrowDown, label: tr('block.moveDown'), run: act((b) => moveBlocks(editor, b, 1)), kbd: 'Ctrl+Mayús+↓', group: 4 },
-    { id: 'delete', icon: Trash2, label: tr('block.delete'), run: act((b) => deleteBlocks(editor, b)), kbd: 'Supr', danger: true, group: 5 },
+    { id: 'up', icon: ArrowUp, label: tr('block.moveUp'), run: act((b) => moveBlocks(editor, b, -1)), kbd: 'Ctrl+Shift+↑', group: 4 },
+    { id: 'down', icon: ArrowDown, label: tr('block.moveDown'), run: act((b) => moveBlocks(editor, b, 1)), kbd: 'Ctrl+Shift+↓', group: 4 },
+    { id: 'delete', icon: Trash2, label: tr('block.delete'), run: act((b) => deleteBlocks(editor, b)), kbd: 'Delete', danger: true, group: 5 },
   ]
 
   // al buscar, también los tipos a los que convertir
@@ -313,7 +314,7 @@ export function BlockMenu({ editor, targets, top, left, wrap, notePath, pages, o
                 <a.icon size={16} />
               </span>
               <span className="block-menu-text">{a.label}</span>
-              {a.kbd ? <span className="block-menu-kbd">{a.kbd}</span> : null}
+              {a.kbd ? <span className="block-menu-kbd">{keyParts(a.kbd, document.documentElement.lang).join('+')}</span> : null}
               {a.sub ? <ChevronRight size={15} className="block-menu-chevron" /> : null}
             </button>
           </div>

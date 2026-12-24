@@ -188,13 +188,13 @@ export function PdfView({ url, compact = false, height, active = false, onOpen, 
           <ChevronRight size={14} />
         </button>
         <span className="pdf-toolbar-spacer" />
-        <button type="button" className="sb-icon-btn sb-mini" onMouseDown={stop} onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))} aria-label="−">
+        <button type="button" className="sb-icon-btn sb-mini" onMouseDown={stop} onClick={() => setZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))} aria-label={t('pdf.zoomOut', 'Alejar')}>
           <Minus size={14} />
         </button>
         <button type="button" className="pdf-zoom" onMouseDown={stop} onClick={() => setZoom(1)} title={t('pdf.zoomReset', '100 %')}>
           {Math.round(zoom * 100)} %
         </button>
-        <button type="button" className="sb-icon-btn sb-mini" onMouseDown={stop} onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))} aria-label="+">
+        <button type="button" className="sb-icon-btn sb-mini" onMouseDown={stop} onClick={() => setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))} aria-label={t('pdf.zoomIn', 'Acercar')}>
           <Plus size={14} />
         </button>
         <button

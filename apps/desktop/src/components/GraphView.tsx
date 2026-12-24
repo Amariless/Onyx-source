@@ -958,11 +958,11 @@ function GraphOptions({
       <div className={`graph-depth ${local && settings.local ? '' : 'is-off'}`}>
         <span className="graph-toggle-desc">{tr('graph.depthDesc')}</span>
         <span className="graph-stepper">
-          <button type="button" disabled={settings.depth <= 1} onClick={() => set({ depth: settings.depth - 1 })} aria-label="-1">
+          <button type="button" disabled={settings.depth <= 1} onClick={() => set({ depth: settings.depth - 1 })} aria-label={tr('graph.depthLess')}>
             <Minus size={14} />
           </button>
           <span>{settings.depth}</span>
-          <button type="button" disabled={settings.depth >= 4} onClick={() => set({ depth: settings.depth + 1 })} aria-label="+1">
+          <button type="button" disabled={settings.depth >= 4} onClick={() => set({ depth: settings.depth + 1 })} aria-label={tr('graph.depthMore')}>
             <Plus size={14} />
           </button>
         </span>

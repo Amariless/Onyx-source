@@ -548,7 +548,7 @@ export function SettingsMenu(props: Props) {
                     className="settings-color"
                     value={/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#8b7cf6'}
                     onChange={(e) => update({ color: e.target.value })}
-                    aria-label="color"
+                    aria-label={tr('settings.calloutColor')}
                   />
                   <button type="button" className="sb-icon-btn" title={tr('settings.calloutRemove')} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
                     <Trash2 size={15} />
