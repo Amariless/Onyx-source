@@ -307,6 +307,7 @@ export function App() {
   useEffect(() => {
     localStorage.setItem('onyx.lang', langPref)
     document.documentElement.lang = lang
+    void api.setUiLang(lang).catch(() => {})
   }, [lang, langPref])
 
   const flash = useCallback((text: string, action?: { label: string; run: () => void }) => {

@@ -49,10 +49,14 @@ export function FirstRun({ lang, langPref, onLang, appearance, onAppearance, onD
 
   const loadGithub = async () => setGh(await api.githubAccount())
   useEffect(() => {
-    if (!mobile) void api.defaultVaultsDir().then(setDir, () => {})
     void loadGithub().catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // la carpeta de fábrica sigue al idioma elegido (si aún no se cambió a mano)
+  useEffect(() => {
+    if (!mobile && !dirChanged) void api.defaultVaultsDir(lang).then(setDir, () => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang])
 
   const finish = async (save: boolean) => {
     setError(null)

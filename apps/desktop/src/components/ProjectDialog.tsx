@@ -36,10 +36,10 @@ export function ProjectDialog({ mode, onCreate, onUseFolder, onClone, onClose, l
   const [guide, setGuide] = useState(true)
   useEffect(() => {
     api
-      .defaultVaultsDir()
+      .defaultVaultsDir(lang)
       .then(setFallback)
       .catch(() => {})
-  }, [])
+  }, [lang])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()

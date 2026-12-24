@@ -35,7 +35,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -441,6 +441,8 @@ pub struct AppState {
     loose: loose::LooseState,
     /// Colores del escritorio (tema «Colores del escritorio»)
     system_colors: system_colors::SystemColorsState,
+    /// Idioma de la interfaz (lo dice ella con `set_ui_lang`)
+    ui_lang: RwLock<String>,
 }
 
 impl AppState {
@@ -1063,15 +1065,40 @@ fn vaults_home(app: &AppHandle) -> Result<PathBuf> {
         let docs = home.join("Documents");
         return Ok(if docs.is_dir() { docs } else { home }.join("Onyx"));
     }
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| anyhow!("{e}"))?
-        .join("proyectos"))
+    let lang = app.state::<AppState>().ui_lang.read().clone();
+    Ok(projects_folder(
+        &app.path().app_data_dir().map_err(|e| anyhow!("{e}"))?,
+        &lang,
+    ))
+}
+
+/// Carpeta de proyectos dentro de `base` (móvil, o escritorio sin carpeta
+/// personal): la que ya exista, para no mover ni perder los de nadie; si no
+/// hay ninguna, con el nombre en el idioma de la interfaz.
+fn projects_folder(base: &Path, lang: &str) -> PathBuf {
+    const NAMES: [&str; 2] = ["proyectos", "projects"];
+    if let Some(dir) = NAMES.iter().map(|n| base.join(n)).find(|d| d.is_dir()) {
+        return dir;
+    }
+    base.join(if lang.starts_with("es") {
+        NAMES[0]
+    } else {
+        NAMES[1]
+    })
+}
+
+/// La interfaz dice en qué idioma está (para nombrar lo que se crea de fábrica).
+#[tauri::command]
+fn set_ui_lang(state: State<'_, AppState>, lang: String) {
+    *state.ui_lang.write() = lang.trim().to_lowercase();
 }
 
 #[tauri::command]
-fn default_vaults_dir(app: AppHandle) -> CmdResult<String> {
+fn default_vaults_dir(app: AppHandle, lang: Option<String>) -> CmdResult<String> {
+    // quien la pide primero (la bienvenida) puede ir antes que `set_ui_lang`
+    if let Some(lang) = lang {
+        *app.state::<AppState>().ui_lang.write() = lang.trim().to_lowercase();
+    }
     Ok(vaults_home(&app)?.to_string_lossy().to_string())
 }
 
@@ -2249,6 +2276,7 @@ pub fn run() {
             delete_vault,
             close_vault,
             default_vaults_dir,
+            set_ui_lang,
             set_vaults_dir,
             create_vault,
             rename_vault,
@@ -2352,6 +2380,26 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn carpeta_de_proyectos_en_el_idioma_sin_mover_la_que_ya_hay() {
+        let base = tempfile::tempdir().unwrap();
+        let b = base.path();
+        // instalación nueva: el nombre sigue el idioma de la interfaz
+        assert_eq!(projects_folder(b, "en"), b.join("projects"));
+        assert_eq!(projects_folder(b, ""), b.join("projects"));
+        assert_eq!(projects_folder(b, "es"), b.join("proyectos"));
+        // quien ya tiene «proyectos» la conserva aunque la interfaz esté en inglés
+        std::fs::create_dir(b.join("proyectos")).unwrap();
+        assert_eq!(projects_folder(b, "en"), b.join("proyectos"));
+        // y al revés
+        let otra = tempfile::tempdir().unwrap();
+        std::fs::create_dir(otra.path().join("projects")).unwrap();
+        assert_eq!(
+            projects_folder(otra.path(), "es"),
+            otra.path().join("projects")
+        );
+    }
 
     /// Leer las notas no es cambiarlas: el vigilante las relee al recibir un
     /// aviso, y si esa lectura contara como cambio se avisaba a sí mismo sin

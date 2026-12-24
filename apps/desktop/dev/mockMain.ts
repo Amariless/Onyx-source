@@ -609,6 +609,8 @@ mockIPC(
           return null
         case 'forget_vault':
           return [{ root: '/vault-simulado', name: 'vault-simulado', exists: true, icon: null, icon_color: null }]
+        case 'set_ui_lang':
+          return null
         case 'default_vaults_dir':
           return vaultsDir.value
         case 'set_vaults_dir':
@@ -800,7 +802,8 @@ mockIPC(
           for (const src of notes()) {
             if (src === a.path) continue
             const body = split(files.get(src)!).body
-            const masked = body.replace(/\[\[[^\]]*\]\]/g, (m) => ' '.repeat(m.length)).toLowerCase()
+            // como facts::find_mentions: ni [[enlaces]] ni [texto](destino) cuentan
+            const masked = body.replace(/\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)/g, (m) => ' '.repeat(m.length)).toLowerCase()
             let at = masked.indexOf(name)
             while (at !== -1) {
               const line = body.slice(0, at).split('\n').length - 1

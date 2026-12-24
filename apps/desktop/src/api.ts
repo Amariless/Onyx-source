@@ -200,7 +200,10 @@ export const api = {
   deleteVault: (root: string) => invoke<VaultEntry[]>('delete_vault', { root }),
   /** Cierra el proyecto abierto (vuelve a la lista de proyectos) */
   closeVault: () => invoke<void>('close_vault'),
-  defaultVaultsDir: () => invoke<string>('default_vaults_dir'),
+  /** Carpeta de los proyectos nuevos; `lang` nombra la de fábrica si aún no existe */
+  defaultVaultsDir: (lang: string) => invoke<string>('default_vaults_dir', { lang }),
+  /** Idioma de la interfaz, para lo que el backend crea de fábrica */
+  setUiLang: (lang: string) => invoke<void>('set_ui_lang', { lang }),
   /** Carpeta donde se crean y clonan los proyectos */
   setVaultsDir: (path: string) => invoke<string>('set_vaults_dir', { path }),
   /** Proyecto nuevo en `parent/name` ('' = la carpeta de proyectos por defecto) */
