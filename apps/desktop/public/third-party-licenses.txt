@@ -1,6 +1,6 @@
 Onyx — avisos de licencia de terceros / third-party license notices
 
-Onyx incluye 612 crates de Rust y 266 paquetes de JavaScript de otros autores.
+Onyx incluye 612 crates de Rust y 264 paquetes de JavaScript de otros autores.
 Cada bloque lista los paquetes y, debajo, el texto de su licencia.
 Onyx bundles software by other authors. Each block lists the packages, then their license text.
 
@@ -2034,7 +2034,6 @@ THE SOFTWARE.
 ==============================================================================
 commander 15.1.0 (JS, MIT) — https://github.com/tj/commander.js#readme
 commander 7.2.0 (JS, MIT) — https://github.com/tj/commander.js#readme
-commander 8.3.0 (JS, MIT) — https://github.com/tj/commander.js#readme
 ------------------------------------------------------------------------------
 (The MIT License)
 
@@ -6983,7 +6982,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-katex 0.16.47 (JS, MIT) — https://katex.org
 katex 0.19.1 (JS, MIT) — https://katex.org
 ------------------------------------------------------------------------------
 The MIT License (MIT)
@@ -12686,7 +12684,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-yaml 2.8.1 (JS, ISC) — https://eemeli.org/yaml/
+yaml 2.8.4 (JS, ISC) — https://eemeli.org/yaml/
 ------------------------------------------------------------------------------
 Copyright Eemeli Aro <eemeli@gmail.com>
 

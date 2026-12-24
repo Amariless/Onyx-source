@@ -10,6 +10,10 @@ allowBuilds:
   "@tauri-apps/cli-darwin-x64": true
   "@tauri-apps/cli-darwin-arm64": true
 
-# mermaid pide una KaTeX anterior, con un aviso de seguridad
+# mermaid y micromark-extension-math (remark-math) piden una KaTeX anterior, y
+# @babel/core un semver 6 anterior, y vite un yaml anterior, con avisos de seguridad
 overrides:
   "mermaid>katex": 0.19.1
+  "micromark-extension-math>katex": 0.19.1
+  "semver@^6": ^6.3.2
+  "yaml@^2": ^2.8.3
