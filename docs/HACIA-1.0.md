@@ -190,6 +190,10 @@ importación de Notion sin pisar nada del proyecto. El tema oscuro se repasó
 pantalla a pantalla (editor, bloques especiales, tablero, grafo, ajustes,
 diálogos) sin nada que corregir.
 
+Para la 1.0 se decide: la pasada a mano en un Windows real no se puede hacer
+ahora y no bloquea (el CI pasa las pruebas en Windows; las notas de la
+versión lo dicen). Android sale como «vista previa».
+
 ## Después de la 1.0
 
 - Vista fuente opcional (regla de oro 2: nunca por defecto).
