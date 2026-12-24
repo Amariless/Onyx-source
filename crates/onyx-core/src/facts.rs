@@ -812,6 +812,18 @@ mod tests {
     }
 
     #[test]
+    fn un_enlace_no_cuenta_como_mencion() {
+        // todas las formas en que Onyx (u Obsidian) escribe un enlace a «Plan»
+        let body = "**[[Plan]]** y _[[Plan|el plan]]_\n![[Plan]]\n[[Plan#Fechas]] [[Plan^abc]]\n- [ ] revisar [[Plan]]\n- [x] hecho [Plan](Plan.md)\n| [[Plan\\|alias]] | x |\n> [!note] Ver [[Plan]]\n## [[Plan]]\n[Plan](<Plan.md>) y [[carpeta/Plan]]\n<u>[[Plan]]</u>\n";
+        let m = find_mentions(body, "Plan");
+        let got: Vec<&str> = m
+            .iter()
+            .map(|m| body.lines().nth(m.line as usize).unwrap())
+            .collect();
+        assert!(m.is_empty(), "{got:?}");
+    }
+
+    #[test]
     fn exportar_bindings_ts() {
         TaskInfo::export_all().unwrap();
     }
