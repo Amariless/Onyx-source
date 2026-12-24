@@ -170,7 +170,8 @@ impl Vault {
         if !path.is_file() {
             bail!(VaultError::NotFound(rel.to_string()));
         }
-        fs::read_to_string(&path).with_context(|| format!("no se pudo leer {rel}"))
+        let bytes = fs::read(&path).with_context(|| format!("no se pudo leer {rel}"))?;
+        String::from_utf8(bytes).map_err(|_| VaultError::NotText(rel.to_string()).into())
     }
 
     /// Escribe una nota. `frontmatter: None` deja las propiedades de disco
@@ -190,7 +191,7 @@ impl Vault {
         if !is_note(&path) {
             bail!(VaultError::InvalidPath(rel.to_string()));
         }
-        let previous = fs::read_to_string(&path).ok();
+        let previous = read_existing(&path, rel)?;
         let header = match (frontmatter, &previous) {
             (None, Some(prev)) => frontmatter_header(prev).to_string(),
             (None, None) => String::new(),
@@ -256,7 +257,7 @@ impl Vault {
         if !is_text_file(&path) || is_hidden_rel(rel) {
             bail!(VaultError::InvalidPath(rel.to_string()));
         }
-        let previous = fs::read_to_string(&path).ok();
+        let previous = read_existing(&path, rel)?;
         if previous.as_deref() == Some(content) {
             return Ok(None);
         }
@@ -742,6 +743,19 @@ fn walk_entry(entry: walkdir::Result<walkdir::DirEntry>) -> Result<Option<walkdi
     }
 }
 
+/// Lo que hay en `path` antes de sobrescribirlo (`None` si aún no existe).
+/// Si no es texto UTF-8 no se escribe encima: se perdería (y el historial
+/// no podría guardarlo).
+fn read_existing(path: &Path, rel: &str) -> Result<Option<String>> {
+    match fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| VaultError::NotText(rel.to_string()).into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(anyhow::Error::new(e).context(format!("no se pudo leer {rel}"))),
+    }
+}
+
 /// ¿Existe `path`, u otro en su carpeta que solo cambia en mayúsculas?
 /// En Windows y macOS serían el mismo archivo: si se crean los dos en Linux,
 /// al sincronizar uno taparía al otro.
@@ -1080,6 +1094,18 @@ mod tests {
         assert_eq!(fs::read_to_string(&original).unwrap(), "después\n");
         let mode = fs::metadata(&original).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "los permisos se conservan");
+    }
+
+    #[test]
+    fn una_nota_que_no_es_utf8_no_se_lee_ni_se_pisa() {
+        let (tmp, v) = vault();
+        // Latin-1 de otro programa: «canción» con ó = 0xF3
+        let latin1 = b"canci\xf3n\n".to_vec();
+        fs::write(tmp.path().join("Vieja.md"), &latin1).unwrap();
+        let code = |e: anyhow::Error| e.downcast_ref::<VaultError>().map(VaultError::code);
+        assert_eq!(code(v.read_note("Vieja.md").unwrap_err()), Some("not_text"));
+        assert_eq!(code(v.write_note("Vieja.md", None, "vacía\n").unwrap_err()), Some("not_text"));
+        assert_eq!(fs::read(tmp.path().join("Vieja.md")).unwrap(), latin1);
     }
 
     #[test]

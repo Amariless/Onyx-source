@@ -137,6 +137,7 @@ export const es = {
   'error.exists': 'Ya existe un archivo con ese nombre',
   'error.not_found': 'El archivo ya no existe',
   'error.invalid_path': 'Nombre no válido',
+  'error.not_text': 'No es texto UTF-8: Onyx no lo puede abrir sin estropearlo. El archivo sigue intacto.',
   'error.no_vault': 'No hay ningún proyecto abierto',
   'error.io': 'Error de disco: {msg}',
   'error.save': 'No se pudo guardar «{name}»: {msg}. Se reintentará solo; no cierres la página hasta que se guarde.',

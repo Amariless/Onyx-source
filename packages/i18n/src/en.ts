@@ -139,6 +139,7 @@ export const en: Record<keyof typeof es, string> = {
   'error.exists': 'A file with that name already exists',
   'error.not_found': 'The file no longer exists',
   'error.invalid_path': 'Invalid name',
+  'error.not_text': 'It isn’t UTF-8 text: Onyx can’t open it without damaging it. The file is untouched.',
   'error.no_vault': 'No project is open',
   'error.io': 'Disk error: {msg}',
   'error.save': 'Couldn’t save “{name}”: {msg}. Onyx will keep retrying; don’t leave the page until it’s saved.',

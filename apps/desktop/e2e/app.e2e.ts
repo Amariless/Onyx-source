@@ -1271,6 +1271,26 @@ test('un cambio de fuera con lo tuyo deshecho: se carga lo de fuera', async ({ p
   await expect(page.locator('.toast')).toHaveCount(0)
 })
 
+test('una nota que no es texto UTF-8: se dice por qué y no se escribe nada encima', async ({ page }) => {
+  await page.goto('/dev/mock.html')
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxUnreadable: string }).__onyxUnreadable = 'Otra nota.md'
+  })
+  await sidebarItem(page, 'Otra nota').click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('No es texto UTF-8')
+  await expect(alert).toContainText('El archivo sigue intacto')
+  await page.keyboard.type('texto')
+  await page.waitForTimeout(1000)
+  expect((await writes(page)).filter((w) => w.path === 'Otra nota.md')).toHaveLength(0)
+  // con el archivo ya legible, «Reintentar» lo abre
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxUnreadable: string }).__onyxUnreadable = ''
+  })
+  await alert.getByRole('button', { name: 'Reintentar' }).click()
+  await expect(page.locator('.editor-wrap.is-ready')).toBeVisible()
+})
+
 test('al pasar a segundo plano se guarda sin esperar al autoguardado', async ({ page }) => {
   await openNote(page, 'Otra nota')
   await page.locator('.ProseMirror p').last().click()

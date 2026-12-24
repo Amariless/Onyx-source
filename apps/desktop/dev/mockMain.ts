@@ -640,6 +640,10 @@ mockIPC(
         case 'read_note': {
           const raw = files.get(a.path)
           if (raw === undefined) return err('not_found', a.path)
+          // las pruebas simulan un archivo que no es texto UTF-8
+          if ((window as unknown as { __onyxUnreadable?: string }).__onyxUnreadable === a.path) {
+            return Promise.reject({ code: 'not_text', message: `no es texto UTF-8: ${a.path}` })
+          }
           const { header, body } = split(raw)
           return { path: a.path, frontmatter: yaml(header), body }
         }

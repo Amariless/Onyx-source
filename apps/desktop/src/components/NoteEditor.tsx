@@ -205,6 +205,8 @@ export function NoteEditor(props: Props) {
   const openLinkRef = useRef(onOpenLink)
   openLinkRef.current = onOpenLink
   const [ready, setReady] = useState(false)
+  /** No se pudo leer la nota: lo muestra la vista de error (y nada se escribe) */
+  const [loadFailure, setLoadFailure] = useState<Error | null>(null)
   const tr = useCallback((key: I18nKey, vars?: Record<string, string | number>) => t(lang, key, vars), [lang])
 
   /** Estado de guardado: lo leído/escrito en disco y lo pendiente. */
@@ -802,7 +804,14 @@ export function NoteEditor(props: Props) {
           editorActions.find(text)
         }
       })
-      .catch((e) => console.error('onyx: error leyendo nota', e))
+      .catch((e) => {
+        console.error('onyx: error leyendo nota', e)
+        // nunca se guarda un editor vacío encima de lo que no se pudo leer
+        unsafeLoad.current = true
+        editor.setEditable(false)
+        setLoadFailure(new Error(errorText(lang, e)))
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, loadFromDisk, onStatus])
 
   /** Páginas del proyecto (destinos de «Mover a» en el menú del bloque) */
@@ -1277,6 +1286,8 @@ export function NoteEditor(props: Props) {
     }),
     [path, files, lang, tr, onOpenLink, query, callouts, icons],
   )
+
+  if (loadFailure) throw loadFailure
 
   return (
     <EditorEnvContext.Provider value={env}>

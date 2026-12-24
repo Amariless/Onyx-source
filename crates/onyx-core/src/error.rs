@@ -11,6 +11,8 @@ pub enum VaultError {
     AlreadyExists(String),
     /// Ruta absoluta, con `..` o fuera del vault.
     InvalidPath(String),
+    /// El archivo no es texto UTF-8: no se puede abrir ni escribir sin estropearlo.
+    NotText(String),
 }
 
 impl VaultError {
@@ -19,6 +21,7 @@ impl VaultError {
             VaultError::NotFound(_) => "not_found",
             VaultError::AlreadyExists(_) => "exists",
             VaultError::InvalidPath(_) => "invalid_path",
+            VaultError::NotText(_) => "not_text",
         }
     }
 }
@@ -29,6 +32,7 @@ impl fmt::Display for VaultError {
             VaultError::NotFound(p) => write!(f, "no existe: {p}"),
             VaultError::AlreadyExists(p) => write!(f, "ya existe: {p}"),
             VaultError::InvalidPath(p) => write!(f, "ruta inválida: {p}"),
+            VaultError::NotText(p) => write!(f, "no es texto UTF-8: {p}"),
         }
     }
 }
