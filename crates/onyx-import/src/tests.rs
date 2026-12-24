@@ -174,8 +174,12 @@ fn importa_en_la_raiz_de_un_proyecto_nuevo() {
     fs::create_dir_all(vault.join("_onyx")).unwrap();
     // ya hay una página «Proyecto»: la importada no la pisa
     fs::write(vault.join("Proyecto.md"), "mía\n").unwrap();
+    // una configuración escrita a mano que no es JSON válido no se pisa
+    let config = "{ \"theme\": \"dark\", }\n";
+    fs::write(vault.join("_onyx/config.json"), config).unwrap();
 
     let r = import_notion(&src, &vault, "").unwrap();
+    assert_eq!(read(&vault.join("_onyx/config.json")), config);
     assert_eq!(r.folder, "");
     assert_eq!(r.notes, 3);
     assert_eq!(read(&vault.join("Proyecto.md")), "mía\n");

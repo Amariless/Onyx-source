@@ -126,6 +126,11 @@ interface Props {
   onUploadIcon: (file: File) => Promise<string | null>
   /** No se pudo guardar (`null`: ya se pudo). Se reintenta solo mientras tanto. */
   onSaveError?: (e: unknown | null) => void
+  /**
+   * La nota cambió en disco mientras había cambios sin guardar aquí: se
+   * guardó lo del editor (lo de disco quedó en el historial).
+   */
+  onKeptOverExternal?: () => void
 }
 
 /** Inserta Markdown en el cursor y añade las propiedades que falten. */
@@ -302,6 +307,13 @@ export function NoteEditor(props: Props) {
 
   // ── guardado ───────────────────────────────────────────────────────────
 
+  /** Llegó un cambio de disco con lo de aquí sin guardar (se avisa al guardar) */
+  const changedOnDisk = useRef(false)
+  const keptRef = useRef(props.onKeptOverExternal)
+  keptRef.current = props.onKeptOverExternal
+  /** Vuelve a leer la nota de disco (se rellena más abajo) */
+  const reloadNow = useRef<() => void>(() => {})
+
   /** Escribe el documento si difiere de lo que hay en disco. */
   const writeDoc = useCallback(
     async (doc: PMNode) => {
@@ -309,14 +321,24 @@ export function NoteEditor(props: Props) {
       if (md === disk.current.md && !fmDirty.current) {
         dirty.current = false
         onStatus('saved')
+        // sin nada propio que guardar, lo que cambió en disco se carga
+        if (changedOnDisk.current) {
+          changedOnDisk.current = false
+          reloadNow.current()
+        }
         return
       }
       onStatus('saving')
       // las propiedades solo viajan si se tocaron: si no, el disco manda
       const fm = fmDirty.current ? (disk.current.frontmatter as Record<string, unknown>) : null
       fmDirty.current = false
+      const external = changedOnDisk.current
       try {
         await api.writeNote(path, fm, md)
+        if (external) {
+          changedOnDisk.current = false
+          keptRef.current?.()
+        }
       } catch (e) {
         // en el reintento las propiedades tienen que volver a viajar
         if (fm) fmDirty.current = true
@@ -821,10 +843,13 @@ export function NoteEditor(props: Props) {
 
   // Cambios en disco (otra app, renombrados que reescribieron enlaces…).
   // Si hay cambios sin guardar aquí, se conservan (lo de disco queda en el historial).
-  useEffect(() => {
-    if (!editor || reloadSeq === 0) return
+  const reloadFromDisk = useCallback(() => {
+    if (!editor) return
     ;(async () => {
-      if (dirty.current) return
+      if (dirty.current) {
+        changedOnDisk.current = true
+        return
+      }
       const note = await api.readNote(path)
       if (note.body === disk.current.md) {
         // solo cambiaron las propiedades (p. ej. desde una base de datos)
@@ -838,7 +863,11 @@ export function NoteEditor(props: Props) {
       onStatus('reloaded')
       window.setTimeout(() => onStatus('saved'), 2000)
     })().catch((e) => console.error('onyx: error recargando nota', e))
-  }, [reloadSeq, editor, path, onStatus, loadFromDisk])
+  }, [editor, path, onStatus, loadFromDisk])
+  reloadNow.current = reloadFromDisk
+  useEffect(() => {
+    if (reloadSeq !== 0) reloadFromDisk()
+  }, [reloadSeq, reloadFromDisk])
 
   // Los títulos plegados se recuerdan (por su orden en la nota)
   useEffect(() => {

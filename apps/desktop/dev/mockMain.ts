@@ -508,6 +508,12 @@ const looseWrites: { id: number; body: string; base: string | null }[] = []
     await emit('loose-open', null)
   },
 }
+/** Otro programa cambia una nota del proyecto (lo que avisaría el vigilante) */
+;(window as unknown as Record<string, unknown>).__onyxExternal = async (path: string, content: string) => {
+  files.set(path, content)
+  const { emit } = await import('@tauri-apps/api/event')
+  await emit('vault-changed', { paths: [path] })
+}
 // `?many=10000`: un proyecto enorme (medir la interfaz con miles de notas)
 {
   const many = Number(new URLSearchParams(location.search).get('many') ?? 0)

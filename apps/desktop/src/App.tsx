@@ -2632,6 +2632,7 @@ export function App() {
         onOpenTag={(tag) => openTag(tag)}
         onSaved={bumpSaved}
         onSaveError={onSaveError}
+        onKeptOverExternal={() => flash(tr('status.keptMine'), { label: tr('menu.history'), run: () => setHistoryFor(selected) })}
         query={queryActions}
         onSetPropertyType={(key, type) => void setPropertyType(key, type)}
         callouts={callouts}

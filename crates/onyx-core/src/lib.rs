@@ -767,13 +767,26 @@ pub fn atomic_write(path: &Path, content: &str) -> Result<()> {
 
 /// Como [`atomic_write`], para archivos binarios (imágenes descargadas…).
 pub fn atomic_write_bytes(path: &Path, content: &[u8]) -> Result<()> {
+    // una nota que es un enlace simbólico se escribe en su destino: cambiar
+    // el nombre encima del enlace lo rompería (quedaría una copia suelta y
+    // el original sin los cambios)
+    let link_target = fs::symlink_metadata(path)
+        .is_ok_and(|m| m.file_type().is_symlink())
+        .then(|| fs::canonicalize(path).ok())
+        .flatten();
+    let path = link_target.as_deref().unwrap_or(path);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    // los permisos del archivo que se sustituye se conservan
+    let permissions = fs::metadata(path).ok().map(|m| m.permissions());
     let tmp = tmp_path(path);
     let written = (|| -> std::io::Result<()> {
         let mut file = fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut file, content)?;
+        if let Some(p) = permissions {
+            file.set_permissions(p)?;
+        }
         // a disco antes de renombrar: un apagón no deja la nota vacía
         file.sync_all()
     })()
@@ -1049,6 +1062,24 @@ mod tests {
 
     fn get(v: &Vault, rel: &str) -> String {
         fs::read_to_string(v.root.join(rel)).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn guardar_una_nota_enlazada_escribe_en_el_original() {
+        use std::os::unix::fs::PermissionsExt;
+        let (tmp, v) = vault();
+        let fuera = tempfile::tempdir().unwrap();
+        let original = fuera.path().join("Compartida.md");
+        fs::write(&original, "antes\n").unwrap();
+        fs::set_permissions(&original, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&original, tmp.path().join("Compartida.md")).unwrap();
+        v.write_note("Compartida.md", None, "después\n").unwrap();
+        let link = fs::symlink_metadata(tmp.path().join("Compartida.md")).unwrap();
+        assert!(link.file_type().is_symlink(), "el enlace sigue siendo un enlace");
+        assert_eq!(fs::read_to_string(&original).unwrap(), "después\n");
+        let mode = fs::metadata(&original).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "los permisos se conservan");
     }
 
     #[test]

@@ -121,11 +121,15 @@ pub fn import_notion(source: &Path, vault: &Path, folder: &str) -> Result<Import
 /// (`_onyx/config.json` → `order`), sin tocar lo demás.
 fn save_order(vault: &Path, order: &[(String, Vec<String>)]) -> Result<()> {
     let path = vault.join("_onyx").join("config.json");
-    let mut config: serde_json::Value = fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .filter(serde_json::Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
+    let mut config: serde_json::Value = match fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(v @ serde_json::Value::Object(_)) => v,
+            // una configuración que no se entiende no se pisa: se pierde
+            // solo el orden de lo importado
+            _ => return Ok(()),
+        },
+        Err(_) => serde_json::json!({}),
+    };
     let map = config.as_object_mut().expect("objeto");
     let entry = map.entry("order").or_insert_with(|| serde_json::json!({}));
     if !entry.is_object() {
@@ -135,11 +139,7 @@ fn save_order(vault: &Path, order: &[(String, Vec<String>)]) -> Result<()> {
     for (dir, names) in order {
         saved.insert(dir.clone(), serde_json::json!(names));
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(&path, serde_json::to_string_pretty(&config)?)?;
-    Ok(())
+    onyx_core::atomic_write(&path, &serde_json::to_string_pretty(&config)?)
 }
 
 // ── origen: carpeta, zip o rar (con comprimidos dentro) ─────────────────────

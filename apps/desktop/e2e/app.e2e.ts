@@ -1230,6 +1230,47 @@ test('si no se puede guardar lo dice y lo reintenta solo hasta que se guarda', a
   await expect(banner).toHaveCount(0)
 })
 
+/** Otro programa cambia una nota del proyecto (como lo vería el vigilante). */
+async function externalEdit(page: Page, path: string, content: string) {
+  await page.evaluate(
+    ([p, c]) => (window as unknown as { __onyxExternal: (p: string, c: string) => Promise<void> }).__onyxExternal(p, c),
+    [path, content],
+  )
+}
+
+test('un cambio de fuera mientras escribes: se guarda lo tuyo y avisa de que lo otro está en el historial', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  // el primer intento de guardar falla: lo escrito sigue sin guardar 2 s
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxFailWrites: number }).__onyxFailWrites = 1
+  })
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' mío')
+  await expect(page.locator('.error-banner')).toBeVisible()
+  await externalEdit(page, 'Otra nota.md', '# Otra nota\n\nTexto de otro programa.\n')
+  const toast = page.locator('.toast')
+  await expect(toast).toContainText('Se guardó lo tuyo', { timeout: 8000 })
+  expect(await page.evaluate(() => (window as unknown as { __onyxFiles: Map<string, string> }).__onyxFiles.get('Otra nota.md'))).toContain('mío')
+  await toast.getByRole('button', { name: 'Historial de versiones' }).click()
+  await expect(page.getByRole('dialog', { name: 'Versiones anteriores' })).toBeVisible()
+})
+
+test('un cambio de fuera con lo tuyo deshecho: se carga lo de fuera', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxFailWrites: number }).__onyxFailWrites = 1
+  })
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('x')
+  await expect(page.locator('.error-banner')).toBeVisible()
+  await externalEdit(page, 'Otra nota.md', '# Otra nota\n\nTexto de otro programa.\n')
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('.ProseMirror')).toContainText('Texto de otro programa.', { timeout: 8000 })
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
 test('al pasar a segundo plano se guarda sin esperar al autoguardado', async ({ page }) => {
   await openNote(page, 'Otra nota')
   await page.locator('.ProseMirror p').last().click()

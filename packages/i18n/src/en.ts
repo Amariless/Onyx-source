@@ -59,6 +59,7 @@ export const en: Record<keyof typeof es, string> = {
   'status.saved': 'Saved',
   'status.dirty': 'Unsaved',
   'status.reloaded': 'Reloaded after external changes',
+  'status.keptMine': 'The page changed on disk while you were typing. Your text was saved; the other version is in the history.',
   'status.notes': '{count} pages',
 
   'theme.light': 'Light',

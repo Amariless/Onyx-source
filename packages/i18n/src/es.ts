@@ -57,6 +57,7 @@ export const es = {
   'status.saved': 'Guardado',
   'status.dirty': 'Sin guardar',
   'status.reloaded': 'Recargada por cambios externos',
+  'status.keptMine': 'La página cambió en el disco mientras escribías. Se guardó lo tuyo; la otra versión está en el historial.',
   'status.notes': '{count} páginas',
 
   'theme.light': 'Claro',
