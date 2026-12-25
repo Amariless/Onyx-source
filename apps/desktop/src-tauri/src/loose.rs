@@ -422,26 +422,42 @@ fn read_doc(path: &Path) -> CmdResult<(LooseDoc, blake3::Hash, String)> {
 }
 
 /// Escribe conservando permisos: primero a un temporal y luego cambio de
-/// nombre (un corte no deja el archivo a medias); si la carpeta no deja
-/// crear el temporal, directamente sobre el archivo.
+/// nombre (un corte no deja el archivo a medias); solo si la carpeta no deja
+/// crear el temporal, directamente sobre el archivo. Cualquier otro fallo
+/// (disco lleno…) deja el archivo como estaba.
 fn write_preserving(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let meta = fs::metadata(path).ok();
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(".onyx-tmp");
     let tmp = path.with_file_name(tmp_name);
-    let via_tmp = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        if let Some(m) = &meta {
-            fs::set_permissions(&tmp, m.permissions())?;
+    match fs::File::create(&tmp) {
+        Ok(mut f) => {
+            let written = (|| {
+                f.write_all(bytes)?;
+                if let Some(m) = &meta {
+                    fs::set_permissions(&tmp, m.permissions())?;
+                }
+                f.sync_all()
+            })();
+            drop(f);
+            let renamed = written.map(|_| fs::rename(&tmp, path));
+            match renamed {
+                Ok(Ok(())) => return Ok(()),
+                // escrito entero pero no se pudo cambiar el nombre (en
+                // Windows, otro programa lo tiene abierto): cabe, así que
+                // se escribe encima
+                Ok(Err(_)) => {
+                    let _ = fs::remove_file(&tmp);
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(e);
+                }
+            }
         }
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if via_tmp.is_ok() {
-        return Ok(());
+        Err(e) if e.kind() != std::io::ErrorKind::PermissionDenied => return Err(e),
+        Err(_) => {}
     }
-    let _ = fs::remove_file(&tmp);
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -709,6 +725,64 @@ mod tests {
         let real = notas.canonicalize().unwrap();
         let want: HashSet<PathBuf> = [real.join("img/a b.png"), real.join("c.jpg")].into();
         assert_eq!(got, want);
+    }
+
+    /// Vuelve a lanzar la prueba `name` dentro de un tmpfs diminuto montado en
+    /// un espacio de usuario propio (sin sudo). Dentro, `ONYX_DISCO_LLENO`
+    /// apunta a esa carpeta. Devuelve `false` si el sistema no lo permite.
+    #[cfg(target_os = "linux")]
+    fn en_disco_diminuto(name: &str) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let Ok(status) = std::process::Command::new("unshare")
+            .args(["-rm", "sh", "-c", r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#])
+            .arg(dir.path())
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env("ONYX_DISCO_LLENO", dir.path())
+            .status()
+        else {
+            return false;
+        };
+        assert!(status.success(), "la prueba falló dentro del disco lleno");
+        true
+    }
+
+    /// Llena el disco donde está `dir` hasta que no quepa nada más.
+    #[cfg(target_os = "linux")]
+    fn llenar(dir: &Path) {
+        let mut f = fs::File::create(dir.join("relleno")).unwrap();
+        while f.write_all(&[0u8; 4096]).is_ok() {}
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn con_el_disco_lleno_no_se_vacia_el_archivo() {
+        let Ok(dir) = std::env::var("ONYX_DISCO_LLENO") else {
+            if !en_disco_diminuto("loose::tests::con_el_disco_lleno_no_se_vacia_el_archivo") {
+                eprintln!("sin unshare: no se puede simular el disco lleno");
+            }
+            return;
+        };
+        let p = Path::new(&dir).join("n.md");
+        fs::write(&p, "lo que ya había").unwrap();
+        llenar(Path::new(&dir));
+        let nuevo = "x".repeat(8 * 1024);
+        assert!(write_preserving(&p, nuevo.as_bytes()).is_err());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "lo que ya había");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn carpeta_sin_permiso_de_escritura_se_guarda_encima() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("n.md");
+        fs::write(&p, "a").unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let r = write_preserving(&p, b"b");
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        r.unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "b");
     }
 
     #[cfg(unix)]
