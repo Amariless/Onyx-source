@@ -1,0 +1,126 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 15c9728c6ad3eefa66306cfd3906c7c5311af06c..8b8206f88f429e510d7a1b5b83678bc882205ae6 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -82,6 +82,8 @@ const Portals = ({ contentComponent }) => {
+ function createContentComponent() {
+ 	const subscribers = /* @__PURE__ */ new Set();
+ 	let renderers = {};
++	const current = {};
++	let changed = false;
+ 	let isNotificationQueued = false;
+ 	const notifySubscribers = () => {
+ 		if (isNotificationQueued || !subscribers.size) return;
+@@ -91,6 +93,13 @@ function createContentComponent() {
+ 			subscribers.forEach((subscriber) => subscriber());
+ 		});
+ 	};
++	const getSnapshot = () => {
++		if (changed) {
++			renderers = { ...current };
++			changed = false;
++		}
++		return renderers;
++	};
+ 	return {
+ 		/**
+ 		* Subscribe to the editor instance's changes.
+@@ -101,29 +110,22 @@ function createContentComponent() {
+ 				subscribers.delete(callback);
+ 			};
+ 		},
+-		getSnapshot() {
+-			return renderers;
+-		},
+-		getServerSnapshot() {
+-			return renderers;
+-		},
++		getSnapshot,
++		getServerSnapshot: getSnapshot,
+ 		/**
+ 		* Adds a new NodeView Renderer to the editor.
+ 		*/
+ 		setRenderer(id, renderer) {
+-			renderers = {
+-				...renderers,
+-				[id]: react_dom.default.createPortal(renderer.reactElement, renderer.element, id)
+-			};
++			current[id] = react_dom.default.createPortal(renderer.reactElement, renderer.element, id);
++			changed = true;
+ 			notifySubscribers();
+ 		},
+ 		/**
+ 		* Removes a NodeView Renderer from the editor.
+ 		*/
+ 		removeRenderer(id) {
+-			const nextRenderers = { ...renderers };
+-			delete nextRenderers[id];
+-			renderers = nextRenderers;
++			delete current[id];
++			changed = true;
+ 			notifySubscribers();
+ 		}
+ 	};
+diff --git a/dist/index.js b/dist/index.js
+index 54376b761251f4618b2a8c17585824c8d2c1d64c..48a44a294753a5c0d9625f65f02aef8aa12e3790 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -58,6 +58,8 @@ const Portals = ({ contentComponent }) => {
+ function createContentComponent() {
+ 	const subscribers = /* @__PURE__ */ new Set();
+ 	let renderers = {};
++	const current = {};
++	let changed = false;
+ 	let isNotificationQueued = false;
+ 	const notifySubscribers = () => {
+ 		if (isNotificationQueued || !subscribers.size) return;
+@@ -67,6 +69,13 @@ function createContentComponent() {
+ 			subscribers.forEach((subscriber) => subscriber());
+ 		});
+ 	};
++	const getSnapshot = () => {
++		if (changed) {
++			renderers = { ...current };
++			changed = false;
++		}
++		return renderers;
++	};
+ 	return {
+ 		/**
+ 		* Subscribe to the editor instance's changes.
+@@ -77,29 +86,22 @@ function createContentComponent() {
+ 				subscribers.delete(callback);
+ 			};
+ 		},
+-		getSnapshot() {
+-			return renderers;
+-		},
+-		getServerSnapshot() {
+-			return renderers;
+-		},
++		getSnapshot,
++		getServerSnapshot: getSnapshot,
+ 		/**
+ 		* Adds a new NodeView Renderer to the editor.
+ 		*/
+ 		setRenderer(id, renderer) {
+-			renderers = {
+-				...renderers,
+-				[id]: ReactDOM.createPortal(renderer.reactElement, renderer.element, id)
+-			};
++			current[id] = ReactDOM.createPortal(renderer.reactElement, renderer.element, id);
++			changed = true;
+ 			notifySubscribers();
+ 		},
+ 		/**
+ 		* Removes a NodeView Renderer from the editor.
+ 		*/
+ 		removeRenderer(id) {
+-			const nextRenderers = { ...renderers };
+-			delete nextRenderers[id];
+-			renderers = nextRenderers;
++			delete current[id];
++			changed = true;
+ 			notifySubscribers();
+ 		}
+ 	};

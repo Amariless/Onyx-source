@@ -1879,3 +1879,26 @@ test('primer uso en un sistema con un idioma que Onyx no tiene: sale en inglés'
   await expect(page.getByRole('heading', { name: 'Welcome to Onyx' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Automatic (English)' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('una nota de 1 MB con 13 000 enlaces se abre y se edita sin colgarse', async ({ page }) => {
+  // cada enlace es una vista de React; TipTap copiaba la lista entera de
+  // vistas al montar cada una (cuadrático): 30 s para 1 MB y una de 4 MB
+  // dejaba la app colgada
+  test.setTimeout(90_000)
+  await page.goto('/dev/mock.html')
+  await expect(sidebarItem(page, 'Otra nota')).toBeVisible({ timeout: 20_000 })
+  await page.evaluate(async () => {
+    let s = '# Enorme\n\n'
+    while (s.length < 1024 * 1024) s += 'Una línea de texto bastante normal, con acentos y un [[enlace]] y **negrita**.\n\n'
+    await (window as unknown as { __onyxExternal: (p: string, c: string) => Promise<void> }).__onyxExternal('Enorme.md', s + 'FINAL\n')
+  })
+  const start = Date.now()
+  await sidebarItem(page, 'Enorme').click()
+  await expect(page.locator('.ProseMirror p').last()).toHaveText('FINAL', { timeout: 60_000 })
+  expect(Date.now() - start).toBeLessThan(20_000)
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('!')
+  await expect.poll(async () => (await writes(page)).at(-1)?.body.endsWith('FINAL!\n') ?? false, { timeout: 20_000 }).toBe(true)
+  expect((await writes(page)).at(-1)!.body.match(/\[\[enlace\]\]/g)).toHaveLength(13108)
+})
