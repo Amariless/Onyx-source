@@ -418,3 +418,18 @@ fn el_repositorio_no_convierte_finales_de_linea_y_admite_rutas_largas() {
         "# Nota\n\nuno\n\ndos\n\ntres\n"
     );
 }
+
+/// Un temporal que quedó al cerrarse la app a mitad de guardar (o el de un
+/// guardado en curso) no se sube ni llega a los otros equipos.
+#[test]
+fn los_temporales_de_guardado_no_se_suben() {
+    let w = world();
+    fs::write(w.a.join("Nota.md.onyx-tmp"), "# Nota\n\nuno a medi").unwrap();
+    fs::write(w.a.join(".0123456789abcdef.onyx-tmp"), "x").unwrap();
+    fs::write(w.a.join("Otra.md"), "otra\n").unwrap();
+    let r = GitSync::new(&w.a).sync(&no_auth(), &author(), "a").unwrap();
+    assert_eq!(r.status.changes, 0, "ni cuentan como cambios pendientes");
+    let r = GitSync::new(&w.b).sync(&no_auth(), &author(), "b").unwrap();
+    assert_eq!(r.changed, vec!["Otra.md".to_string()]);
+    assert!(!w.b.join("Nota.md.onyx-tmp").exists());
+}

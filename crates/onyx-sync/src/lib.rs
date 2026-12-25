@@ -154,7 +154,7 @@ pub struct Author {
 const DEFAULT_BRANCH: &str = "main";
 
 /// Lo que se ignora por defecto: papelera y estado de ventana de Obsidian.
-const GITIGNORE: &str = "# Onyx / Obsidian: lo que no se sincroniza\n.trash/\n.DS_Store\nThumbs.db\n.obsidian/workspace.json\n.obsidian/workspace-mobile.json\n";
+const GITIGNORE: &str = "# Onyx / Obsidian: lo que no se sincroniza\n.trash/\n*.onyx-tmp\n.DS_Store\nThumbs.db\n.obsidian/workspace.json\n.obsidian/workspace-mobile.json\n";
 
 /// Sync de un vault. `git2::Repository` no es `Sync`: se abre en cada operación.
 pub struct GitSync {
@@ -252,7 +252,11 @@ impl GitSync {
         opts.include_untracked(true)
             .recurse_untracked_dirs(true)
             .include_ignored(false);
-        let changes = repo.statuses(Some(&mut opts))?.len() as u32;
+        let changes = repo
+            .statuses(Some(&mut opts))?
+            .iter()
+            .filter(|e| !e.path().is_some_and(|p| p.ends_with(".onyx-tmp")))
+            .count() as u32;
         let head = repo.head().ok().and_then(|h| h.target());
         let upstream = repo
             .refname_to_id(&format!("refs/remotes/origin/{branch}"))
@@ -567,7 +571,12 @@ fn signature(repo: &Repository, author: &Author) -> Result<Signature<'static>> {
 /// Añade todo (respetando `.gitignore`) y hace commit si algo cambió.
 fn commit_all(repo: &Repository, sig: &Signature, message: &str) -> Result<Option<Oid>> {
     let mut index = repo.index()?;
-    index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None)?;
+    // los temporales de un guardado (en curso o que quedó al cerrarse la app
+    // a medias) no se suben: llevarían una nota cortada a los demás equipos
+    let mut skip_temp = |path: &Path, _: &[u8]| -> i32 {
+        i32::from(path.to_string_lossy().ends_with(".onyx-tmp"))
+    };
+    index.add_all(["*"].iter(), IndexAddOption::DEFAULT, Some(&mut skip_temp))?;
     index.update_all(["*"].iter(), None)?;
     index.write()?;
     let tree_id = index.write_tree()?;
