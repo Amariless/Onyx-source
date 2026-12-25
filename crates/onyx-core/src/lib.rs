@@ -1090,7 +1090,12 @@ pub(crate) mod disco_lleno {
         }
         let dir = tempfile::tempdir().unwrap();
         let status = std::process::Command::new("unshare")
-            .args(["-rm", "sh", "-c", r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#])
+            .args([
+                "-rm",
+                "sh",
+                "-c",
+                r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#,
+            ])
             .arg(dir.path())
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", name, "--test-threads=1"])
@@ -1140,7 +1145,10 @@ mod tests {
         std::os::unix::fs::symlink(&original, tmp.path().join("Compartida.md")).unwrap();
         v.write_note("Compartida.md", None, "después\n").unwrap();
         let link = fs::symlink_metadata(tmp.path().join("Compartida.md")).unwrap();
-        assert!(link.file_type().is_symlink(), "el enlace sigue siendo un enlace");
+        assert!(
+            link.file_type().is_symlink(),
+            "el enlace sigue siendo un enlace"
+        );
         assert_eq!(fs::read_to_string(&original).unwrap(), "después\n");
         let mode = fs::metadata(&original).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "los permisos se conservan");
@@ -1149,9 +1157,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn con_el_disco_lleno_la_nota_queda_como_estaba() {
-        let Some(dir) = crate::disco_lleno::carpeta(
-            "tests::con_el_disco_lleno_la_nota_queda_como_estaba",
-        ) else {
+        let Some(dir) =
+            crate::disco_lleno::carpeta("tests::con_el_disco_lleno_la_nota_queda_como_estaba")
+        else {
             return;
         };
         fs::create_dir_all(dir.join("v")).unwrap();
@@ -1185,7 +1193,10 @@ mod tests {
         fs::write(tmp.path().join("Vieja.md"), &latin1).unwrap();
         let code = |e: anyhow::Error| e.downcast_ref::<VaultError>().map(VaultError::code);
         assert_eq!(code(v.read_note("Vieja.md").unwrap_err()), Some("not_text"));
-        assert_eq!(code(v.write_note("Vieja.md", None, "vacía\n").unwrap_err()), Some("not_text"));
+        assert_eq!(
+            code(v.write_note("Vieja.md", None, "vacía\n").unwrap_err()),
+            Some("not_text")
+        );
         assert_eq!(fs::read(tmp.path().join("Vieja.md")).unwrap(), latin1);
     }
 

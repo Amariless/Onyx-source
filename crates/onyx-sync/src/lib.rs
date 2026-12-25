@@ -573,9 +573,8 @@ fn commit_all(repo: &Repository, sig: &Signature, message: &str) -> Result<Optio
     let mut index = repo.index()?;
     // los temporales de un guardado (en curso o que quedó al cerrarse la app
     // a medias) no se suben: llevarían una nota cortada a los demás equipos
-    let mut skip_temp = |path: &Path, _: &[u8]| -> i32 {
-        i32::from(path.to_string_lossy().ends_with(".onyx-tmp"))
-    };
+    let mut skip_temp =
+        |path: &Path, _: &[u8]| -> i32 { i32::from(path.to_string_lossy().ends_with(".onyx-tmp")) };
     index.add_all(["*"].iter(), IndexAddOption::DEFAULT, Some(&mut skip_temp))?;
     index.update_all(["*"].iter(), None)?;
     index.write()?;

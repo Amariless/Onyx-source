@@ -732,7 +732,12 @@ mod tests {
     fn en_disco_diminuto(name: &str) -> bool {
         let dir = tempfile::tempdir().unwrap();
         let Ok(status) = std::process::Command::new("unshare")
-            .args(["-rm", "sh", "-c", r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#])
+            .args([
+                "-rm",
+                "sh",
+                "-c",
+                r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#,
+            ])
             .arg(dir.path())
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", name, "--test-threads=1"])
