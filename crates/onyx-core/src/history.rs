@@ -61,7 +61,9 @@ impl History {
             now = now.max(last.created + 1);
         }
         fs::create_dir_all(&dir).with_context(|| format!("no se pudo crear {}", dir.display()))?;
-        fs::write(dir.join(format!("{now}.md")), content)
+        // atómica: una copia cortada (disco lleno, cierre a medias) taparía
+        // la siguiente durante el intervalo
+        crate::atomic_write(&dir.join(format!("{now}.md")), content)
             .context("no se pudo guardar la versión")?;
         for old in self.list(rel)?.into_iter().skip(self.keep) {
             let _ = fs::remove_file(dir.join(format!("{}.md", old.id)));
@@ -152,6 +154,23 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(h.read("a/n.md", &list[0].id).unwrap(), "v3");
         assert!(h.read("a/n.md", "../x").is_err());
+    }
+
+    /// Una copia que no cabe no deja una versión cortada que, además,
+    /// ocuparía el intervalo y taparía la siguiente.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn con_el_disco_lleno_no_queda_una_version_a_medias() {
+        let Some(dir) = crate::disco_lleno::carpeta(
+            "history::tests::con_el_disco_lleno_no_queda_una_version_a_medias",
+        ) else {
+            return;
+        };
+        let h = History::new(dir.join("historial"));
+        fs::create_dir_all(dir.join("historial/n.md")).unwrap();
+        crate::disco_lleno::llenar(&dir);
+        assert!(h.record("n.md", &"x".repeat(8 * 1024)).is_err());
+        assert!(h.list("n.md").unwrap().is_empty());
     }
 
     #[test]

@@ -1060,6 +1060,40 @@ fn patch_frontmatter(
     Some(out)
 }
 
+/// Pruebas con el disco lleno: se vuelven a lanzar dentro de un tmpfs
+/// diminuto montado en un espacio de usuario propio (sin sudo).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod disco_lleno {
+    use std::path::{Path, PathBuf};
+
+    /// Dentro del disco lleno, su carpeta; fuera, relanza la prueba `name`
+    /// ahí y devuelve `None` (también si el sistema no deja montarlo).
+    pub fn carpeta(name: &str) -> Option<PathBuf> {
+        if let Ok(dir) = std::env::var("ONYX_DISCO_LLENO") {
+            return Some(dir.into());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new("unshare")
+            .args(["-rm", "sh", "-c", r#"mount -t tmpfs -o size=256k tmpfs "$0" && exec "$@""#])
+            .arg(dir.path())
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env("ONYX_DISCO_LLENO", dir.path())
+            .status();
+        match status {
+            Ok(s) => assert!(s.success(), "la prueba falló dentro del disco lleno"),
+            Err(_) => eprintln!("sin unshare: no se puede simular el disco lleno"),
+        }
+        None
+    }
+
+    /// Llena el disco donde está `dir` hasta que no quepa nada más.
+    pub fn llenar(dir: &Path) {
+        let mut f = std::fs::File::create(dir.join("relleno")).unwrap();
+        while std::io::Write::write_all(&mut f, &[0u8; 4096]).is_ok() {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1094,6 +1128,24 @@ mod tests {
         assert_eq!(fs::read_to_string(&original).unwrap(), "después\n");
         let mode = fs::metadata(&original).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "los permisos se conservan");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn con_el_disco_lleno_la_nota_queda_como_estaba() {
+        let Some(dir) = crate::disco_lleno::carpeta(
+            "tests::con_el_disco_lleno_la_nota_queda_como_estaba",
+        ) else {
+            return;
+        };
+        fs::create_dir_all(dir.join("v")).unwrap();
+        let v = Vault::open(dir.join("v")).unwrap();
+        put(&v, "Plan.md", "lo que ya había\n");
+        crate::disco_lleno::llenar(&dir);
+        let nuevo = "x".repeat(8 * 1024);
+        assert!(v.write_note("Plan.md", None, &nuevo).is_err());
+        assert_eq!(get(&v, "Plan.md"), "lo que ya había\n");
+        assert!(!v.root().join("Plan.md.onyx-tmp").exists());
     }
 
     #[test]
