@@ -830,12 +830,21 @@ fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
     Err(last.unwrap_or_else(|| std::io::Error::other("no se pudo renombrar")))
 }
 
-fn tmp_path(path: &Path) -> PathBuf {
+/// Temporal junto a `path` (misma carpeta, para que el cambio de nombre sea
+/// atómico). Si con «.onyx-tmp» detrás el nombre pasara de los 255 bytes que
+/// admiten los sistemas de archivos, se usa uno corto y oculto.
+pub fn tmp_path(path: &Path) -> PathBuf {
     let mut name = path
         .file_name()
         .map(|n| n.to_os_string())
         .unwrap_or_default();
     name.push(".onyx-tmp");
+    if name.len() > 255 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        name.hash(&mut h);
+        name = format!(".{:016x}.onyx-tmp", h.finish()).into();
+    }
     path.with_file_name(name)
 }
 
@@ -1146,6 +1155,19 @@ mod tests {
         assert!(v.write_note("Plan.md", None, &nuevo).is_err());
         assert_eq!(get(&v, "Plan.md"), "lo que ya había\n");
         assert!(!v.root().join("Plan.md.onyx-tmp").exists());
+    }
+
+    /// Un nombre largo de otra app (Obsidian, Syncthing): con «.onyx-tmp»
+    /// detrás, el temporal pasaba del límite de 255 bytes y no se guardaba.
+    #[test]
+    fn una_nota_con_el_nombre_al_limite_se_guarda() {
+        let (_tmp, v) = vault();
+        let name = format!("{}.md", "🌙".repeat(63));
+        assert_eq!(name.len(), 255);
+        put(&v, &name, "antes\n");
+        v.write_note(&name, None, "después\n").unwrap();
+        assert_eq!(get(&v, &name), "después\n");
+        assert_eq!(v.all_files().unwrap(), vec![name]);
     }
 
     #[test]

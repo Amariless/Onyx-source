@@ -427,9 +427,7 @@ fn read_doc(path: &Path) -> CmdResult<(LooseDoc, blake3::Hash, String)> {
 /// (disco lleno…) deja el archivo como estaba.
 fn write_preserving(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let meta = fs::metadata(path).ok();
-    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
-    tmp_name.push(".onyx-tmp");
-    let tmp = path.with_file_name(tmp_name);
+    let tmp = onyx_core::tmp_path(path);
     match fs::File::create(&tmp) {
         Ok(mut f) => {
             let written = (|| {
@@ -769,6 +767,16 @@ mod tests {
         let nuevo = "x".repeat(8 * 1024);
         assert!(write_preserving(&p, nuevo.as_bytes()).is_err());
         assert_eq!(fs::read_to_string(&p).unwrap(), "lo que ya había");
+    }
+
+    #[test]
+    fn nombre_al_limite_se_guarda_por_un_temporal() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(format!("{}.md", "🌙".repeat(63)));
+        fs::write(&p, "a").unwrap();
+        write_preserving(&p, b"b").unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "b");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[cfg(unix)]
