@@ -13,6 +13,9 @@ pub enum VaultError {
     InvalidPath(String),
     /// El archivo no es texto UTF-8: no se puede abrir ni escribir sin estropearlo.
     NotText(String),
+    /// Un archivo de configuración JSON que no se entiende: no se escribe
+    /// encima para no perder lo que tenga.
+    BadJson(String),
 }
 
 impl VaultError {
@@ -22,6 +25,7 @@ impl VaultError {
             VaultError::AlreadyExists(_) => "exists",
             VaultError::InvalidPath(_) => "invalid_path",
             VaultError::NotText(_) => "not_text",
+            VaultError::BadJson(_) => "bad_json",
         }
     }
 }
@@ -33,6 +37,7 @@ impl fmt::Display for VaultError {
             VaultError::AlreadyExists(p) => write!(f, "ya existe: {p}"),
             VaultError::InvalidPath(p) => write!(f, "ruta inválida: {p}"),
             VaultError::NotText(p) => write!(f, "no es texto UTF-8: {p}"),
+            VaultError::BadJson(p) => write!(f, "JSON no válido: {p}"),
         }
     }
 }

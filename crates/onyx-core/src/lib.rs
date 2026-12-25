@@ -668,10 +668,17 @@ impl Vault {
     /// Escribe claves en un JSON de configuración conservando las demás.
     pub fn merge_json(&self, rel: &str, patch: &serde_json::Value) -> Result<()> {
         let path = self.resolve(rel)?;
-        let mut current = self
-            .read_json(rel)
-            .filter(serde_json::Value::is_object)
-            .unwrap_or_else(|| serde_json::json!({}));
+        // si existe pero no se entiende (coma de más, a medio sincronizar),
+        // escribir encima borraría el resto de claves
+        let mut current = match fs::read_to_string(&path) {
+            Ok(raw) if raw.trim().is_empty() => serde_json::json!({}),
+            Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .filter(serde_json::Value::is_object)
+                .ok_or_else(|| VaultError::BadJson(rel.to_string()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+            Err(e) => return Err(anyhow::Error::new(e).context(format!("no se pudo leer {rel}"))),
+        };
         if let (Some(obj), Some(patch)) = (current.as_object_mut(), patch.as_object()) {
             for (k, v) in patch {
                 obj.insert(k.clone(), v.clone());
@@ -1675,6 +1682,21 @@ mod tests {
             serde_json::json!({ "folder": "D", "autorun": true, "format": "YYYY" })
         );
         assert!(v.read_json("no.json").is_none());
+    }
+
+    /// Un JSON que no se entiende (editado a mano con una coma de más, a
+    /// medio sincronizar) no se sustituye por uno con solo la clave nueva.
+    #[test]
+    fn json_de_configuracion_roto_no_se_pisa() {
+        let (_t, v) = vault();
+        let roto = "{\"icons\": {\"Plan.md\": \"🚀\"},\n \"order\": [\"Plan.md\"],\n}\n";
+        put(&v, "_onyx/config.json", roto);
+        let r = v.merge_json("_onyx/config.json", &serde_json::json!({ "theme": "dark" }));
+        assert_eq!(
+            r.unwrap_err().downcast_ref::<VaultError>(),
+            Some(&VaultError::BadJson("_onyx/config.json".into()))
+        );
+        assert_eq!(get(&v, "_onyx/config.json"), roto);
     }
 
     #[test]

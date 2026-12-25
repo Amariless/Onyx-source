@@ -137,6 +137,7 @@ export const es = {
   'error.exists': 'Ya existe un archivo con ese nombre',
   'error.not_found': 'El archivo ya no existe',
   'error.invalid_path': 'Nombre no válido',
+  'error.bad_json': 'Un archivo de configuración del proyecto (en _onyx u .obsidian) no es JSON válido: ¿editado a mano o a medio sincronizar? Onyx no lo sobrescribe para no perder lo que tiene; corrígelo y vuelve a probar.',
   'error.not_text': 'No es texto UTF-8: Onyx no lo puede abrir sin estropearlo. El archivo sigue intacto.',
   'error.no_vault': 'No hay ningún proyecto abierto',
   'error.io': 'Error de disco: {msg}',
