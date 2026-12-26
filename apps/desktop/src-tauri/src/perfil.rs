@@ -10,10 +10,16 @@ use std::fmt::Write;
 const HZ: i32 = 997;
 
 fn dump(guard: pprof::ProfilerGuard<'static>, path: &str) {
-    let Ok(report) = guard.report().build() else { return };
+    let Ok(report) = guard.report().build() else {
+        return;
+    };
     let mut out = String::new();
     for (frames, count) in &report.data {
-        let thread = if frames.thread_name.is_empty() { "hilo" } else { &frames.thread_name };
+        let thread = if frames.thread_name.is_empty() {
+            "hilo"
+        } else {
+            &frames.thread_name
+        };
         out.push_str(thread);
         for symbol in frames.frames.iter().rev().flat_map(|f| f.iter().rev()) {
             let _ = write!(out, ";{}", symbol.name().replace(';', ":"));
@@ -27,8 +33,14 @@ fn dump(guard: pprof::ProfilerGuard<'static>, path: &str) {
 
 /// Va en el hilo principal (el de GTK), antes de abrir la ventana.
 pub fn install() {
-    let Ok(path) = std::env::var("ONYX_PERFIL") else { return };
-    let start = || pprof::ProfilerGuard::new(HZ).map_err(|e| eprintln!("perfil: {e}")).ok();
+    let Ok(path) = std::env::var("ONYX_PERFIL") else {
+        return;
+    };
+    let start = || {
+        pprof::ProfilerGuard::new(HZ)
+            .map_err(|e| eprintln!("perfil: {e}"))
+            .ok()
+    };
     let guard = RefCell::new(start());
     glib::unix_signal_add_local(libc::SIGUSR2, move || {
         let current = guard.borrow_mut().take();
@@ -36,7 +48,14 @@ pub fn install() {
             Some(g) => dump(g, &path),
             None => *guard.borrow_mut() = start(),
         }
-        eprintln!("perfil: {}", if guard.borrow().is_some() { "muestreando" } else { "escrito" });
+        eprintln!(
+            "perfil: {}",
+            if guard.borrow().is_some() {
+                "muestreando"
+            } else {
+                "escrito"
+            }
+        );
         glib::ControlFlow::Continue
     });
 }
