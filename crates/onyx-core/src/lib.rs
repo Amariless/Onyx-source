@@ -779,9 +779,6 @@ fn walk_entry(entry: walkdir::Result<walkdir::DirEntry>) -> Result<Option<walkdi
     }
 }
 
-/// Lo que hay en `path` antes de sobrescribirlo (`None` si aún no existe).
-/// Si no es texto UTF-8 no se escribe encima: se perdería (y el historial
-/// no podría guardarlo).
 /// Un archivo marcado de solo lectura (chmod 444, «Solo lectura» en Windows)
 /// no se sustituye: cambiar el nombre del temporal encima lo haría sin más.
 fn ensure_writable(path: &Path, rel: &str) -> Result<()> {
@@ -791,6 +788,9 @@ fn ensure_writable(path: &Path, rel: &str) -> Result<()> {
     }
 }
 
+/// Lo que hay en `path` antes de sobrescribirlo (`None` si aún no existe).
+/// Si no es texto UTF-8 no se escribe encima: se perdería (y el historial
+/// no podría guardarlo).
 fn read_existing(path: &Path, rel: &str) -> Result<Option<String>> {
     match fs::read(path) {
         Ok(bytes) => String::from_utf8(bytes)
