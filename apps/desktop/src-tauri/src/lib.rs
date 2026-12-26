@@ -778,6 +778,12 @@ fn open_session(app: &AppHandle, state: &AppState, root: &str) -> Result<VaultIn
             .index_ready
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = handle.emit("index-ready", ());
+        // temporales de guardado que dejó un cierre a la fuerza (los de hace
+        // menos de 10 minutos podrían estar escribiéndose)
+        let removed = session.vault.remove_stale_temps(Duration::from_secs(600));
+        if removed > 0 {
+            log::info!("{removed} temporales de guardado viejos borrados");
+        }
     });
 
     Ok(VaultInfo {

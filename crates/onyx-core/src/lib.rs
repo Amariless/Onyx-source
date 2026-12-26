@@ -122,6 +122,28 @@ impl Vault {
         Ok(out)
     }
 
+    /// Borra los temporales de guardado que quedaron de un corte (la app
+    /// cerrada a la fuerza a mitad de escribir) y que tienen más de
+    /// `older_than`: uno reciente puede estar escribiéndose. Devuelve cuántos.
+    pub fn remove_stale_temps(&self, older_than: std::time::Duration) -> usize {
+        let now = std::time::SystemTime::now();
+        WalkDir::new(&self.root)
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(|e| e.file_name() != ".git")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().is_file() && is_temp(e.path()))
+            .filter(|e| {
+                e.metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|m| now.duration_since(m).ok())
+                    .is_some_and(|age| age >= older_than)
+            })
+            .filter(|e| fs::remove_file(e.path()).is_ok())
+            .count()
+    }
+
     /// Lista las notas `.md` (sin leerlas: el título es el nombre del archivo).
     pub fn list_notes(&self) -> Result<Vec<NoteSummary>> {
         let mut notes = Vec::new();
@@ -1726,6 +1748,36 @@ mod tests {
             Some(&VaultError::BadJson("_onyx/config.json".into()))
         );
         assert_eq!(get(&v, "_onyx/config.json"), roto);
+    }
+
+    /// Lo que deja un guardado cortado (la app cerrada a la fuerza, un
+    /// apagón): temporales que nadie listaba ni borraba, y que Syncthing y
+    /// compañía copiaban a los demás equipos.
+    #[test]
+    fn los_temporales_viejos_se_borran_al_abrir() {
+        let (_t, v) = vault();
+        put(&v, "Nota.md", "# Nota\n");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let make = |rel: &str, when: Option<std::time::SystemTime>| {
+            let path = v.root.join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = fs::File::create(&path).unwrap();
+            if let Some(when) = when {
+                file.set_modified(when).unwrap();
+            }
+        };
+        make("Nota.md.onyx-tmp", Some(old));
+        make("sub/.0123456789abcdef.onyx-tmp", Some(old));
+        make(".obsidian/app.json.onyx-tmp", Some(old));
+        make("Otra.md.onyx-tmp", None); // recién escrito: puede estar en uso
+        make(".git/objects/x.onyx-tmp", Some(old)); // lo de git no es nuestro
+        assert_eq!(v.remove_stale_temps(std::time::Duration::from_secs(600)), 3);
+        assert!(!v.root.join("Nota.md.onyx-tmp").exists());
+        assert!(!v.root.join("sub/.0123456789abcdef.onyx-tmp").exists());
+        assert!(!v.root.join(".obsidian/app.json.onyx-tmp").exists());
+        assert!(v.root.join("Otra.md.onyx-tmp").exists());
+        assert!(v.root.join(".git/objects/x.onyx-tmp").exists());
+        assert_eq!(get(&v, "Nota.md"), "# Nota\n");
     }
 
     /// Una nota marcada de solo lectura (chmod 444, «Solo lectura» en
