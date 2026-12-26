@@ -50,15 +50,23 @@ export function PageOutline({ editor, tr }: { editor: Editor; tr: (key: I18nKey)
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure)
     }
+    // los títulos van en orden de arriba abajo: búsqueda binaria (con miles de
+    // títulos, medirlos todos en cada fotograma trababa el desplazamiento)
     const measure = () => {
       frame = 0
       const top = scroller.getBoundingClientRect().top + 80
-      let current: number | null = null
-      for (const h of items) {
-        const el = editor.view.nodeDOM(h.pos) as HTMLElement | null
-        if (el?.getBoundingClientRect && el.getBoundingClientRect().top <= top) current = h.pos
+      let current = 0
+      let lo = 0
+      let hi = items.length - 1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        const el = editor.view.nodeDOM(items[mid].pos) as HTMLElement | null
+        if (el?.getBoundingClientRect && el.getBoundingClientRect().top <= top) {
+          current = mid
+          lo = mid + 1
+        } else hi = mid - 1
       }
-      setActive(current ?? items[0].pos)
+      setActive(items[current].pos)
     }
     measure()
     scroller.addEventListener('scroll', onScroll, { passive: true })
