@@ -1279,7 +1279,10 @@ export function App() {
       const fix = (p: string | null) => (p ? (out.moved.find((m) => m.from === p)?.to ?? p) : p)
       if (config.favorites.some((f) => out.moved.some((m) => m.from === f))) void saveFavorites(config.favorites.map((f) => fix(f) ?? f))
       if (config.sections.some((s) => s.items.some((i) => out.moved.some((m) => m.from === i)))) {
-        void api.writeVaultConfig('onyx', { sections: config.sections.map((s) => ({ ...s, items: s.items.map((i) => fix(i) ?? i) })) }).then(refreshConfig)
+        void api
+          .writeVaultConfig('onyx', { sections: config.sections.map((s) => ({ ...s, items: s.items.map((i) => fix(i) ?? i) })) })
+          .then(refreshConfig)
+          .catch(showError)
       }
       const fixNav = (n: Nav): Nav => ({ ...n, stack: n.stack.map((l) => ({ ...l, path: fix(l.path) })) })
       setNavNow(fixNav(navRef.current))
@@ -1296,7 +1299,7 @@ export function App() {
       if (moved) setSelected(moved.to)
       else if (out.updated.includes(current)) setReloadSeq((s) => s + 1)
     },
-    [recentKey, config.favorites, config.sections, saveFavorites, refreshConfig, setNavNow],
+    [recentKey, config.favorites, config.sections, saveFavorites, refreshConfig, setNavNow, showError],
   )
 
   /** Devuelve cosas de la papelera a su sitio (Deshacer, vista de la papelera). */

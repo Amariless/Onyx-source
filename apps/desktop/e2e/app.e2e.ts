@@ -1156,6 +1156,21 @@ test('renombrar una página abierta en otra pestaña sigue a la página', async 
   await expect(page.locator('.note-title-input')).toHaveValue('Nota renombrada')
 })
 
+test('renombrar una página fijada en una sección sin poder guardar la sección lo dice', async ({ page }) => {
+  // la sección se actualizaba en segundo plano y, si fallaba, no se enteraba nadie
+  await page.goto('/dev/mock.html?sections=1')
+  await expect(sidebarItem(page, 'Otra nota').first()).toBeVisible({ timeout: 20_000 })
+  await page.evaluate(() => {
+    ;(window as unknown as { __onyxFailConfig: number }).__onyxFailConfig = 1
+  })
+  await sidebarItem(page, 'Otra nota').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Renombrar/ }).click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('Nota renombrada')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.error-banner')).toContainText('sin permiso')
+})
+
 test('las pestañas vuelven al reabrir el proyecto y se ordenan arrastrando', async ({ page }) => {
   await openNote(page, 'Otra nota')
   await sidebarItem(page, 'Panel').click({ button: 'middle' })

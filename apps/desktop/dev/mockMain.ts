@@ -383,6 +383,9 @@ const firstRunMock = new URLSearchParams(location.search).get('firstrun') === '1
 const vaultsDir = { value: '/home/demo/Documentos/Onyx' }
 const vaultOpen: { root: string | null } = { root: new URLSearchParams(location.search).get('welcome') === '1' || firstRunMock ? null : '/vault-simulado' }
 if (new URLSearchParams(location.search).get('journal') === '1') files.set('_onyx/config.json', JSON.stringify({ journal: { enabled: true } }))
+// `?sections=1`: «Otra nota» fijada en una sección de la barra lateral
+if (new URLSearchParams(location.search).get('sections') === '1')
+  files.set('_onyx/config.json', JSON.stringify({ sections: [{ id: 's1', name: 'Fijadas', items: ['Otra nota.md'] }] }))
 if (new URLSearchParams(location.search).get('project')) files.set('_onyx/config.json', JSON.stringify({ project: { name: new URLSearchParams(location.search).get('project') } }))
 /** Orden de la lista de proyectos (vacío = el de siempre) */
 const vaultOrder: string[] = []
@@ -920,6 +923,12 @@ mockIPC(
           return name
         }
         case 'write_vault_config': {
+          // las pruebas simulan un archivo de ajustes que no se puede escribir
+          const failConfig = (window as unknown as { __onyxFailConfig?: number }).__onyxFailConfig ?? 0
+          if (failConfig > 0) {
+            ;(window as unknown as { __onyxFailConfig?: number }).__onyxFailConfig = failConfig - 1
+            return Promise.reject({ code: 'io', message: 'sin permiso' })
+          }
           const file = {
             onyx: '_onyx/config.json',
             daily_notes: '.obsidian/daily-notes.json',
