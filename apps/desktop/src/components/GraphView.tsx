@@ -314,10 +314,21 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
      * Sirve para encontrar lo que traba el grafo en el equipo de cada uno.
      */
     const perf = { opened: performance.now(), first: 0, draws: 0, drawMs: 0, drawMax: 0, frames: 0, slow: 0, worst: 0, lastTick: 0, logged: false }
+    /**
+     * Con miles de notas, un dibujo tarda cientos de ms: dibujando en cada paso
+     * de la simulación la ventana se quedaba a 2-6 fotogramas por segundo unos
+     * 10 s. Si el último dibujo fue lento, los pasos siguientes esperan otro
+     * tanto (la mitad del tiempo queda libre) y se dibuja el más reciente.
+     */
+    let busyUntil = 0
+    let catchUp = 0
     const draw = () => {
+      window.clearTimeout(catchUp)
+      catchUp = 0
       const t0 = performance.now()
       paintFrame()
       const ms = performance.now() - t0
+      busyUntil = ms > 32 ? performance.now() + ms : 0
       perf.draws++
       perf.drawMs += ms
       perf.drawMax = Math.max(perf.drawMax, ms)
@@ -421,17 +432,36 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       const cx = width / 2 + v.x
       const cy = height / 2 + v.y
       type Box = { x0: number; y0: number; x1: number; y1: number; owner?: string }
-      const placed: Box[] = []
+      // lo ocupado, en una rejilla de casillas de 64 px: con miles de puntos,
+      // comparar cada etiqueta con todo lo colocado era lo más caro del dibujo
+      const placed = new Map<number, Box[]>()
+      const cellsOf = (b: Box, each: (key: number) => void) => {
+        for (let gx = Math.floor(b.x0 / 64); gx <= Math.floor(b.x1 / 64); gx++)
+          for (let gy = Math.floor(b.y0 / 64); gy <= Math.floor(b.y1 / 64); gy++) each((gx + 4096) * 8192 + gy + 4096)
+      }
+      const place = (b: Box) =>
+        cellsOf(b, (key) => {
+          const cell = placed.get(key)
+          if (cell) cell.push(b)
+          else placed.set(key, [b])
+        })
+      const overlaps = (b: Box, id: string) => {
+        let hit = false
+        cellsOf(b, (key) => {
+          if (!hit) hit = !!placed.get(key)?.some((o) => o.owner !== id && b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
+        })
+        return hit
+      }
       // los puntos también ocupan sitio
       for (const n of nodes) {
         const sx = cx + n.x! * v.k
         const sy = cy + n.y! * v.k
         if (sx < -40 || sy < -40 || sx > width + 40 || sy > height + 40) continue
         const r = radius(n) * v.k + 1
-        placed.push({ x0: sx - r, y0: sy - r, x1: sx + r, y1: sy + r, owner: n.id })
+        place({ x0: sx - r, y0: sy - r, x1: sx + r, y1: sy + r, owner: n.id })
       }
       const fits = (b: Box, id: string) =>
-        b.x0 > 2 && b.x1 < width - 2 && !placed.some((o) => o.owner !== id && b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0)
+        b.x0 > 2 && b.x1 < width - 2 && !overlaps(b, id)
       const rank = (n: Node) => {
         if (n === focus) return 0
         if (n.id === v.current) return 1
@@ -515,7 +545,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         } else pickSpot = [...spots.keys()].find((i) => fitsAt(i, false))
         if (pickSpot === undefined) continue
         const [tx, ty] = spots[pickSpot]
-        placed.push(boxOf(spots[pickSpot]))
+        place(boxOf(spots[pickSpot]))
         if (!st) {
           st = { spot: pickSpot, dx: tx, dy: ty, a: 0, seen: true, miss: 0, pend: -1, pendN: 0 }
           labels.set(n.id, st)
@@ -606,7 +636,9 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
         cancelAnimationFrame(frame)
         frame = 0
       }
-      draw()
+      const wait = busyUntil - performance.now()
+      if (wait <= 0) draw()
+      else if (!catchUp) catchUp = window.setTimeout(draw, wait)
     }
     const onEnd = () => {
       perf.lastTick = 0
@@ -861,6 +893,7 @@ export function GraphView({ seq, lang, current, onOpen, onOpenTag, exclude, tr }
       sim.stop()
       stopGlide()
       cancelAnimationFrame(frame)
+      window.clearTimeout(catchUp)
       cancelAnimationFrame(zooming)
       ro.disconnect()
       themeObs.disconnect()
