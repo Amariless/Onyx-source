@@ -88,15 +88,24 @@ function serializeWithSource(nodes: DocNode[], source: MarkdownSource): { md: st
     out.push(text)
     length += text.length
   }
+  // el último bloque escrito (uno que sale en blanco no se escribe)
   let prevOrig = -1
   let prevText = ''
+  let prevNode: DocNode | undefined
   nodes.forEach((node, j) => {
     let i = match[j]
     let text = i !== -1 ? md.slice(blocks[i].start, blocks[i].end) : ''
     // dos listas originales que quedan juntas con el mismo marcador se
     // fusionarían al releer: la segunda se reescribe con otro marcador
     const consecutive = i !== -1 && prevOrig !== -1 && i === prevOrig + 1
-    if (i !== -1 && j > 0 && !consecutive && sameListMarker(nodes[j - 1], prevText, node, text)) {
+    if (i !== -1 && prevNode && !consecutive && sameListMarker(prevNode, prevText, node, text)) {
+      i = -1
+      match[j] = -1
+    }
+    // un bloque de código con sangría que queda detrás de otro bloque que no
+    // era el suyo (una lista, una nota al pie) pasaría a ser parte de él al
+    // releer: se reescribe con vallas
+    if (i !== -1 && prevNode && !consecutive && /^( {4}|\t)/.test(text)) {
       i = -1
       match[j] = -1
     }
@@ -104,29 +113,45 @@ function serializeWithSource(nodes: DocNode[], source: MarkdownSource): { md: st
       // un bloque editado conserva el estilo de su versión original
       const was = replaced.get(j)
       const style = was !== undefined ? styleOf(md.slice(blocks[was].start, blocks[was].end)) : {}
-      text = eol(serializeBlock(node, { ...style, ...pickMarkers(node, prevText, nodes[j - 1], style) }))
+      // saltos de línea al principio o al final (un párrafo que empieza con
+      // uno) no son parte del bloque al releer: la fuente quedaría desfasada
+      text = eol(serializeBlock(node, { ...style, ...pickMarkers(node, prevText, prevNode, style) }).replace(/^\n+|\n+$/g, ''))
+      // y lo que sale en blanco (un párrafo con solo un salto de línea…) no
+      // es un bloque: no se escribe
+      if (/^[ \t\r\n]*$/.test(text)) return
     }
-    if (j === 0) {
+    if (!prevNode) {
       if (i === 0) push(md.slice(0, blocks[0].start))
     } else if (i !== -1 && prevOrig !== -1 && i === prevOrig + 1) {
       push(md.slice(blocks[prevOrig].end, blocks[i].start))
     } else {
       push(eol('\n\n'))
     }
-    written.push({ start: length, end: length + text.length, json: jsons[j], key: keys[j] ?? (i !== -1 ? blocks[i].key : undefined) })
+    // un bloque nuevo con una línea en blanco dentro (dos Mayús+Intro
+    // seguidos) al releerlo son varios: la fuente apunta a cada uno
+    const parts = i === -1 && /\n[ \t]*\r?\n/.test(text) ? parseWithBlocks(text).blocks : null
+    if (parts && parts.length !== 1) {
+      for (const b of parts) written.push({ start: length + b.start, end: length + b.end, json: JSON.stringify(b.node) })
+    } else {
+      written.push({ start: length, end: length + text.length, json: jsons[j], key: keys[j] ?? (i !== -1 ? blocks[i].key : undefined) })
+    }
     push(text)
     prevOrig = i
     prevText = text
+    prevNode = node
   })
 
-  if (nodes.length === 0) return { md: '', blocks: [] }
-  const lastOrig = match[nodes.length - 1]
-  push(lastOrig === blocks.length - 1 && lastOrig !== -1 ? md.slice(blocks[lastOrig].end) : eol('\n'))
+  if (!prevNode) return { md: '', blocks: [] }
+  push(prevOrig === blocks.length - 1 && prevOrig !== -1 ? md.slice(blocks[prevOrig].end) : eol('\n'))
   return { md: out.join(''), blocks: written }
 }
 
-/** Tramo central a partir del cual el emparejado óptimo (cuadrático) se cambia por uno lineal. */
-const LCS_LIMIT = 1_000_000
+/**
+ * Tramo central (bloques originales × nuevos) a partir del cual el emparejado
+ * óptimo (cuadrático) se cambia por uno lineal. Se puede cambiar solo para
+ * que las pruebas pasen por las dos ramas.
+ */
+export const alignLimits = { lcs: 1_000_000 }
 
 /**
  * Empareja bloques nuevos con originales (subsecuencia común más larga, tras
@@ -154,7 +179,7 @@ function alignBlocks(
   const a = origCount - pre - suf
   const b = nextCount - pre - suf
   if (a === 0 || b === 0) return match
-  if (a * b > LCS_LIMIT) {
+  if (a * b > alignLimits.lcs) {
     // tramo enorme (p. ej. se tocaron el primer y el último bloque de una nota
     // de miles): la tabla no cabría en memoria. Cada bloque nuevo, por orden,
     // con el siguiente original igual que quede
@@ -257,8 +282,17 @@ function isList(node: DocNode): boolean {
   return node.type === 'bulletList' || node.type === 'orderedList' || node.type === 'taskList'
 }
 
+/**
+ * Un párrafo sin nada, o solo con espacios y saltos de línea (escribir un
+ * espacio en una línea vacía): en Markdown es una línea en blanco, así que no se escribe. Si se
+ * escribiera, quedaría una línea en blanco de más y un bloque que al releer
+ * el archivo no existe.
+ */
 function isEmptyParagraph(node: DocNode): boolean {
-  return node.type === 'paragraph' && (node.content ?? []).length === 0
+  return (
+    node.type === 'paragraph' &&
+    (node.content ?? []).every((c) => (c.type === 'text' && /^[ \t\r\n]*$/.test(c.text ?? '')) || (c.type === 'hardBreak' && c.attrs?.soft === true))
+  )
 }
 
 // ── serialización de bloques ───────────────────────────────────────────────
