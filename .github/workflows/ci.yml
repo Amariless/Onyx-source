@@ -41,6 +41,11 @@ jobs:
       - name: Instalar dependencias JS
         run: pnpm install --frozen-lockfile
 
+      # Ubuntu no deja montar nada sin ser administrador: las pruebas con el disco lleno lo necesitan.
+      - name: Permitir el disco lleno simulado (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Tests Rust (exporta bindings TS con ts-rs)
         run: cargo test --workspace
 

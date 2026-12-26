@@ -38,5 +38,6 @@ jobs:
       - name: Medir
         shell: bash
         run: |
-          exe=$(ls target/release/Onyx.exe target/release/onyx-desktop.exe 2>/dev/null | head -1)
+          for f in Onyx onyx-desktop; do [ -f "target/release/$f.exe" ] && exe="target/release/$f.exe" && break; done
+          [ -n "${exe:-}" ] || { echo "No está el programa compilado"; ls target/release; exit 1; }
           node scripts/rendimiento/windows.mjs "$exe"
