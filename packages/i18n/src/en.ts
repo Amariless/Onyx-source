@@ -140,6 +140,7 @@ export const en: Record<keyof typeof es, string> = {
   'error.not_found': 'The file no longer exists',
   'error.invalid_path': 'Invalid name',
   'error.bad_json': 'A project settings file (in _onyx or .obsidian) isn’t valid JSON: edited by hand or half-synced? Onyx won’t overwrite it and lose what’s in it; fix it and try again.',
+  'error.read_only': 'The file is marked read-only: Onyx won’t change it. To edit it, remove that mark in its permissions.',
   'error.not_text': 'It isn’t UTF-8 text: Onyx can’t open it without damaging it. The file is untouched.',
   'error.no_vault': 'No project is open',
   'error.io': 'Disk error: {msg}',

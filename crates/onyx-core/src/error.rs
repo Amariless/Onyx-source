@@ -16,6 +16,8 @@ pub enum VaultError {
     /// Un archivo de configuración JSON que no se entiende: no se escribe
     /// encima para no perder lo que tenga.
     BadJson(String),
+    /// El archivo está marcado de solo lectura: no se escribe encima.
+    ReadOnly(String),
 }
 
 impl VaultError {
@@ -26,6 +28,7 @@ impl VaultError {
             VaultError::InvalidPath(_) => "invalid_path",
             VaultError::NotText(_) => "not_text",
             VaultError::BadJson(_) => "bad_json",
+            VaultError::ReadOnly(_) => "read_only",
         }
     }
 }
@@ -38,6 +41,7 @@ impl fmt::Display for VaultError {
             VaultError::InvalidPath(p) => write!(f, "ruta inválida: {p}"),
             VaultError::NotText(p) => write!(f, "no es texto UTF-8: {p}"),
             VaultError::BadJson(p) => write!(f, "JSON no válido: {p}"),
+            VaultError::ReadOnly(p) => write!(f, "de solo lectura: {p}"),
         }
     }
 }

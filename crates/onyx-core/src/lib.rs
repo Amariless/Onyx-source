@@ -192,6 +192,7 @@ impl Vault {
             bail!(VaultError::InvalidPath(rel.to_string()));
         }
         let previous = read_existing(&path, rel)?;
+        ensure_writable(&path, rel)?;
         let header = match (frontmatter, &previous) {
             (None, Some(prev)) => frontmatter_header(prev).to_string(),
             (None, None) => String::new(),
@@ -579,6 +580,12 @@ impl Vault {
             }
         }
 
+        // una nota de solo lectura con enlaces que habría que cambiar: no se
+        // mueve nada (los enlaces se quedarían rotos)
+        for c in &plan {
+            ensure_writable(&self.root.join(&c.current), &c.current)?;
+        }
+
         // 2. Escribir temporales junto a cada nota (antes de tocar nada visible)
         let tmp_of = |c: &Change| tmp_path(&self.root.join(&c.current));
         let clean_tmps = || {
@@ -753,6 +760,15 @@ fn walk_entry(entry: walkdir::Result<walkdir::DirEntry>) -> Result<Option<walkdi
 /// Lo que hay en `path` antes de sobrescribirlo (`None` si aún no existe).
 /// Si no es texto UTF-8 no se escribe encima: se perdería (y el historial
 /// no podría guardarlo).
+/// Un archivo marcado de solo lectura (chmod 444, «Solo lectura» en Windows)
+/// no se sustituye: cambiar el nombre del temporal encima lo haría sin más.
+fn ensure_writable(path: &Path, rel: &str) -> Result<()> {
+    match fs::metadata(path) {
+        Ok(m) if m.permissions().readonly() => bail!(VaultError::ReadOnly(rel.to_string())),
+        _ => Ok(()),
+    }
+}
+
 fn read_existing(path: &Path, rel: &str) -> Result<Option<String>> {
     match fs::read(path) {
         Ok(bytes) => String::from_utf8(bytes)
@@ -799,7 +815,9 @@ pub fn atomic_write_bytes(path: &Path, content: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    // los permisos del archivo que se sustituye se conservan
+    // los permisos del archivo que se sustituye se conservan; si es de solo
+    // lectura, no se toca
+    ensure_writable(path, &path.to_string_lossy())?;
     let permissions = fs::metadata(path).ok().map(|m| m.permissions());
     let tmp = tmp_path(path);
     let written = (|| -> std::io::Result<()> {
@@ -1708,6 +1726,33 @@ mod tests {
             Some(&VaultError::BadJson("_onyx/config.json".into()))
         );
         assert_eq!(get(&v, "_onyx/config.json"), roto);
+    }
+
+    /// Una nota marcada de solo lectura (chmod 444, «Solo lectura» en
+    /// Windows) no se toca: ni al guardarla ni al reescribir sus enlaces.
+    #[test]
+    fn nota_de_solo_lectura_no_se_sobrescribe() {
+        let (_t, v) = vault();
+        put(&v, "Fija.md", "# Fija\n\nVer [[Plan]].\n");
+        put(&v, "Plan.md", "# Plan\n");
+        let fija = v.root.join("Fija.md");
+        let mut perms = fs::metadata(&fija).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&fija, perms).unwrap();
+        let r = v.write_note("Fija.md", None, "# Fija\n\nOtra cosa\n");
+        assert_eq!(
+            r.unwrap_err().downcast_ref::<VaultError>(),
+            Some(&VaultError::ReadOnly("Fija.md".into()))
+        );
+        // renombrar «Plan» reescribiría el enlace de la nota fija: no se hace nada
+        let r = v.rename_note("Plan.md", "Plan nuevo");
+        assert_eq!(
+            r.unwrap_err().downcast_ref::<VaultError>(),
+            Some(&VaultError::ReadOnly("Fija.md".into()))
+        );
+        assert_eq!(get(&v, "Fija.md"), "# Fija\n\nVer [[Plan]].\n");
+        assert!(v.root.join("Plan.md").exists());
+        assert!(fs::metadata(&fija).unwrap().permissions().readonly());
     }
 
     #[test]
