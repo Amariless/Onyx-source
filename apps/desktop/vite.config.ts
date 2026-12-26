@@ -1,9 +1,24 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import { iconPacks } from './build/iconPacks'
 
+/**
+ * KaTeX declara cada fuente en woff2, woff y ttf; los webview de Onyx leen
+ * woff2, así que las otras dos (unos 800 KB) solo engordaban el paquete.
+ */
+function katexWoff2Only(): Plugin {
+  return {
+    name: 'onyx-katex-woff2',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/katex[\\/]dist[\\/]katex(\.min)?\.css/.test(id)) return
+      return code.replace(/,url\(fonts\/[^)]+\.woff\) format\("woff"\),url\(fonts\/[^)]+\.ttf\) format\("truetype"\)/g, '')
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), iconPacks()],
+  plugins: [react(), iconPacks(), katexWoff2Only()],
   clearScreen: false,
   server: {
     port: 5173,

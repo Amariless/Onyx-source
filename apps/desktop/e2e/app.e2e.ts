@@ -51,6 +51,10 @@ test('fórmulas, diagramas, partituras y transclusión se dibujan', async ({ pag
   await openNote(page, 'Bloques especiales')
   await expect(page.locator('.math-inline .katex').first()).toBeVisible()
   await expect(page.locator('.math-block .katex-display').first()).toBeVisible()
+  // las fuentes de KaTeX (solo woff2 en el paquete) llegan a cargarse
+  await expect
+    .poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'KaTeX_Main' && f.status === 'loaded')))
+    .toBe(true)
   await expect(page.locator('.mermaid-svg svg').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.abc-score svg').first()).toBeVisible({ timeout: 15_000 })
   await expect(page.locator('.transclusion').first()).toContainText('Una frase clave para citar.')
