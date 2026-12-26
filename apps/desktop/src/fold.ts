@@ -39,7 +39,7 @@ export function setFoldedIndexes(view: EditorView, indexes: number[]) {
 }
 
 /** Flecha de plegado (SVG de Lucide «chevron-right»; gira al abrirse). */
-function chevron(view: EditorView, pos: number, folded: boolean, label: string): HTMLElement {
+function chevron(view: EditorView, getPos: () => number | undefined, folded: boolean, label: string): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = `fold-toggle ${folded ? 'is-folded' : ''}`
@@ -51,10 +51,52 @@ function chevron(view: EditorView, pos: number, folded: boolean, label: string):
   btn.addEventListener('mousedown', (e) => e.preventDefault())
   btn.addEventListener('click', (e) => {
     e.preventDefault()
-    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: pos } satisfies FoldMeta))
+    // la flecha va justo dentro del título: el título empieza una posición antes
+    const at = getPos()
+    if (at !== undefined) view.dispatch(view.state.tr.setMeta(foldKey, { toggle: at - 1 } satisfies FoldMeta))
   })
   return btn
 }
+
+/** Flechas y partes ocultas, y dónde estaban los títulos (para reutilizarlas si no cambian). */
+interface FoldDecos {
+  set: DecorationSet
+  heads: number[]
+}
+
+function foldDecorations(doc: PMNode, foldedList: number[], labels: { fold: string; unfold: string }): FoldDecos {
+  const folded = new Set(foldedList)
+  const decos: Decoration[] = []
+  const heads: number[] = []
+  let hiding = 0 // nivel del título plegado que oculta lo que sigue (0 = nada)
+  doc.forEach((node, pos) => {
+    const isHeading = node.type.name === 'heading'
+    if (isHeading) heads.push(pos)
+    const level = isHeading ? (node.attrs.level as number) : 99
+    if (hiding && isHeading && level <= hiding) hiding = 0
+    if (hiding) {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-fold-hidden' }))
+      return
+    }
+    if (!isHeading) return
+    const isFolded = folded.has(pos)
+    decos.push(
+      Decoration.widget(pos + 1, (view, getPos) => chevron(view, getPos, isFolded, isFolded ? labels.unfold : labels.fold), {
+        side: -1,
+        key: `fold-${isFolded ? 1 : 0}`,
+        ignoreSelection: true,
+        stopEvent: () => true,
+      }),
+    )
+    if (isFolded) {
+      decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-folded' }))
+      hiding = level
+    }
+  })
+  return { set: DecorationSet.create(doc, decos), heads }
+}
+
+const foldDecosKey = new PluginKey<FoldDecos>('onyxHeadingFoldDecos')
 
 export const HeadingFold = Extension.create<{ labels: { fold: string; unfold: string } }>({
   name: 'headingFold',
@@ -87,35 +129,31 @@ export const HeadingFold = Extension.create<{ labels: { fold: string; unfold: st
             return next
           },
         },
+      }),
+      // las flechas se calculan al cambiar el documento, no en cada dibujo; y si
+      // nada está plegado y los títulos siguen donde estaban (lo normal al
+      // escribir), se mueven con lo escrito en vez de rehacerlas todas
+      new Plugin<FoldDecos>({
+        key: foldDecosKey,
+        state: {
+          init: (_, state) => foldDecorations(state.doc, foldKey.getState(state) ?? [], labels),
+          apply(tr, prev, oldState, newState) {
+            const folded = foldKey.getState(newState) ?? []
+            const same = folded === foldKey.getState(oldState)
+            if (!tr.docChanged && same) return prev
+            if (same && folded.length === 0) {
+              const heads = headings(tr.doc).map((h) => h.pos)
+              if (heads.length === prev.heads.length && prev.heads.every((p, i) => tr.mapping.map(p) === heads[i])) {
+                const set = prev.set.map(tr.mapping, tr.doc)
+                if (set.find().length === heads.length) return { set, heads }
+              }
+            }
+            return foldDecorations(tr.doc, folded, labels)
+          },
+        },
         props: {
           decorations(state) {
-            const folded = new Set(foldKey.getState(state) ?? [])
-            const decos: Decoration[] = []
-            let hiding = 0 // nivel del título plegado que oculta lo que sigue (0 = nada)
-            state.doc.forEach((node, pos) => {
-              const isHeading = node.type.name === 'heading'
-              const level = isHeading ? (node.attrs.level as number) : 99
-              if (hiding && isHeading && level <= hiding) hiding = 0
-              if (hiding) {
-                decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-fold-hidden' }))
-                return
-              }
-              if (!isHeading) return
-              const isFolded = folded.has(pos)
-              decos.push(
-                Decoration.widget(pos + 1, (view) => chevron(view, pos, isFolded, isFolded ? labels.unfold : labels.fold), {
-                  side: -1,
-                  key: `fold-${pos}-${isFolded ? 1 : 0}`,
-                  ignoreSelection: true,
-                  stopEvent: () => true,
-                }),
-              )
-              if (isFolded) {
-                decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'is-folded' }))
-                hiding = level
-              }
-            })
-            return DecorationSet.create(state.doc, decos)
+            return foldDecosKey.getState(state)?.set ?? null
           },
         },
       }),
