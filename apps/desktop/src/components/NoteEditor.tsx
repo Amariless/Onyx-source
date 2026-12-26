@@ -23,6 +23,7 @@ import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import { api, currentVaultRoot, errorText } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
+import { useStableEditorProps } from '../editorHooks'
 import { RELIGHT } from '../extensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
@@ -529,157 +530,156 @@ export function NoteEditor(props: Props) {
     [path, files],
   )
 
-  const editor = useEditor({
-    extensions: editorExtensions(lang),
-    editorProps: {
-      attributes: { class: 'onyx-page', spellcheck: 'true' },
-      handleKeyDown: (_view, event) => {
-        const ed = editorRef.current
-        if (!ed) return false
-        const s = slashRef.current
-        if (s) {
-          const filtered = filterSlash(slashListRef.current(), s.query)
-          if (event.key === 'ArrowDown' && filtered.length > 0) {
-            setSlashState({ ...s, sel: (s.sel + 1) % filtered.length })
-            return true
-          }
-          if (event.key === 'ArrowUp' && filtered.length > 0) {
-            setSlashState({ ...s, sel: (s.sel - 1 + filtered.length) % filtered.length })
-            return true
-          }
-          if (event.key === 'Enter') {
-            const entry = filtered[s.sel]
-            if (entry) {
-              applySlashEntry(ed, s, entry)
-              return true
-            }
-          }
-          if (event.key === 'Escape') {
-            slashDismissed.current = s.from
-            setSlashState(null)
-            return true
-          }
-        }
-        if (event.key === 'F2') return startRename(ed)
-        return false
-      },
-      // un clic en un enlace lo abre (como en Notion): la web en el navegador,
-      // un archivo del proyecto con su programa, una nota en Onyx
-      handleClick: (view, _pos, event) => {
-        const a = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
-        if (!a || !view.dom.contains(a) || event.button !== 0 || !view.state.selection.empty) return false
-        const href = a.getAttribute('href') ?? ''
-        if (/^(https?:|mailto:)/i.test(href)) {
-          void api.openUrl(href).catch(() => {})
+  const extensions = useMemo(() => editorExtensions(lang), [lang])
+  const editorProps = useStableEditorProps({
+    attributes: { class: 'onyx-page', spellcheck: 'true' },
+    handleKeyDown: (_view, event) => {
+      const ed = editorRef.current
+      if (!ed) return false
+      const s = slashRef.current
+      if (s) {
+        const filtered = filterSlash(slashListRef.current(), s.query)
+        if (event.key === 'ArrowDown' && filtered.length > 0) {
+          setSlashState({ ...s, sel: (s.sel + 1) % filtered.length })
           return true
         }
-        if (!href || href.startsWith('#') || /^[a-z][\w+.-]*:/i.test(href)) return false
-        let decoded = href
-        try {
-          decoded = decodeURI(href)
-        } catch {
-          // un % suelto: tal cual
+        if (event.key === 'ArrowUp' && filtered.length > 0) {
+          setSlashState({ ...s, sel: (s.sel - 1 + filtered.length) % filtered.length })
+          return true
         }
-        const rel = resolveFrom(path, decoded.split('#')[0])
-        if (!rel) return false
-        openLinkRef.current(rel, event.ctrlKey || event.metaKey)
+        if (event.key === 'Enter') {
+          const entry = filtered[s.sel]
+          if (entry) {
+            applySlashEntry(ed, s, entry)
+            return true
+          }
+        }
+        if (event.key === 'Escape') {
+          slashDismissed.current = s.from
+          setSlashState(null)
+          return true
+        }
+      }
+      if (event.key === 'F2') return startRename(ed)
+      return false
+    },
+    // un clic en un enlace lo abre (como en Notion): la web en el navegador,
+    // un archivo del proyecto con su programa, una nota en Onyx
+    handleClick: (view, _pos, event) => {
+      const a = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || !view.dom.contains(a) || event.button !== 0 || !view.state.selection.empty) return false
+      const href = a.getAttribute('href') ?? ''
+      if (/^(https?:|mailto:)/i.test(href)) {
+        void api.openUrl(href).catch(() => {})
         return true
-      },
-      handlePaste: (view, event) => {
-        const data = event.clipboardData
-        const ed = editorRef.current
-        if (!data || !ed) return false
-        if (data.files.length > 0) {
-          for (const file of Array.from(data.files)) void insertAssetFile(ed, file)
+      }
+      if (!href || href.startsWith('#') || /^[a-z][\w+.-]*:/i.test(href)) return false
+      let decoded = href
+      try {
+        decoded = decodeURI(href)
+      } catch {
+        // un % suelto: tal cual
+      }
+      const rel = resolveFrom(path, decoded.split('#')[0])
+      if (!rel) return false
+      openLinkRef.current(rel, event.ctrlKey || event.metaKey)
+      return true
+    },
+    handlePaste: (view, event) => {
+      const data = event.clipboardData
+      const ed = editorRef.current
+      if (!data || !ed) return false
+      if (data.files.length > 0) {
+        for (const file of Array.from(data.files)) void insertAssetFile(ed, file)
+        return true
+      }
+      const text = data.getData('text/plain')
+      // dentro de una caja de código se pega el texto tal cual (sin las ``` de
+      // un bloque copiado entero)
+      if (view.state.selection.$from.parent.type.spec.code) {
+        if (!text) return false
+        view.dispatch(view.state.tr.insertText(unfence(text.replace(/\r\n?/g, '\n'))).scrollIntoView())
+        return true
+      }
+      // archivos copiados en el explorador: WebKitGTK anuncia `text/uri-list`
+      // pero no deja leerlo; las rutas se piden al sistema
+      if (!text && data.types.includes('text/uri-list') && !data.getData('text/uri-list')) {
+        const at = { from: view.state.selection.from, to: view.state.selection.to }
+        void api
+          .clipboardFiles()
+          .then((uris) => (uris.length ? insertPaths(ed, uris, at) : false))
+          .catch(() => false)
+        return true
+      }
+      // una ruta de archivo del equipo (copiada en el explorador): el archivo
+      const paths = localPaths(data.getData('text/uri-list') || text)
+      if (paths.length && !view.state.selection.$from.parent.type.spec.code) {
+        const at = { from: view.state.selection.from, to: view.state.selection.to }
+        void insertPaths(ed, paths, at).then((ok) => {
+          if (!ok) ed.chain().focus().insertContent(text).run()
+        })
+        return true
+      }
+      const url = text.trim()
+      if (WEB_URL.test(url) && !view.state.selection.$from.parent.type.spec.code) {
+        const { selection } = view.state
+        // con texto seleccionado: ese texto pasa a ser el enlace
+        if (!selection.empty) {
+          ed.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
           return true
         }
-        const text = data.getData('text/plain')
-        // dentro de una caja de código se pega el texto tal cual (sin las ``` de
-        // un bloque copiado entero)
-        if (view.state.selection.$from.parent.type.spec.code) {
-          if (!text) return false
-          view.dispatch(view.state.tr.insertText(unfence(text.replace(/\r\n?/g, '\n'))).scrollIntoView())
-          return true
-        }
-        // archivos copiados en el explorador: WebKitGTK anuncia `text/uri-list`
-        // pero no deja leerlo; las rutas se piden al sistema
-        if (!text && data.types.includes('text/uri-list') && !data.getData('text/uri-list')) {
-          const at = { from: view.state.selection.from, to: view.state.selection.to }
-          void api
-            .clipboardFiles()
-            .then((uris) => (uris.length ? insertPaths(ed, uris, at) : false))
-            .catch(() => false)
-          return true
-        }
-        // una ruta de archivo del equipo (copiada en el explorador): el archivo
-        const paths = localPaths(data.getData('text/uri-list') || text)
-        if (paths.length && !view.state.selection.$from.parent.type.spec.code) {
-          const at = { from: view.state.selection.from, to: view.state.selection.to }
-          void insertPaths(ed, paths, at).then((ok) => {
-            if (!ok) ed.chain().focus().insertContent(text).run()
-          })
-          return true
-        }
-        const url = text.trim()
-        if (WEB_URL.test(url) && !view.state.selection.$from.parent.type.spec.code) {
-          const { selection } = view.state
-          // con texto seleccionado: ese texto pasa a ser el enlace
-          if (!selection.empty) {
-            ed.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
-            return true
-          }
-          const $from = selection.$from
-          const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0 && $from.depth >= 1
-          const pos = emptyLine ? $from.before() : -1
-          ed.chain().focus().insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run()
-          if (emptyLine) {
-            const coords = view.coordsAtPos(view.state.selection.from)
-            setPastedLink({ url, pos, x: coords.left, y: coords.bottom + 6 })
-          }
-          return true
-        }
-        // Markdown pegado (de Obsidian, VS Code, un .md…) → bloques con formato real
-        const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
-        if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
-          ed.chain().focus().insertContent(parseMarkdown(text).content).run()
-          return true
-        }
-        return false
-      },
-      // copiar desde Onyx deja Markdown en el portapapeles: pegar en Obsidian/GitHub funciona
-      clipboardTextSerializer: (slice) => {
-        // un trozo de una sola caja de código: su texto, sin ```lenguaje alrededor
-        const only = slice.content.childCount === 1 ? slice.content.firstChild : null
-        if (only?.type.spec.code && (slice.openStart > 0 || slice.openEnd > 0)) return only.textContent
-        return serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, '')
-      },
-      handleDrop: (view, event) => {
-        const dropped = event.dataTransfer?.files
-        const ed = editorRef.current
-        if (!ed) return false
-        const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
-        // un archivo arrastrado desde el panel «Archivos» (ya está en el proyecto)
-        const fromPanel = event.dataTransfer?.getData(FILE_DRAG_TYPE)
-        if (fromPanel) {
-          event.preventDefault()
-          editorActions.insertFile(fromPanel, coords?.pos)
-          return true
-        }
-        if (!dropped || dropped.length === 0) {
-          // del explorador de archivos llega la ruta (`file://…`), no el archivo
-          const paths = localPaths(event.dataTransfer?.getData('text/uri-list') ?? '')
-          if (paths.length === 0) return false
-          event.preventDefault()
-          void insertPaths(ed, paths, coords ? { from: coords.pos, to: coords.pos } : undefined)
-          return true
-        }
-        for (const file of Array.from(dropped)) {
-          void insertAssetFile(ed, file, coords ? { from: coords.pos, to: coords.pos } : undefined)
+        const $from = selection.$from
+        const emptyLine = $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0 && $from.depth >= 1
+        const pos = emptyLine ? $from.before() : -1
+        ed.chain().focus().insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }).run()
+        if (emptyLine) {
+          const coords = view.coordsAtPos(view.state.selection.from)
+          setPastedLink({ url, pos, x: coords.left, y: coords.bottom + 6 })
         }
         return true
-      },
+      }
+      // Markdown pegado (de Obsidian, VS Code, un .md…) → bloques con formato real
+      const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
+      if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
+        ed.chain().focus().insertContent(parseMarkdown(text).content).run()
+        return true
+      }
+      return false
+    },
+    // copiar desde Onyx deja Markdown en el portapapeles: pegar en Obsidian/GitHub funciona
+    clipboardTextSerializer: (slice) => {
+      // un trozo de una sola caja de código: su texto, sin ```lenguaje alrededor
+      const only = slice.content.childCount === 1 ? slice.content.firstChild : null
+      if (only?.type.spec.code && (slice.openStart > 0 || slice.openEnd > 0)) return only.textContent
+      return serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, '')
+    },
+    handleDrop: (view, event) => {
+      const dropped = event.dataTransfer?.files
+      const ed = editorRef.current
+      if (!ed) return false
+      const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+      // un archivo arrastrado desde el panel «Archivos» (ya está en el proyecto)
+      const fromPanel = event.dataTransfer?.getData(FILE_DRAG_TYPE)
+      if (fromPanel) {
+        event.preventDefault()
+        editorActions.insertFile(fromPanel, coords?.pos)
+        return true
+      }
+      if (!dropped || dropped.length === 0) {
+        // del explorador de archivos llega la ruta (`file://…`), no el archivo
+        const paths = localPaths(event.dataTransfer?.getData('text/uri-list') ?? '')
+        if (paths.length === 0) return false
+        event.preventDefault()
+        void insertPaths(ed, paths, coords ? { from: coords.pos, to: coords.pos } : undefined)
+        return true
+      }
+      for (const file of Array.from(dropped)) {
+        void insertAssetFile(ed, file, coords ? { from: coords.pos, to: coords.pos } : undefined)
+      }
+      return true
     },
   })
+  const editor = useEditor({ extensions, editorProps })
 
   // Ctrl+Z con el foco fuera del texto (tras pulsar un botón de una imagen,
   // por ejemplo) también deshace en la nota
@@ -1477,3 +1477,4 @@ export function NoteEditor(props: Props) {
     </EditorEnvContext.Provider>
   )
 }
+

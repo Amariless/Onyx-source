@@ -7,6 +7,7 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText, isCmdError, looseFileUrl, type LooseTarget } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
+import { useStableEditorProps } from '../editorHooks'
 import { RELIGHT } from '../extensions'
 import { linkSource } from '../linkSuggest'
 import { looksLikeMarkdown } from '../fuzzy'
@@ -212,60 +213,59 @@ function LooseEditor({
     setSlash(null)
   }
 
-  const editor = useEditor({
-    extensions: editorExtensions(lang),
-    editorProps: {
-      attributes: { class: 'onyx-page', spellcheck: 'true' },
-      handleKeyDown: (_view, event) => {
-        const ed = editorRef.current
-        const s = slashRef.current
-        if (!ed || !s) return false
-        const list = filterSlash(entries(), s.query)
-        if (event.key === 'ArrowDown' && list.length) setSlash({ ...s, sel: (s.sel + 1) % list.length })
-        else if (event.key === 'ArrowUp' && list.length) setSlash({ ...s, sel: (s.sel - 1 + list.length) % list.length })
-        else if (event.key === 'Enter' && list[s.sel]) applySlash(ed, s, list[s.sel])
-        else if (event.key === 'Escape') setSlash(null)
-        else return false
+  const extensions = useMemo(() => editorExtensions(lang), [lang])
+  const editorProps = useStableEditorProps({
+    attributes: { class: 'onyx-page', spellcheck: 'true' },
+    handleKeyDown: (_view, event) => {
+      const ed = editorRef.current
+      const s = slashRef.current
+      if (!ed || !s) return false
+      const list = filterSlash(entries(), s.query)
+      if (event.key === 'ArrowDown' && list.length) setSlash({ ...s, sel: (s.sel + 1) % list.length })
+      else if (event.key === 'ArrowUp' && list.length) setSlash({ ...s, sel: (s.sel - 1 + list.length) % list.length })
+      else if (event.key === 'Enter' && list[s.sel]) applySlash(ed, s, list[s.sel])
+      else if (event.key === 'Escape') setSlash(null)
+      else return false
+      return true
+    },
+    handleClick: (view, _pos, event) => {
+      const a = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || !view.dom.contains(a) || event.button !== 0 || !view.state.selection.empty) return false
+      const href = a.getAttribute('href') ?? ''
+      if (/^(https?:|mailto:)/i.test(href)) {
+        void api.openUrl(href).catch(() => {})
         return true
-      },
-      handleClick: (view, _pos, event) => {
-        const a = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
-        if (!a || !view.dom.contains(a) || event.button !== 0 || !view.state.selection.empty) return false
-        const href = a.getAttribute('href') ?? ''
-        if (/^(https?:|mailto:)/i.test(href)) {
-          void api.openUrl(href).catch(() => {})
-          return true
-        }
-        if (!href || href.startsWith('#')) return false
-        onNotice(tr('loose.noLinks'))
-        return true
-      },
-      handlePaste: (view, event) => {
-        const data = event.clipboardData
-        const ed = editorRef.current
-        if (!data || !ed) return false
-        // sin proyecto no hay dónde guardar imágenes o archivos pegados
-        if (data.files.length > 0) {
-          onNotice(tr('loose.noAttach'))
-          return true
-        }
-        const text = data.getData('text/plain')
-        const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
-        if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
-          ed.chain().focus().insertContent(parseMarkdown(text).content).run()
-          return true
-        }
-        return false
-      },
-      handleDrop: (_view, event) => {
-        if (!event.dataTransfer?.files.length) return false
-        event.preventDefault()
+      }
+      if (!href || href.startsWith('#')) return false
+      onNotice(tr('loose.noLinks'))
+      return true
+    },
+    handlePaste: (view, event) => {
+      const data = event.clipboardData
+      const ed = editorRef.current
+      if (!data || !ed) return false
+      // sin proyecto no hay dónde guardar imágenes o archivos pegados
+      if (data.files.length > 0) {
         onNotice(tr('loose.noAttach'))
         return true
-      },
-      clipboardTextSerializer: (slice) => serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, ''),
+      }
+      const text = data.getData('text/plain')
+      const fromCode = data.types.includes('vscode-editor-data') || !data.types.includes('text/html')
+      if (text && fromCode && looksLikeMarkdown(text) && !view.state.selection.$from.parent.type.spec.code) {
+        ed.chain().focus().insertContent(parseMarkdown(text).content).run()
+        return true
+      }
+      return false
     },
+    handleDrop: (_view, event) => {
+      if (!event.dataTransfer?.files.length) return false
+      event.preventDefault()
+      onNotice(tr('loose.noAttach'))
+      return true
+    },
+    clipboardTextSerializer: (slice) => serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, ''),
   })
+  const editor = useEditor({ extensions, editorProps })
   editorRef.current = editor
 
   // ── leer ─────────────────────────────────────────────────────────────
