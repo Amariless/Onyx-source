@@ -2148,6 +2148,17 @@ pub fn run() {
                 .ok_or_else(|| anyhow!("falta la ventana en tauri.conf.json"))?;
             #[allow(unused_mut)]
             let mut window = tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?;
+            // solo compilaciones de medida en Windows (`--features perfil`): el puerto de
+            // depuración de WebView2 por el que scripts/rendimiento/windows.mjs maneja la app
+            // (WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS no llega en CI); los primeros
+            // argumentos son los que pone wry y que esto sustituye
+            #[cfg(all(windows, feature = "perfil"))]
+            if let Ok(port) = std::env::var("ONYX_PERFIL_PUERTO") {
+                window = window.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                     --remote-debugging-port={port} --remote-allow-origins=*"
+                ));
+            }
             // se enseña cuando la página ya cargó (con el fondo del tema), o
             // antes si la interfaz lo pide; nunca el recuadro blanco
             #[cfg(desktop)]

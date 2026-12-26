@@ -51,7 +51,7 @@ def main():
             else:
                 links = " ".join(f"[[{rng.choice(names).split('/')[-1]}]]" for _ in range(rng.randint(0, 3)))
                 body.append(f"{paragraph(rng)} {links} #{rng.choice(WORDS)}\n")
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(body))
     big = []
     size = 0
@@ -59,9 +59,9 @@ def main():
         p = f"## {sentence(rng, 3)[:-1]}\n" if rng.random() < 0.05 else paragraph(rng) + "\n"
         big.append(p)
         size += len(p.encode())
-    with open(os.path.join(root, "enorme.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(root, "enorme.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("# Enorme\n\n" + "\n".join(big))
-    with open(os.path.join(root, "enlaces.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(root, "enlaces.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("# Enlaces\n\n")
         for i in range(13000):
             f.write(f"Línea {i} con [[{names[i % count].split('/')[-1]}]] y algo de texto.\n\n")

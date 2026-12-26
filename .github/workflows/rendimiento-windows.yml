@@ -1,0 +1,42 @@
+name: Rendimiento en Windows
+
+# Se lanza a mano (Actions → Rendimiento en Windows → Run workflow). Compila Onyx con el
+# puerto de depuración de WebView2 (`--features perfil`, solo para medir), lo mide con
+# scripts/rendimiento/windows.mjs sobre un proyecto inventado (5000 notas, una de 10 MB y
+# otra de 13 000 enlaces; sincroniza con un repositorio local, sin cuentas ni internet) y
+# deja la tabla en el resumen de la ejecución. No publica ni sube archivos.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compilar
+        run: pnpm -C apps/desktop tauri build --no-bundle --features perfil
+
+      - name: Medir
+        shell: bash
+        run: |
+          exe=$(ls target/release/Onyx.exe target/release/onyx-desktop.exe 2>/dev/null | head -1)
+          node scripts/rendimiento/windows.mjs "$exe"
