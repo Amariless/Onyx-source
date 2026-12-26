@@ -126,6 +126,8 @@ export const en: Record<keyof typeof es, string> = {
   'error.no_vault': 'No project is open',
   'error.io': 'Disk error: {msg}',
   'error.save': 'Couldn’t save “{name}”: {msg}. Onyx will keep retrying; don’t leave the page until it’s saved.',
+  'error.saveReadOnly': '“{name}” is marked read-only: Onyx won’t change it. Remove that mark in its permissions and it will save with your next edit.',
+  'error.saveOnLeave': 'Couldn’t save “{name}”: what you wrote is still here. If you leave again, it’s lost.',
   'error.saveOnClose': 'Couldn’t save your latest changes: {msg}. Onyx stayed open so they aren’t lost; close it again to quit without saving.',
   'error.saveSlow': 'the disk didn’t respond in time',
   'callout.titlePlaceholder': 'Title…',

@@ -124,6 +124,8 @@ export const es = {
   'error.no_vault': 'No hay ningún proyecto abierto',
   'error.io': 'Error de disco: {msg}',
   'error.save': 'No se pudo guardar «{name}»: {msg}. Se reintentará solo; no cierres la página hasta que se guarde.',
+  'error.saveReadOnly': '«{name}» está marcado de solo lectura: Onyx no lo cambia. Quítale esa marca en sus permisos y se guardará con lo siguiente que escribas.',
+  'error.saveOnLeave': 'No se pudo guardar «{name}»: lo escrito sigue aquí. Si vuelves a salir, se pierde.',
   'error.saveOnClose': 'No se pudo guardar lo último: {msg}. Onyx sigue abierto para no perderlo; ciérralo otra vez para salir sin guardar.',
   'error.saveSlow': 'el disco no respondió a tiempo',
   'callout.titlePlaceholder': 'Título…',

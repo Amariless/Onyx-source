@@ -394,7 +394,8 @@ export function App() {
         setError((cur) => (cur === shown ? null : cur))
         return
       }
-      const msg = t(lang, 'error.save', { name: noteName(selectedRef.current ?? '') ?? '', msg: errorText(lang, e) })
+      const name = noteName(selectedRef.current ?? '') ?? ''
+      const msg = isCmdError(e, 'read_only') ? t(lang, 'error.saveReadOnly', { name }) : t(lang, 'error.save', { name, msg: errorText(lang, e) })
       saveErrorText.current = msg
       setError(msg)
     },
@@ -464,6 +465,28 @@ export function App() {
       console.error('onyx: error al guardar', e)
     }
   }, [])
+
+  /**
+   * Antes de salir de la página abierta: si lo escrito no se pudo guardar
+   * (archivo de solo lectura, disco lleno…), la primera vez se queda en ella
+   * y lo dice; la segunda sale, para no quedar atrapado (como al cerrar).
+   */
+  const leaveBlocked = useRef<string | null>(null)
+  const leaveNote = useCallback(async () => {
+    try {
+      await flushRef.current()
+    } catch (e) {
+      console.error('onyx: error al guardar', e)
+      const here = selectedRef.current
+      if (here && leaveBlocked.current !== here) {
+        leaveBlocked.current = here
+        setError(tr('error.saveOnLeave', { name: noteName(here) ?? '' }))
+        return false
+      }
+    }
+    leaveBlocked.current = null
+    return true
+  }, [tr])
 
   const sync = useSync({ active: !!vault, flush, lang })
   /** Nota en la que se centra el grafo local (la última abierta) */
@@ -630,7 +653,7 @@ export function App() {
     async (target: Omit<Loc, 'id'>) => {
       setNavOpen(false)
       setPageMenu(null)
-      await flush()
+      if (!(await leaveNote())) return
       const n = navRef.current
       const cur = n.stack[n.at]
       if (cur && cur.view === target.view && cur.path === target.path && cur.tag === target.tag) {
@@ -649,7 +672,7 @@ export function App() {
         // sin historial del webview
       }
     },
-    [flush, apply, setNavNow],
+    [leaveNote, apply, setNavNow],
   )
   /** Historial nuevo (otro proyecto): empieza en Inicio. */
   const resetNav = useCallback(() => {
@@ -674,11 +697,11 @@ export function App() {
       const n = navRef.current
       const at = Math.max(0, Math.min(n.stack.length - 1, n.at + delta))
       if (at === n.at) return
-      await flush()
+      if (!(await leaveNote())) return
       apply(n.stack[at])
       setNavNow({ ...navRef.current, at })
     },
-    [flush, apply, setNavNow],
+    [leaveNote, apply, setNavNow],
   )
   /**
    * Atrás (-1) / Adelante (+1): por el historial del webview si tiene hacia

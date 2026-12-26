@@ -20,7 +20,7 @@ import {
   type PropType,
 } from '@onyx/format'
 import { t, type I18nKey, type Lang } from '@onyx/i18n'
-import { api, currentVaultRoot, errorText } from '../api'
+import { api, currentVaultRoot, errorText, isCmdError } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
 import { useQuickClose, useStableEditorProps } from '../editorHooks'
@@ -379,11 +379,15 @@ export function NoteEditor(props: Props) {
         dirty.current = true
         onStatus('dirty')
         const count = (saveFailure.current?.count ?? 0) + 1
+        // un archivo de solo lectura no se arregla esperando: se avisa una vez
+        // y se vuelve a probar con la siguiente edición (por si le quitaron la marca)
+        const readOnly = isCmdError(e, 'read_only')
+        const warned = readOnly && isCmdError(saveFailure.current?.error, 'read_only')
         saveFailure.current = { error: e, count }
-        saveErrorRef.current?.(e)
+        if (!warned) saveErrorRef.current?.(e)
         // se reintenta solo (2 s, 4 s, 8 s… hasta 30 s); tras salir de la
         // nota no (podría recrear un archivo ya renombrado): avisa la app
-        if (mounted.current) {
+        if (mounted.current && !readOnly) {
           window.clearTimeout(saveTimer.current)
           saveTimer.current = window.setTimeout(() => void runSaveRef.current(), Math.min(30000, 1000 * 2 ** count))
         }

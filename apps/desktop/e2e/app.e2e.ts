@@ -1249,6 +1249,40 @@ test('si no se puede guardar lo dice y lo reintenta solo hasta que se guarda', a
   await expect(banner).toHaveCount(0)
 })
 
+test('una nota de solo lectura: avisa una vez, no reintenta sin fin y lo escrito no se pierde al salir', async ({ page }) => {
+  await openNote(page, 'Otra nota')
+  await page.evaluate(() => {
+    const w = window as unknown as { __onyxReadOnly: string; __onyxTries: number; __TAURI_INTERNALS__: { invoke: (c: string, ...rest: unknown[]) => unknown } }
+    w.__onyxReadOnly = 'Otra nota.md'
+    // cuenta los intentos de escribirla
+    w.__onyxTries = 0
+    const invoke = w.__TAURI_INTERNALS__.invoke
+    w.__TAURI_INTERNALS__.invoke = (c, ...rest) => {
+      if (c === 'write_note') w.__onyxTries++
+      return invoke(c, ...rest)
+    }
+  })
+  await page.locator('.ProseMirror p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' sin guardar')
+  const banner = page.locator('.error-banner')
+  await expect(banner).toContainText('marcado de solo lectura')
+  // pasan los reintentos de 2, 4 y 8 s: ni se vuelve a escribir ni a avisar
+  await page.waitForTimeout(500)
+  await expect(banner).toHaveCount(0, { timeout: 9000 })
+  await page.waitForTimeout(6000)
+  await expect(banner).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __onyxTries: number }).__onyxTries)).toBe(1)
+  // salir de la nota: la primera vez se queda, con lo escrito, y dice por qué
+  await sidebarItem(page, 'Enlaza a portada').click()
+  await expect(banner).toContainText('Si vuelves a salir')
+  await expect(page.locator('.note-title-input')).toHaveValue('Otra nota')
+  await expect(page.locator('.ProseMirror')).toContainText('sin guardar')
+  // la segunda vez sí sale
+  await sidebarItem(page, 'Enlaza a portada').click()
+  await expect(page.locator('.note-title-input')).toHaveValue('Enlaza a portada')
+})
+
 /** Otro programa cambia una nota del proyecto (como lo vería el vigilante). */
 async function externalEdit(page: Page, path: string, content: string) {
   await page.evaluate(

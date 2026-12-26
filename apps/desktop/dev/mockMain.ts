@@ -665,6 +665,8 @@ mockIPC(
             ;(window as unknown as { __onyxFailWrites?: number }).__onyxFailWrites = fail - 1
             return Promise.reject({ code: 'io', message: 'disco lleno' })
           }
+          // un archivo marcado de solo lectura (chmod 444): no se cambia
+          if ((window as unknown as { __onyxReadOnly?: string }).__onyxReadOnly === a.path) return err('read_only', a.path)
           const { header } = split(files.get(a.path) ?? '')
           const same = a.frontmatter === null || JSON.stringify(yaml(header)) === JSON.stringify(a.frontmatter ?? {})
           files.set(a.path, (same ? header : toYaml(a.frontmatter ?? {})) + a.body)
