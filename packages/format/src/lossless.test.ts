@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { parseMarkdown } from './parse'
-import { openMarkdown, serializeMarkdown } from './serialize'
+import { openMarkdown, saveMarkdown, serializeMarkdown } from './serialize'
 import type { DocNode, OnyxDoc } from './types'
 
 /**
@@ -385,4 +385,31 @@ describe('formato alrededor de nodos atómicos', () => {
   ])('%j se reescribe idéntico', (md) => {
     expect(serializeMarkdown(parseMarkdown(md))).toBe(md)
   })
+})
+
+describe('guardar seguido sin releer el archivo', () => {
+  const para = (text: string): DocNode => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+
+  for (const [name, md] of fixtures) {
+    it(`${name}: la fuente de lo guardado da lo mismo que releerlo`, () => {
+      const { doc, source } = openMarkdown(md)
+      const first: OnyxDoc = { ...doc, content: [para('EDITADO'), ...doc.content.slice(1)] }
+      const saved = saveMarkdown(first, source)
+      expect(saved.md).toBe(serializeMarkdown(first, openMarkdown(md).source))
+      // segundo guardado: otro bloque editado, con la fuente devuelta o con el archivo releído
+      const second: OnyxDoc = { ...first, content: [...first.content.slice(0, -1), para('FINAL')] }
+      expect(saveMarkdown(second, saved.source).md).toBe(serializeMarkdown(second, openMarkdown(saved.md).source))
+      // y sin tocar nada, lo escrito se reescribe idéntico
+      expect(saveMarkdown(first, saved.source).md).toBe(saved.md)
+    })
+  }
+
+  it('una nota de miles de bloques con el primero y el último tocados se guarda al momento', () => {
+    // el emparejado óptimo hacía una tabla de 8000×8000 (y con más bloques no cabía en memoria)
+    const md = Array.from({ length: 8000 }, (_, i) => `Párrafo ${i} con *estilo* propio.`).join('\n\n') + '\n'
+    const { doc, source } = openMarkdown(md)
+    const edited: OnyxDoc = { ...doc, content: [para('primero'), ...doc.content.slice(1, -1), para('último')] }
+    const lines = md.split('\n\n')
+    expect(serializeMarkdown(edited, source)).toBe(['primero', ...lines.slice(1, -1), 'último\n'].join('\n\n'))
+  }, 3000)
 })

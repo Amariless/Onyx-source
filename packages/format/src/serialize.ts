@@ -16,15 +16,30 @@ import { MARK_ORDER, type DocNode, type Mark, type OnyxDoc } from './types'
  * un diff pequeño en git y nunca "reformatea" notas creadas en otras apps.
  */
 export function serializeMarkdown(doc: OnyxDoc, source?: MarkdownSource): string {
+  if (source) return saveMarkdown(doc, source).md
+  return joinFresh((doc.content ?? []).filter((n) => !isEmptyParagraph(n)))
+}
+
+/**
+ * Como `serializeMarkdown` con `source`, y además la fuente de lo que sale:
+ * sirve para el siguiente guardado sin volver a leer el archivo entero (en
+ * una nota de 10 MB, leerlo costaba segundos en cada autoguardado).
+ */
+export function saveMarkdown(doc: OnyxDoc, source: MarkdownSource): { md: string; source: MarkdownSource } {
   const nodes = (doc.content ?? []).filter((n) => !isEmptyParagraph(n))
-  if (!source) return joinFresh(nodes)
-  return serializeWithSource(nodes, source)
+  const { md, blocks } = serializeWithSource(nodes, source)
+  return { md, source: { md, blocks, cache: source.cache } }
 }
 
 /** Texto original de una nota + sus bloques, para el diff mínimo. */
 export interface MarkdownSource {
   md: string
-  blocks: { start: number; end: number; key: string }[]
+  /**
+   * Cada bloque: dónde está en `md`, su JSON (el del documento que lo
+   * produjo) y su clave canónica, que se calcula solo cuando hace falta:
+   * un bloque con el mismo JSON es el mismo bloque sin calcularla.
+   */
+  blocks: { start: number; end: number; json: string; key?: string }[]
   /** Caché JSON del bloque → clave, para que el autoguardado sea barato. */
   cache?: Map<string, string>
 }
@@ -36,36 +51,43 @@ export function openMarkdown(md: string): { doc: OnyxDoc; source: MarkdownSource
     doc,
     source: {
       md,
-      blocks: blocks.map((b) => ({ start: b.start, end: b.end, key: blockKey(b.node) })),
+      blocks: blocks.map((b) => ({ start: b.start, end: b.end, json: JSON.stringify(b.node) })),
     },
   }
 }
 
 // ── diff mínimo ─────────────────────────────────────────────────────────────
 
-function serializeWithSource(nodes: DocNode[], source: MarkdownSource): string {
+function serializeWithSource(nodes: DocNode[], source: MarkdownSource): { md: string; blocks: MarkdownSource['blocks'] } {
   const { md, blocks } = source
   const crlf = md.includes('\r\n')
   const eol = (s: string) => (crlf ? s.replace(/\r?\n/g, '\r\n') : s)
   const cache = (source.cache ??= new Map())
-  if (cache.size > 5000) cache.clear()
-  const keys = nodes.map((node) => {
-    const json = JSON.stringify(node)
+  // la caché crece con lo editado; se vacía cuando ya dobla lo que ocupa la nota
+  if (cache.size > Math.max(5000, 2 * (nodes.length + blocks.length))) cache.clear()
+  const keyOf = (json: string, node: () => DocNode) => {
     let key = cache.get(json)
     if (key === undefined) {
-      key = blockKey(node)
+      key = blockKey(node())
       cache.set(json, key)
     }
     return key
-  })
-  const match = alignBlocks(
-    blocks.map((b) => b.key),
-    keys,
-  )
+  }
+  const jsons = nodes.map((node) => JSON.stringify(node))
+  const keys: (string | undefined)[] = new Array(nodes.length)
+  const newKey = (j: number) => (keys[j] ??= keyOf(jsons[j], () => nodes[j]))
+  const origKey = (i: number) => (blocks[i].key ??= keyOf(blocks[i].json, () => JSON.parse(blocks[i].json) as DocNode))
+  const match = alignBlocks(blocks.length, nodes.length, (i, j) => blocks[i].json === jsons[j] || origKey(i) === newKey(j), origKey, newKey)
 
   const replaced = pairReplaced(match, blocks.length)
 
   const out: string[] = []
+  const written: MarkdownSource['blocks'] = []
+  let length = 0
+  const push = (text: string) => {
+    out.push(text)
+    length += text.length
+  }
   let prevOrig = -1
   let prevText = ''
   nodes.forEach((node, j) => {
@@ -85,58 +107,84 @@ function serializeWithSource(nodes: DocNode[], source: MarkdownSource): string {
       text = eol(serializeBlock(node, { ...style, ...pickMarkers(node, prevText, nodes[j - 1], style) }))
     }
     if (j === 0) {
-      if (i === 0) out.push(md.slice(0, blocks[0].start))
+      if (i === 0) push(md.slice(0, blocks[0].start))
     } else if (i !== -1 && prevOrig !== -1 && i === prevOrig + 1) {
-      out.push(md.slice(blocks[prevOrig].end, blocks[i].start))
+      push(md.slice(blocks[prevOrig].end, blocks[i].start))
     } else {
-      out.push(eol('\n\n'))
+      push(eol('\n\n'))
     }
-    out.push(text)
+    written.push({ start: length, end: length + text.length, json: jsons[j], key: keys[j] ?? (i !== -1 ? blocks[i].key : undefined) })
+    push(text)
     prevOrig = i
     prevText = text
   })
 
-  if (nodes.length === 0) return ''
+  if (nodes.length === 0) return { md: '', blocks: [] }
   const lastOrig = match[nodes.length - 1]
-  out.push(lastOrig === blocks.length - 1 && lastOrig !== -1 ? md.slice(blocks[lastOrig].end) : eol('\n'))
-  return out.join('')
+  push(lastOrig === blocks.length - 1 && lastOrig !== -1 ? md.slice(blocks[lastOrig].end) : eol('\n'))
+  return { md: out.join(''), blocks: written }
 }
+
+/** Tramo central a partir del cual el emparejado óptimo (cuadrático) se cambia por uno lineal. */
+const LCS_LIMIT = 1_000_000
 
 /**
  * Empareja bloques nuevos con originales (subsecuencia común más larga, tras
  * recortar prefijo/sufijo comunes). Devuelve, por bloque nuevo, el índice del
  * original idéntico o -1.
  */
-function alignBlocks(orig: string[], next: string[]): number[] {
-  const match = new Array<number>(next.length).fill(-1)
+function alignBlocks(
+  origCount: number,
+  nextCount: number,
+  same: (i: number, j: number) => boolean,
+  origKey: (i: number) => string,
+  nextKey: (j: number) => string,
+): number[] {
+  const match = new Array<number>(nextCount).fill(-1)
   let pre = 0
-  while (pre < orig.length && pre < next.length && orig[pre] === next[pre]) {
+  while (pre < origCount && pre < nextCount && same(pre, pre)) {
     match[pre] = pre
     pre++
   }
   let suf = 0
-  while (
-    suf < orig.length - pre &&
-    suf < next.length - pre &&
-    orig[orig.length - 1 - suf] === next[next.length - 1 - suf]
-  ) {
-    match[next.length - 1 - suf] = orig.length - 1 - suf
+  while (suf < origCount - pre && suf < nextCount - pre && same(origCount - 1 - suf, nextCount - 1 - suf)) {
+    match[nextCount - 1 - suf] = origCount - 1 - suf
     suf++
   }
-  const a = orig.slice(pre, orig.length - suf)
-  const b = next.slice(pre, next.length - suf)
-  if (a.length === 0 || b.length === 0) return match
+  const a = origCount - pre - suf
+  const b = nextCount - pre - suf
+  if (a === 0 || b === 0) return match
+  if (a * b > LCS_LIMIT) {
+    // tramo enorme (p. ej. se tocaron el primer y el último bloque de una nota
+    // de miles): la tabla no cabría en memoria. Cada bloque nuevo, por orden,
+    // con el siguiente original igual que quede
+    const where = new Map<string, number[]>()
+    for (let x = a - 1; x >= 0; x--) {
+      const key = origKey(pre + x)
+      const list = where.get(key)
+      if (list) list.push(pre + x)
+      else where.set(key, [pre + x])
+    }
+    let last = -1
+    for (let y = 0; y < b; y++) {
+      const list = where.get(nextKey(pre + y))
+      while (list?.length && list[list.length - 1] <= last) list.pop()
+      if (list?.length) match[pre + y] = last = list.pop()!
+    }
+    return match
+  }
   // LCS clásico sobre el tramo central
-  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
-  for (let x = a.length - 1; x >= 0; x--) {
-    for (let y = b.length - 1; y >= 0; y--) {
-      dp[x][y] = a[x] === b[y] ? dp[x + 1][y + 1] + 1 : Math.max(dp[x + 1][y], dp[x][y + 1])
+  const eq = (x: number, y: number) => same(pre + x, pre + y)
+  const dp: number[][] = Array.from({ length: a + 1 }, () => new Array<number>(b + 1).fill(0))
+  for (let x = a - 1; x >= 0; x--) {
+    for (let y = b - 1; y >= 0; y--) {
+      dp[x][y] = eq(x, y) ? dp[x + 1][y + 1] + 1 : Math.max(dp[x + 1][y], dp[x][y + 1])
     }
   }
   let x = 0
   let y = 0
-  while (x < a.length && y < b.length) {
-    if (a[x] === b[y]) {
+  while (x < a && y < b) {
+    if (eq(x, y)) {
       match[pre + y] = pre + x
       x++
       y++

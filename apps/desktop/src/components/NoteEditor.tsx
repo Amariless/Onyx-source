@@ -12,6 +12,7 @@ import {
   resolveFrom,
   resolveWiki,
   parseMarkdown,
+  saveMarkdown,
   serializeMarkdown,
   type IngestResult,
   type MarkdownSource,
@@ -319,7 +320,9 @@ export function NoteEditor(props: Props) {
   /** Escribe el documento si difiere de lo que hay en disco. */
   const writeDoc = useCallback(
     async (doc: PMNode) => {
-      const md = serializeMarkdown(doc.toJSON() as OnyxDoc, disk.current.source ?? undefined)
+      const json = doc.toJSON() as OnyxDoc
+      const saved = disk.current.source ? saveMarkdown(json, disk.current.source) : null
+      const md = saved ? saved.md : serializeMarkdown(json)
       if (md === disk.current.md && !fmDirty.current) {
         dirty.current = false
         onStatus('saved')
@@ -348,7 +351,7 @@ export function NoteEditor(props: Props) {
       }
       // la próxima comparación se hace contra lo recién escrito
       disk.current.md = md
-      disk.current.source = openMarkdown(md).source
+      disk.current.source = saved ? saved.source : openMarkdown(md).source
       if (latestDoc.current === doc) {
         dirty.current = false
         onStatus('saved')

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorEvents } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import { FileText, FolderOpen, Lock, Plus, X } from 'lucide-react'
-import { openMarkdown, parseMarkdown, resolveFrom, serializeMarkdown, type MarkdownSource, type OnyxDoc } from '@onyx/format'
+import { openMarkdown, parseMarkdown, resolveFrom, saveMarkdown, serializeMarkdown, type MarkdownSource, type OnyxDoc } from '@onyx/format'
 import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText, isCmdError, looseFileUrl, type LooseTarget } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
@@ -315,7 +315,9 @@ function LooseEditor({
       if (!editor) return
       // nunca leído (no se pudo abrir): no hay nada que guardar encima
       if (disk.current.hash === null) return
-      const md = serializeMarkdown(editor.getJSON() as unknown as OnyxDoc, disk.current.source ?? undefined)
+      const json = editor.getJSON() as unknown as OnyxDoc
+      const saved = disk.current.source ? saveMarkdown(json, disk.current.source) : null
+      const md = saved ? saved.md : serializeMarkdown(json)
       // sin cambios de verdad: no se escribe nada (ni un byte)
       if (md === disk.current.md && !force) {
         dirty.current = false
@@ -325,7 +327,7 @@ function LooseEditor({
       setStatus('saving')
       try {
         const hash = await api.looseWrite(file.id, md, force ? null : disk.current.hash)
-        disk.current = { md, source: openMarkdown(md).source, hash }
+        disk.current = { md, source: saved ? saved.source : openMarkdown(md).source, hash }
         if (serializeMarkdown(editor.getJSON() as unknown as OnyxDoc, disk.current.source ?? undefined) === md) {
           dirty.current = false
           setStatus('saved')
