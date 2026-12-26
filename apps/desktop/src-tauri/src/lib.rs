@@ -16,6 +16,8 @@ mod logs;
 mod loose;
 mod media;
 mod pdf_text;
+#[cfg(all(feature = "perfil", target_os = "linux"))]
+mod perfil;
 mod plugins;
 mod sync;
 mod system_colors;
@@ -2044,6 +2046,8 @@ pub fn run() {
     if let Some(code) = cli::run(context) {
         std::process::exit(code);
     }
+    #[cfg(all(feature = "perfil", target_os = "linux"))]
+    perfil::install();
     // Linux: la ventana se presenta como `com.onyx.notes` (el nombre de su
     // lanzador .desktop) y no como el binario (`onyx-desktop`): así docks y
     // barras de tareas la asocian a su icono anclado (si no, ese icono se

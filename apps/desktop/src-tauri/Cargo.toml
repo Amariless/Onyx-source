@@ -52,9 +52,16 @@ webkit2gtk = { version = "2.0", features = ["v2_40"] }
 # colores del escritorio (portal org.freedesktop.appearance); ya lo usan opener y single-instance
 zbus = "5"
 
+# Solo para medir (gráficos de llamas, ver src/perfil.rs): `--features perfil`. No va en lo publicado.
+libc = { version = "0.2", optional = true }
+pprof = { version = "0.15", default-features = false, optional = true }
+
 [target.'cfg(windows)'.dependencies]
 # colores del escritorio (acento y claro/oscuro); ya lo trae Tauri
 windows-registry = "0.6"
+
+[features]
+perfil = ["dep:pprof", "dep:libc"]
 
 [dev-dependencies]
 tempfile = "3"
