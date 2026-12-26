@@ -202,4 +202,15 @@ describe('etiquetas escapadas', () => {
     expect(json).not.toContain('"tag":"FF5733"')
     expect(serializeMarkdown(doc)).toBe('- \\#FF5733, FFFFFF y #idea\n')
   })
+
+  // tras el `> ` de una cita o la sangría de una lista, y en el cuerpo de un
+  // callout, el escape se perdía: al reescribir el bloque salía una etiqueta
+  for (const md of ['> línea\n> \\#no y #si\n', '- uno\n  \\#no #si\n', '> [!note] T\n> \\#no #si\n', '> [!note] T\n> uno\n> \\#no #si\n']) {
+    it(`${JSON.stringify(md)}: «\\#no» sigue siendo texto`, () => {
+      const doc = parseMarkdown(md)
+      expect(JSON.stringify(doc)).not.toContain('"tag":"no"')
+      expect(JSON.stringify(doc)).toContain('"tag":"si"')
+      expect(serializeMarkdown(doc)).toBe(md)
+    })
+  }
 })

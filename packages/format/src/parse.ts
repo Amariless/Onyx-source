@@ -3,7 +3,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import { splitOfm, type OfmHtml } from './ofm'
+import { escapedAt, splitOfm, type OfmHtml } from './ofm'
 import { parseColorStyle } from './colors'
 import { sortMarks, type DocNode, type Mark, type OnyxBlockAttrs, type OnyxDoc } from './types'
 
@@ -207,7 +207,12 @@ function tryParseCallout(ctx: Ctx, node: Extract<BlockContent, { type: 'blockquo
   // El cuerpo empieza donde termina la línea del marcador (resto '\n…' o '').
   const remainder = firstNode.value.slice(m[0].length)
   const bodyChildren: PhrasingContent[] = []
-  if (remainder.length > 1) bodyChildren.push({ type: 'text', value: remainder.slice(1) })
+  if (remainder.length > 1) {
+    // el cuerpo es un trozo del primer texto: sus escapes (`\\#no`) se toman de él
+    const skip = m[0].length + 1
+    const escaped = new Set([...escapedAt(firstNode, ctx.src)].filter((v) => v >= skip).map((v) => v - skip))
+    bodyChildren.push({ type: 'text', value: remainder.slice(1), data: { onyxEscaped: escaped } } as PhrasingContent)
+  }
   bodyChildren.push(...first.children.slice(1))
 
   const content: DocNode[] = []

@@ -43,21 +43,28 @@ export function splitOfm(children: PhrasingContent[], src?: string): (PhrasingCo
 /**
  * Posiciones del texto que en el archivo iban escapadas con `\` (remark quita
  * la barra): un `\#etiqueta` es texto, no una etiqueta (como en Obsidian).
+ * Se recorren a la vez el original y el texto leído: lo que solo está en el
+ * original (el `> ` de una cita, la sangría de una lista) se salta.
  */
-function escapedAt(node: PhrasingContent, src: string | undefined): Set<number> {
+export function escapedAt(node: PhrasingContent, src: string | undefined): Set<number> {
+  const known = (node.data as { onyxEscaped?: Set<number> } | undefined)?.onyxEscaped
+  if (known) return known
   const out = new Set<number>()
   const start = node.position?.start.offset
   const end = node.position?.end.offset
-  if (!src || start === undefined || end === undefined) return out
+  if (!src || start === undefined || end === undefined || node.type !== 'text') return out
   const raw = src.slice(start, end)
   if (!raw.includes('\\')) return out
-  let v = 0
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === '\\' && i + 1 < raw.length && /[!-/:-@[-`{-~]/.test(raw[i + 1])) {
+  const value = node.value
+  for (let r = 0, v = 0; r < raw.length && v < value.length; ) {
+    if (raw[r] === '\\' && /[!-/:-@[-`{-~]/.test(raw[r + 1] ?? '') && value[v] === raw[r + 1]) {
       out.add(v)
-      i++
+      r += 2
+      v++
+    } else {
+      if (raw[r] === value[v]) v++
+      r++
     }
-    v++
   }
   return out
 }
