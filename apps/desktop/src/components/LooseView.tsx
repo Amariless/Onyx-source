@@ -7,7 +7,7 @@ import type { I18nKey, Lang } from '@onyx/i18n'
 import { api, errorText, isCmdError, looseFileUrl, type LooseTarget } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
-import { useStableEditorProps } from '../editorHooks'
+import { useQuickClose, useStableEditorProps } from '../editorHooks'
 import { RELIGHT } from '../extensions'
 import { linkSource } from '../linkSuggest'
 import { looksLikeMarkdown } from '../fuzzy'
@@ -266,6 +266,7 @@ function LooseEditor({
     clipboardTextSerializer: (slice) => serializeMarkdown({ type: 'doc', content: slice.content.toJSON() ?? [] } as OnyxDoc).replace(/\n$/, ''),
   })
   const editor = useEditor({ extensions, editorProps })
+  useQuickClose(editor)
   editorRef.current = editor
 
   // ── leer ─────────────────────────────────────────────────────────────

@@ -169,7 +169,7 @@ overrides:
   yaml@^2: ^2.8.3
 
 patchedDependencies:
-  '@tiptap/react@3.31.4': 72fb865e4f31b9a6c93fafbf2bb64ee73e0d4ad5d6312bb1bebc94abae8258a3
+  '@tiptap/react@3.31.4': a3b14926fd9f9597a4bcac5b595262ac4a9fc4d3f3ce85f50f8c47299448725d
 
 importers:
 
@@ -245,7 +245,7 @@ importers:
         version: 3.31.4
       '@tiptap/react':
         specifier: ^3.31.4
-        version: 3.31.4(patch_hash=72fb865e4f31b9a6c93fafbf2bb64ee73e0d4ad5d6312bb1bebc94abae8258a3)(@floating-ui/dom@1.8.0)(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))(@tiptap/pm@3.31.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 3.31.4(patch_hash=a3b14926fd9f9597a4bcac5b595262ac4a9fc4d3f3ce85f50f8c47299448725d)(@floating-ui/dom@1.8.0)(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))(@tiptap/pm@3.31.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@tiptap/starter-kit':
         specifier: ^3.31.4
         version: 3.31.4
@@ -2930,7 +2930,7 @@ snapshots:
       prosemirror-transform: 1.12.2
       prosemirror-view: 1.42.6
 
-  '@tiptap/react@3.31.4(patch_hash=72fb865e4f31b9a6c93fafbf2bb64ee73e0d4ad5d6312bb1bebc94abae8258a3)(@floating-ui/dom@1.8.0)(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))(@tiptap/pm@3.31.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@tiptap/react@3.31.4(patch_hash=a3b14926fd9f9597a4bcac5b595262ac4a9fc4d3f3ce85f50f8c47299448725d)(@floating-ui/dom@1.8.0)(@tiptap/core@3.31.4(@tiptap/pm@3.31.4))(@tiptap/pm@3.31.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@tiptap/core': 3.31.4(@tiptap/pm@3.31.4)
       '@tiptap/pm': 3.31.4

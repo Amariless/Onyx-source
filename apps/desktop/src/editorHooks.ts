@@ -1,4 +1,5 @@
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import type { Editor } from '@tiptap/core'
 import type { EditorProps } from '@tiptap/pm/view'
 
 /**
@@ -23,3 +24,21 @@ export function useStableEditorProps(props: EditorProps): EditorProps {
   }, [])
 }
 
+/**
+ * Al cerrar la nota, `EditorContent` (al desmontarse) volvía a dibujar la nota
+ * entera sin sus vistas de React justo antes de que se destruyera el editor:
+ * en una nota de 10 MB, 7 s con la ventana congelada al pasar a otra. Con la
+ * marca, el parche de @tiptap/react se lo salta (el editor se destruye al
+ * momento igualmente). Va en un efecto de diseño, que corre antes que el
+ * desmontaje de los hijos; al volver a montarse (StrictMode) se quita.
+ */
+export function useQuickClose(editor: Editor | null) {
+  useLayoutEffect(() => {
+    if (!editor) return
+    const marked = editor as Editor & { onyxClosing?: boolean }
+    marked.onyxClosing = false
+    return () => {
+      marked.onyxClosing = true
+    }
+  }, [editor])
+}

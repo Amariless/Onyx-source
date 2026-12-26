@@ -23,7 +23,7 @@ import { t, type I18nKey, type Lang } from '@onyx/i18n'
 import { api, currentVaultRoot, errorText } from '../api'
 import { EditorEnvContext, type EditorEnv } from '../editorEnv'
 import { editorExtensions } from '../editorExtensions'
-import { useStableEditorProps } from '../editorHooks'
+import { useQuickClose, useStableEditorProps } from '../editorHooks'
 import { RELIGHT } from '../extensions'
 import { looksLikeMarkdown } from '../fuzzy'
 import { linkSource } from '../linkSuggest'
@@ -680,6 +680,7 @@ export function NoteEditor(props: Props) {
     },
   })
   const editor = useEditor({ extensions, editorProps })
+  useQuickClose(editor)
 
   // Ctrl+Z con el foco fuera del texto (tras pulsar un botón de una imagen,
   // por ejemplo) también deshace en la nota

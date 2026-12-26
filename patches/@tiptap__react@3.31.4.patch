@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 15c9728c6ad3eefa66306cfd3906c7c5311af06c..8b8206f88f429e510d7a1b5b83678bc882205ae6 100644
+index 15c9728c6ad3eefa66306cfd3906c7c5311af06c..14aa5eb778f2d2ea7802ad99f8c4d967befd57c6 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -82,6 +82,8 @@ const Portals = ({ contentComponent }) => {
@@ -61,8 +61,19 @@ index 15c9728c6ad3eefa66306cfd3906c7c5311af06c..8b8206f88f429e510d7a1b5b83678bc8
  			notifySubscribers();
  		}
  	};
+@@ -163,7 +165,9 @@ var PureEditorContent = class extends react.default.Component {
+ 		editor.isEditorContentInitialized = false;
+ 		if (!editor.isDestroyed) {
+ 			editor.unregisterPlugin(mobileEnterPluginKey);
+-			editor.view.setProps({ nodeViews: {} });
++			// Onyx: si el editor se va a destruir justo después (se cierra la nota), no se redibuja el
++			// documento entero sin vistas de React: en una nota de 10 MB eran segundos con la ventana congelada
++			if (!editor.onyxClosing) editor.view.setProps({ nodeViews: {} });
+ 		}
+ 		editor.contentComponent = null;
+ 		try {
 diff --git a/dist/index.js b/dist/index.js
-index 54376b761251f4618b2a8c17585824c8d2c1d64c..48a44a294753a5c0d9625f65f02aef8aa12e3790 100644
+index 54376b761251f4618b2a8c17585824c8d2c1d64c..d0f8d1bec03e314cce5b189580674a83b50a26b0 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -58,6 +58,8 @@ const Portals = ({ contentComponent }) => {
@@ -124,3 +135,14 @@ index 54376b761251f4618b2a8c17585824c8d2c1d64c..48a44a294753a5c0d9625f65f02aef8a
  			notifySubscribers();
  		}
  	};
+@@ -139,7 +141,9 @@ var PureEditorContent = class extends React.Component {
+ 		editor.isEditorContentInitialized = false;
+ 		if (!editor.isDestroyed) {
+ 			editor.unregisterPlugin(mobileEnterPluginKey);
+-			editor.view.setProps({ nodeViews: {} });
++			// Onyx: si el editor se va a destruir justo después (se cierra la nota), no se redibuja el
++			// documento entero sin vistas de React: en una nota de 10 MB eran segundos con la ventana congelada
++			if (!editor.onyxClosing) editor.view.setProps({ nodeViews: {} });
+ 		}
+ 		editor.contentComponent = null;
+ 		try {
